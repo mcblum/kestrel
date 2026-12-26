@@ -21,6 +21,7 @@ import { createExportChooser, createFolderChooser } from './folder-chooser.mjs';
 import { editMenuItems, editMenuTemplate, spellLanguages } from './edit-menu.mjs';
 import { buildMenu, cleanAccelerators } from './menu.mjs';
 import { createFolderQueue, foldersInArgs, foldersOnly } from './open-folders.mjs';
+import { createLinkSlot, LINK_SCHEME, linkInArgs } from './open-links.mjs';
 import { isPackaged, preloadPath, uiDist } from './paths.mjs';
 import { createQuitGuard, shellPlatform } from './quit-guard.mjs';
 import { openServerLog } from './server-log.mjs';
@@ -256,8 +257,27 @@ function takeFolders(folders) {
 if (isPackaged && process.platform !== 'darwin') takeFolders(foldersInArgs(process.argv, process.cwd()));
 app.on('second-instance', (_event, argv, workingDirectory) => {
   showWindow();
-  if (isPackaged && process.platform !== 'darwin') takeFolders(foldersInArgs(argv, workingDirectory));
+  if (isPackaged && process.platform !== 'darwin') {
+    takeFolders(foldersInArgs(argv, workingDirectory));
+    takeLink(linkInArgs(argv));
+  }
 });
+
+// ---- links opened with Kestrel (open-links.mjs) ----------------------------------------------
+// A link waits until the page asks for it, as folders do, so one that starts Kestrel is not lost.
+const openedLink = createLinkSlot();
+function takeLink(link) {
+  if (!openedLink.put(link) || !win) return;
+  showWindow();
+  win.webContents.send('kestrel:open-link');
+}
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  takeLink(url);
+});
+if (isPackaged && process.platform !== 'darwin') takeLink(linkInArgs(process.argv));
+// Windows has no bundle or desktop entry to say so. Only an installed app: a checkout would register Electron itself.
+if (isPackaged && process.platform === 'win32') app.setAsDefaultProtocolClient(LINK_SCHEME);
 
 function serveBuiltUi() {
   protocol.handle('app', async (request) => {
@@ -565,6 +585,7 @@ async function boot() {
     return createExportChooser(chooserOptions())();
   });
   ipcMain.handle('kestrel:take-open-folders', (event) => (win && event.sender === win.webContents ? openedFolders.take() : []));
+  ipcMain.handle('kestrel:take-open-link', (event) => (win && event.sender === win.webContents ? openedLink.take() : null));
   ipcMain.handle('kestrel:capture-browser', (event, id) => {
     // Only our window, and only a webview attached to it.
     if (!win || event.sender !== win.webContents || !Number.isSafeInteger(id)) return null;

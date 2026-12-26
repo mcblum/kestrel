@@ -83,6 +83,8 @@ declare global {
       onNotificationClick?(listener: (sessionId: string) => void): () => void;
       /** Folders opened with Kestrel (dropped on its Dock icon), including any from before the page asked. Absent in older shells. */
       onOpenFolders?(listener: (paths: string[]) => void): () => void;
+      /** A kestrel:// address opened with Kestrel, including one from before the page asked. Absent in older shells. */
+      onOpenLink?(listener: (link: string) => void): () => void;
       /** A PNG (base64) of the visible page in a browser-pane webview, by its webContents id. */
       captureBrowser?(webContentsId: number): Promise<{ mediaType: string; data: string; width: number; height: number } | null>;
       /** A part of a browser-pane page that failed to load (a 404 script, a refused request). */
@@ -1182,6 +1184,8 @@ export const readSince = (id: string, mark: number) => (readOf.get(id) ?? 0) > m
 
 /** The session's row as the workspace holds it now, listed or archived. */
 const heldRow = (s: AppState, id: string) => s.sessionsById.get(id) ?? s.workspace?.archived.sessions.find((x) => x.id === id);
+/** The other computer that runs a session, in sight or archived (a workflow run's often is); undefined for one here. */
+export const runsElsewhere = (id: string): string | undefined => heldRow(current(), id)?.runsOn;
 
 /** The cached detail was read for the session as it is now. A stale one is still shown while it is read again. */
 export function detailIsCurrent(s: AppState, id: string): boolean {
@@ -1662,10 +1666,24 @@ export const actions = {
    * and a toast says why, rather than revealing whatever this computer has at that path.
    */
   async reveal(path: string, sessionId?: string): Promise<void> {
-    const runsOn = sessionId ? current().sessionsById.get(sessionId)?.runsOn : undefined;
+    const runsOn = sessionId ? runsElsewhere(sessionId) : undefined;
     if (runsOn) return copiedFromElsewhere(path, runsOn, 'shown in a folder');
     if (window.kestrelShell) await window.kestrelShell.reveal(path);
     else await navigator.clipboard.writeText(path).catch(() => undefined);
+  },
+  /** Show one file of a session in the file manager: a read-only copy, brought here, when another computer runs the session. */
+  async revealFile(path: string, sessionId: string): Promise<void> {
+    if (runsElsewhere(sessionId)) await actions.openInApp(sessionId, 'reveal-file', { path });
+    else await actions.reveal(path, sessionId);
+  },
+  /**
+   * "Open in <editor>" or "Show in Finder" for a file of a session. When another computer runs the session, the server
+   * brings a read-only copy here and opens or shows that (sessions/open-elsewhere.ts), and a toast says it is a copy.
+   */
+  async openInApp(sessionId: string, action: 'open-file' | 'reveal-file', body: { path: string; editor?: string }): Promise<void> {
+    const runsOn = runsElsewhere(sessionId);
+    const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/${action}`, { method: 'POST', body: JSON.stringify(body) }).then(() => true));
+    if (done && runsOn) toasts.show(`This is a read-only copy. The file itself is on ${whereIsMachine(runsOn, current().workspace?.machines ?? []).name}.`);
   },
   renameWorkstream: (id: string, name: string): Promise<unknown> => act(() => call(`/api/workstreams/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })),
   /** Say what a workstream is for; an empty objective clears it. */

@@ -8,8 +8,8 @@
 //
 // One way for an action's text to use what the run already has, for all five: `{{ref}}` in the text, where ref is a
 // condition's reference (an option's id, a gate's field as "stage.field", a session stage's "stage.outcome", a created
-// ticket's "stage.key", a value read from the store as "stage.field"), a stage's last summary as "stage.summary", or
-// "run.id" and "run.workflow". Each reference is checked when the definition is read; each value is cut to
+// ticket's "stage.key", a value read from the store as "stage.field"), a stage's last summary as "stage.summary", the link
+// that opens what a stage saved in Kestrel as "stage.artifactUrl", or "run.id" and "run.workflow". Each reference is checked when the definition is read; each value is cut to
 // TEXT_VALUE_MAX characters when the text is made, and what it brings is data, never an instruction. Pure and
 // browser-safe.
 import { holdsKey } from '../projects/project-material-record.ts';
@@ -331,23 +331,30 @@ export function stepFields(does: unknown): Field[] {
 
 const REF = /\{\{\s*([A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)?)\s*\}\}/g;
 const RUN_REFS = ['run.id', 'run.workflow'] as const;
+/** "stage.artifactUrl": the link that opens, in Kestrel, the last artifact version that stage saved in this run. */
+const ARTIFACT_URL = 'artifactUrl';
 
 /** The references a text names, in order. */
 export const refsIn = (text: string): string[] => [...text.matchAll(REF)].map((m) => m[1]!);
 
 /**
- * Why a text's references cannot be used, or null: each must be `run.id`, `run.workflow`, a stage's `summary`, or a
- * field of the definition (`scope`); at most TEXT_REFS_MAX of them; and a `{{` that is not a reference is refused.
+ * Why a text's references cannot be used, or null: each must be `run.id`, `run.workflow`, a stage's `summary`, the
+ * `artifactUrl` of a stage that can save an artifact (`savers`), or a field of the definition (`scope`), which a field of
+ * the same name wins; at most TEXT_REFS_MAX of them; and a `{{` that is not a reference is refused.
  */
-export function textRefsProblem(text: string, stages: ReadonlySet<string>, scope: ReadonlyMap<string, unknown>): string | null {
+export function textRefsProblem(text: string, stages: ReadonlySet<string>, scope: ReadonlyMap<string, unknown>, savers: ReadonlySet<string> = stages): string | null {
   const refs = refsIn(text);
   if (refs.length > TEXT_REFS_MAX) return `at most ${TEXT_REFS_MAX} references in one text.`;
-  if (text.replace(REF, '').includes('{{')) return 'a reference is written {{name}}: an option\'s id, "stage.field", "stage.summary", "run.id" or "run.workflow".';
+  if (text.replace(REF, '').includes('{{')) return 'a reference is written {{name}}: an option\'s id, "stage.field", "stage.summary", "stage.artifactUrl", "run.id" or "run.workflow".';
   for (const ref of refs) {
     if ((RUN_REFS as readonly string[]).includes(ref) || scope.has(ref)) continue;
     const [stage, part] = ref.split('.');
     if (part === 'summary' && stage && stages.has(stage)) continue;
-    return `there is nothing called "{{${ref}}}" here. Name an option's id, "stage.field" of a gate's form or a stage's outcome, "stage.summary", "run.id" or "run.workflow".`;
+    if (part === ARTIFACT_URL && stage && stages.has(stage)) {
+      if (savers.has(stage)) continue;
+      return `"{{${ref}}}" links to an artifact, and "${stage}" cannot save one. Name a stage an agent, a role or a command carries out.`;
+    }
+    return `there is nothing called "{{${ref}}}" here. Name an option's id, "stage.field" of a gate's form or a stage's outcome, "stage.summary", "stage.artifactUrl", "run.id" or "run.workflow".`;
   }
   return null;
 }
@@ -358,8 +365,12 @@ export interface TextSource {
   workflowName: string;
   /** The run's answers by reference (shared/workflow-run.ts `flatAnswers`). */
   answers: Readonly<Record<string, AnswerValue | undefined>>;
+  /** Every field the definition declares, answered or not (`fieldScopeOf`): one named `artifactUrl` is that field, never a link. */
+  declared: ReadonlySet<string>;
   /** Each stage's last summary. */
   summaries: Readonly<Record<string, string>>;
+  /** The link to what each stage saved, for the stages a text asks it of (`artifactUrlStages`). */
+  artifactUrls?: Readonly<Record<string, string>>;
 }
 
 const valueWords = (v: AnswerValue | undefined): string => (v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v));
@@ -369,12 +380,22 @@ const clipped = (s: string): string => (s.length > TEXT_VALUE_MAX ? `${s.slice(0
 export interface FilledPart {
   text: string;
   filled: boolean;
+  /** An address: cut short, it opens nothing, so it is brought in whole or not at all. */
+  whole?: true;
 }
+
+/** Whether a reference is a stage's `artifactUrl` rather than a field that happens to have that name. */
+const isArtifactUrl = (ref: string, { declared }: Pick<TextSource, 'declared'>): boolean => ref.endsWith(`.${ARTIFACT_URL}`) && !declared.has(ref);
+
+/** The stages whose `artifactUrl` these texts use, each once. */
+export const artifactUrlStages = (texts: readonly string[], from: Pick<TextSource, 'declared'>): string[] =>
+  [...new Set(texts.flatMap(refsIn).filter((ref) => isArtifactUrl(ref, from)).map((ref) => ref.split('.')[0]!))];
 
 function valueOf(ref: string, from: TextSource): string {
   if (ref === 'run.id') return from.id;
   if (ref === 'run.workflow') return clipped(from.workflowName);
   const [stage, part] = ref.split('.');
+  if (stage && isArtifactUrl(ref, from)) return from.artifactUrls?.[stage] ?? '';
   if (part === 'summary' && stage && !(ref in from.answers)) return clipped(from.summaries[stage] ?? '');
   return clipped(valueWords(from.answers[ref]));
 }
@@ -384,7 +405,7 @@ export function filledParts(text: string, from: TextSource): FilledPart[] {
   const parts: FilledPart[] = [];
   let at = 0;
   for (const m of text.matchAll(REF)) {
-    parts.push({ text: text.slice(at, m.index), filled: false }, { text: valueOf(m[1]!, from), filled: true });
+    parts.push({ text: text.slice(at, m.index), filled: false }, { text: valueOf(m[1]!, from), filled: true, ...(isArtifactUrl(m[1]!, from) ? { whole: true as const } : {}) });
     at = m.index + m[0].length;
   }
   return [...parts, { text: text.slice(at), filled: false }];
@@ -417,6 +438,31 @@ export function writtenParts(parts: readonly FilledPart[], max: number, as: Writ
     return written + (p.filled ? as(kept, { before: authored(parts.slice(0, i)), after: authored(parts.slice(i + 1)), written }) : kept);
   }, '');
   return `${out}${long ? '…' : ''}`;
+}
+
+/** Where the link the author wrote around an address ends (`<address|its name>`, all of it or it is no link), else where the address does. */
+function linkEnd(parts: readonly FilledPart[], index: number, end: number): number {
+  const before = parts.slice(0, index).map((p) => (p.filled ? '' : p.text)).join('');
+  if (!/<[^<>\n]*$/.test(before)) return end;
+  let at = end;
+  for (const p of parts.slice(index + 1)) {
+    const close = p.filled ? -1 : p.text.indexOf('>');
+    if (close >= 0) return at + close + 1;
+    at += p.text.length;
+  }
+  return end;
+}
+
+/** Whether cutting these pieces to `max` (as `writtenParts` does) would cut an address, or the link written around it, short or leave it out. */
+export function cutsWhole(parts: readonly FilledPart[], max: number): boolean {
+  const whole = parts.map((p) => p.text).join('');
+  if (whole.trim().length <= max) return false;
+  const end = whole.length - whole.trimStart().length + max - 1;
+  let at = 0;
+  return parts.some((p, i) => {
+    at += p.text.length;
+    return p.whole === true && linkEnd(parts, i, at) > end;
+  });
 }
 
 /** The texts of a step that may hold references, by where they are in the definition (for the check when it is read). */
@@ -478,7 +524,7 @@ export function waitLine(at: number, zone: string | undefined): string {
 // ---- words -----------------------------------------------------------------------------------------------------------------
 
 /** The steps as an agent is told them, worded once, as part of the format (shared/workflow.ts `WORKFLOW_FORMAT_WORDS`). */
-export const STEP_ACTION_WORDS = `Pre-made steps are actions with their parameters beside "action" in does, carried out by Kestrel itself (the stage's prompt is the text sent where a step sends one; a text may use {{ref}}: an option's id, "stage.field" of a gate's form, a stage's "stage.outcome", "stage.summary" for what a stage last said, a created ticket's "stage.key", a stored field read as "stage.field", "run.id" or "run.workflow"): notify, {"action": "notify", "channel": "<a channel set up in Settings → Notifications → Account channels, or Kestrel>"}, tells the user (Kestrel’s own notification, Slack, Microsoft Teams, email, PagerDuty or a webhook), and on a PagerDuty channel only it may add "event": "trigger" (the default) or "resolve", "severity": ${PAGER_SEVERITIES.map((s) => `"${s}"`).join(' | ')} ("${PAGER_DEFAULT_SEVERITY}" when left out; not with a resolve) and "dedupKey": "<text, may use {{ref}}>", which says which alert it is, so separate runs about one incident share one alert and a later step or run can resolve it (a resolve needs it; left out, a trigger's alert is the run and stage's own, "kestrel/{{run.id}}/<stage id>"); propose-ticket-move, {"action": "propose-ticket-move", "to": "in-progress" or "in-review", "ticket": "<key; the run's own ticket when left out>"}, ticket-comment, {"action": "ticket-comment", "ticket"?}, and create-ticket, {"action": "create-ticket", "source": "gitlab" | "github" | "jira" | "linear", "in": "<project path, owner/repo, project key or team key>", "title": "<title>"} (its prompt is the description; the key is kept as "stage.key"), each asked on the user's ticket card (Allow, Allow always, Deny, Don't ask again) while the run waits, Deny taking the fail way, never moving a ticket to done, reassigning or editing one; request-comment and request-label, {"action": "request-label", "label": "<label>"}, on the run's own open pull request, at most ${REQUEST_NOTES_PER_RUN} per run; wait, {"action": "wait", "minutes": <1 to ${WAIT_MINUTES_MAX}>} or {"action": "wait", "until": "HH:MM" or "YYYY-MM-DDTHH:MM", "zone": "<time zone>"}, its time not counted, at most thirty days; store, {"action": "store", "collection": "<name>", "id": "<record id>", "write"?: {"<field>": "<text>"}, "read"?: ["<field>"]}, writes the factory's store and reads fields into the run once, as "stage.field" for later conditions and texts; followup, {"action": "followup", "key": "<name>", "title": "<title>", "collection": "<name>"}, keeps one followup (a checklist the user works through) up to date for this factory: the first run with something to list creates it and every later run with the same key updates it, so a recurring run never makes a second one. Each record of the collection is one item: its id is the item's lasting identity, its "text" field what the item says (plain text, at most ${FOLLOWUP_ITEM_TEXT_MAX} characters), and optionally "context" (at most ${FOLLOWUP_ITEM_CONTEXT_MAX}) and "again" (any value that changes only when the thing happened again, such as when it last started). At most ${FOLLOWUP_STEP_ITEMS_MAX} records. Have an earlier stage write the records that hold now and delete the ones that no longer do: a deleted record's item is checked off, and what the user checked, edited, moved or removed stays as they left it until the record comes back or its "again" changes.`;
+export const STEP_ACTION_WORDS = `Pre-made steps are actions with their parameters beside "action" in does, carried out by Kestrel itself (the stage's prompt is the text sent where a step sends one; a text may use {{ref}}: an option's id, "stage.field" of a gate's form, a stage's "stage.outcome", "stage.summary" for what a stage last said, "stage.artifactUrl" for an https link that opens in Kestrel, for a person signed in to the account, exactly the version of the artifact that stage saved last in this run (the step fails, sending nothing, when it saved none, so never ask the stage for the link in its summary), a created ticket's "stage.key", a stored field read as "stage.field", "run.id" or "run.workflow"): notify, {"action": "notify", "channel": "<a channel set up in Settings → Notifications → Account channels, or Kestrel>"}, tells the user (Kestrel’s own notification, Slack, Microsoft Teams, email, PagerDuty or a webhook), and on a PagerDuty channel only it may add "event": "trigger" (the default) or "resolve", "severity": ${PAGER_SEVERITIES.map((s) => `"${s}"`).join(' | ')} ("${PAGER_DEFAULT_SEVERITY}" when left out; not with a resolve) and "dedupKey": "<text, may use {{ref}}>", which says which alert it is, so separate runs about one incident share one alert and a later step or run can resolve it (a resolve needs it; left out, a trigger's alert is the run and stage's own, "kestrel/{{run.id}}/<stage id>"); propose-ticket-move, {"action": "propose-ticket-move", "to": "in-progress" or "in-review", "ticket": "<key; the run's own ticket when left out>"}, ticket-comment, {"action": "ticket-comment", "ticket"?}, and create-ticket, {"action": "create-ticket", "source": "gitlab" | "github" | "jira" | "linear", "in": "<project path, owner/repo, project key or team key>", "title": "<title>"} (its prompt is the description; the key is kept as "stage.key"), each asked on the user's ticket card (Allow, Allow always, Deny, Don't ask again) while the run waits, Deny taking the fail way, never moving a ticket to done, reassigning or editing one; request-comment and request-label, {"action": "request-label", "label": "<label>"}, on the run's own open pull request, at most ${REQUEST_NOTES_PER_RUN} per run; wait, {"action": "wait", "minutes": <1 to ${WAIT_MINUTES_MAX}>} or {"action": "wait", "until": "HH:MM" or "YYYY-MM-DDTHH:MM", "zone": "<time zone>"}, its time not counted, at most thirty days; store, {"action": "store", "collection": "<name>", "id": "<record id>", "write"?: {"<field>": "<text>"}, "read"?: ["<field>"]}, writes the factory's store and reads fields into the run once, as "stage.field" for later conditions and texts; followup, {"action": "followup", "key": "<name>", "title": "<title>", "collection": "<name>"}, keeps one followup (a checklist the user works through) up to date for this factory: the first run with something to list creates it and every later run with the same key updates it, so a recurring run never makes a second one. Each record of the collection is one item: its id is the item's lasting identity, its "text" field what the item says (plain text, at most ${FOLLOWUP_ITEM_TEXT_MAX} characters), and optionally "context" (at most ${FOLLOWUP_ITEM_CONTEXT_MAX}) and "again" (any value that changes only when the thing happened again, such as when it last started). At most ${FOLLOWUP_STEP_ITEMS_MAX} records. Have an earlier stage write the records that hold now and delete the ones that no longer do: a deleted record's item is checked off, and what the user checked, edited, moved or removed stays as they left it until the record comes back or its "again" changes.`;
 
 /** A step's answers as the run keeps them: only the fields it records, as text. */
 export function stepAnswers(does: unknown, given: Answers | undefined): Answers {

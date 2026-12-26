@@ -5,6 +5,7 @@
 import { readAttention } from './attention-reader.ts';
 import WebSocket from 'ws';
 import type { PublicIdentity } from '../keys.ts';
+import { openPageOf } from '@kestrel/agent-contract/artifacts';
 import type { DeviceKind } from '@kestrel/agent-contract/connect';
 
 export interface ServiceConfig {
@@ -19,6 +20,8 @@ export interface ServiceConfig {
   objects?: { maxBytes: number; idsPerRequest: number };
   /** The service keeps public links to artifacts (`config held.links`), and the origin their pages are served from. */
   links?: { publicOrigin: string | null };
+  /** The page that opens Kestrel at what its address names after the `#` (artifact-open-link.ts), when the service has one. */
+  openPage?: string;
 }
 
 export interface RegisteredDevice {
@@ -68,7 +71,8 @@ export function retryAfterOf(header: string | null | undefined, now: number): nu
 }
 
 export interface ConnectService {
-  config(): Promise<ServiceConfig>;
+  /** What the service says of itself, asked once; `again` asks anew (it may have been updated since), keeping the last answer when that fails. */
+  config(again?: boolean): Promise<ServiceConfig>;
   /** The service's own origin, for an incoming hook's address (`<origin><hooks.path>/<id>/<secret>`). */
   origin?(): string;
   readAttention?(token: string): Promise<boolean | null>;
@@ -136,24 +140,34 @@ export class HttpConnectService implements ConnectService {
     return new URL(this.baseUrl).origin;
   }
 
-  config(): Promise<ServiceConfig> {
-    this.found ??= (async () => {
-      const res = await this.fetcher(`${this.baseUrl}/api/v1/config`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!res.ok) throw await refusalOf(res);
-      const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown; objects?: { maxBytes?: unknown; idsPerRequest?: unknown }; links?: { publicOrigin?: unknown } } };
-      if (typeof body.oidc?.issuer !== 'string' || typeof body.relay?.path !== 'string' || !body.relay.path.startsWith('/')) throw new Error('The Kestrel Connect service did not say how to sign in.');
-      this.relayPath = body.relay.path;
-      const hooksPath = typeof body.hooks?.path === 'string' && /^\/[A-Za-z0-9_/-]*$/.test(body.hooks.path) ? body.hooks.path : undefined;
-      const perAccount = body.hooksPerAccount ?? body.hooks?.hooksPerAccount;
-      const hooksPerAccount = typeof perAccount === 'number' && Number.isInteger(perAccount) && perAccount >= 0 ? perAccount : undefined;
-      const objects = body.held?.objects;
-      const heldObjects = objects && typeof objects.maxBytes === 'number' && objects.maxBytes > 0 ? { maxBytes: objects.maxBytes, idsPerRequest: typeof objects.idsPerRequest === 'number' && objects.idsPerRequest > 0 ? objects.idsPerRequest : 100 } : undefined;
-      const links = body.held?.links;
-      const publicOrigin = typeof links?.publicOrigin === 'string' && /^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(links.publicOrigin) ? links.publicOrigin : null;
-      return { ...(links && typeof links === 'object' ? { links: { publicOrigin } } : {}), issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}), ...(heldObjects ? { objects: heldObjects } : {}) };
-    })();
-    this.found.catch(() => (this.found = null));
-    return this.found;
+  config(again = false): Promise<ServiceConfig> {
+    if (this.found && again) {
+      const asked = this.askConfig();
+      void asked.then(() => (this.found = asked), () => undefined);
+      return asked;
+    }
+    if (this.found) return this.found;
+    const asked = this.askConfig();
+    this.found = asked;
+    asked.catch(() => (this.found = null));
+    return asked;
+  }
+
+  private async askConfig(): Promise<ServiceConfig> {
+    const res = await this.fetcher(`${this.baseUrl}/api/v1/config`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) throw await refusalOf(res);
+    const body = (await res.json()) as { relay?: { path?: unknown }; oidc?: { issuer?: unknown }; hooks?: { path?: unknown; hooksPerAccount?: unknown }; hooksPerAccount?: unknown; held?: { pagedChanges?: unknown; objects?: { maxBytes?: unknown; idsPerRequest?: unknown }; links?: { publicOrigin?: unknown } }; openPage?: unknown };
+    if (typeof body.oidc?.issuer !== 'string' || typeof body.relay?.path !== 'string' || !body.relay.path.startsWith('/')) throw new Error('The Kestrel Connect service did not say how to sign in.');
+    this.relayPath = body.relay.path;
+    const hooksPath = typeof body.hooks?.path === 'string' && /^\/[A-Za-z0-9_/-]*$/.test(body.hooks.path) ? body.hooks.path : undefined;
+    const perAccount = body.hooksPerAccount ?? body.hooks?.hooksPerAccount;
+    const hooksPerAccount = typeof perAccount === 'number' && Number.isInteger(perAccount) && perAccount >= 0 ? perAccount : undefined;
+    const objects = body.held?.objects;
+    const heldObjects = objects && typeof objects.maxBytes === 'number' && objects.maxBytes > 0 ? { maxBytes: objects.maxBytes, idsPerRequest: typeof objects.idsPerRequest === 'number' && objects.idsPerRequest > 0 ? objects.idsPerRequest : 100 } : undefined;
+    const links = body.held?.links;
+    const publicOrigin = typeof links?.publicOrigin === 'string' && /^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(links.publicOrigin) ? links.publicOrigin : null;
+    const openPage = openPageOf(body.openPage);
+    return { ...(openPage ? { openPage } : {}), ...(links && typeof links === 'object' ? { links: { publicOrigin } } : {}), issuer: body.oidc.issuer, relayPath: body.relay.path, ...(hooksPath ? { hooksPath } : {}), ...(hooksPerAccount !== undefined ? { hooksPerAccount } : {}), ...(body.held?.pagedChanges === true ? { pagedChanges: true } : {}), ...(heldObjects ? { objects: heldObjects } : {}) };
   }
 
   readAttention(token: string): Promise<boolean | null> {

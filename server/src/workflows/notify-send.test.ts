@@ -137,7 +137,7 @@ describe('a notify step to each kind of channel keeps its secret out of the run,
     });
     const deps = { channels: () => channels, secret, transport: { post }, mail: { send } };
     let run = runFor(channel);
-    const module = new StepActions({ now: () => 1, notify: (r, name, text) => sendNotify(deps, name, text, { workflow: r.def.name, run: r.id, stage: r.at ?? '' }, r.project), tickets: null, requests: null, store: null });
+    const module = new StepActions({ now: () => 1, current: async () => null, notify: (r, name, text) => sendNotify(deps, name, text, { workflow: r.def.name, run: r.id, stage: r.at ?? '' }, r.project), tickets: null, requests: null, store: null });
     const events: RunEvent[] = [];
     await module.pass([run], async (_id, event) => {
       events.push(event);

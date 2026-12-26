@@ -486,6 +486,8 @@ export class SessionRuntime implements McpSessions {
    * there is none. A workflow started over Connect completes nothing without it.
    */
   connectKeptOff: ((project: string | null) => boolean) | null = null;
+  /** Kestrel Connect's page that opens Kestrel (connect/link/connect.ts `openPage`); null before Connect is wired. */
+  connectOpenPage: (() => Promise<string | null>) | null = null;
   /** The knowledge base in use (knowledge/service.ts). */
   readonly knowledge: Knowledge;
   /** Whether other devices of the account may start sessions here (A8; Settings → Workflow). */
@@ -765,6 +767,8 @@ export class SessionRuntime implements McpSessions {
       proposeHeld: (id, record, version) => this.proposeHeldArtifact(id, record, version),
     });
     this.artifacts.onChange((id) => void this.settleHeldCards(id).catch((error: unknown) => console.error('[kestrel] could not settle a held artifact\'s card', error instanceof Error ? error.message : String(error))));
+    // A step waiting for what it links to looks again once a send ended.
+    this.artifacts.onSent(() => this.workflowRunner?.nudgeActions());
     this.workflowArtifacts = new WorkflowArtifacts({
       store: this.artifacts,
       workflows: async () => (await this.workflows.view()).workflows,
@@ -1184,6 +1188,8 @@ export class SessionRuntime implements McpSessions {
       presses: this.stepPresses,
       held: (key) => this.tickets.held(key),
       remember: (ticket) => this.tickets.remember(ticket),
+      lastSaved: (run, stage) => this.workflowArtifacts.lastSaved(run, stage),
+      openPage: async () => (await this.connectOpenPage?.()) ?? null,
     })));
     this.workflows.factoriesOn = () => this.agentBook.switch.on;
     this.workflows.knownFactories = async () => (await this.factories.own()).map((f) => ({ id: f.id, name: f.name, projects: f.projects }));

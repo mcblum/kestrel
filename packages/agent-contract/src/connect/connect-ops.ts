@@ -284,6 +284,8 @@ export interface ConnectOpArgs {
   'session.document': { sessionId: string; path: string };
   'session.documentPlace': { sessionId: string; path: string };
   'session.raw': { sessionId: string; path: string };
+  /** One file of the session, whole and of any kind, for an app of the asking desktop (a read-only copy there). */
+  'session.fileCopy': { sessionId: string; path: string };
   /** Any file the message box takes, for a message from another desktop (`session.attach` takes a phone's photos only). */
   'session.attachFile': { draftId: string; name: string; mediaType: string; data: string };
   'workstream.setStatus': { workstreamId: string; status: 'active' | 'complete' };
@@ -1169,6 +1171,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'session.document': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'GET /api/sessions/:id/document', who: 'desk', never: 'files', fields: ['sessionId', 'path'], check: (a) => all({ sessionId: id(a, 'sessionId'), path: path(a, 'path') }) },
   'session.documentPlace': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'GET /api/sessions/:id/document-place', who: 'desk', never: 'files', fields: ['sessionId', 'path'], check: (a) => all({ sessionId: id(a, 'sessionId'), path: path(a, 'path') }) },
   'session.raw': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'GET /api/sessions/:id/raw', who: 'desk', never: 'files', fields: ['sessionId', 'path'], check: (a) => all({ sessionId: id(a, 'sessionId'), path: path(a, 'path') }) },
+  'session.fileCopy': { held: { kind: 'session', by: 'sessionId' }, mapsTo: 'GET /api/sessions/:id/file-copy', who: 'desk', never: 'files', fields: ['sessionId', 'path'], check: (a) => all({ sessionId: id(a, 'sessionId'), path: path(a, 'path') }) },
   'session.attachFile': {
     held: { kind: 'computer', by: AT },
     mapsTo: 'POST /api/attachments/drafts/:draftId (any file the message box takes, from a desktop)',

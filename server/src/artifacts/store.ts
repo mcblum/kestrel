@@ -49,12 +49,20 @@ export type ArtifactDb = Pick<Persistence, 'listArtifacts' | 'getArtifact' | 'pu
 /** Beside the artifacts, the settings the folders made by hand are kept in (folder-book.ts). */
 export type ArtifactStoreDb = ArtifactDb & FieldBookDb;
 
+/**
+ * Whether Kestrel Connect holds one version, so the account's other computers can open it: `held` only once the service's
+ * own record lists it with every piece; `refused` with why the last try to send it was turned down; else `pending`.
+ */
+export type VersionSent = { state: 'held' } | { state: 'refused'; reason: string } | { state: 'pending' };
+
 /** What the account's sync adds to the store (connect/link/artifacts-sync.ts); none with no account. */
 export interface ArtifactsAcross {
   /** Fetches a version's sealed pieces this computer lacks; throws `Refused` with why it cannot. */
   fetch(record: ArtifactRecord, version: ArtifactVersion): Promise<void>;
   /** Where an artifact stands: kept off, not synced, its current version here or not. */
   place(record: ArtifactRecord): Promise<ArtifactPlace>;
+  /** Whether Kestrel Connect holds a version now, asked of the service. Never throws: not known is `pending`. */
+  sent(record: ArtifactRecord, version: ArtifactVersion): Promise<VersionSent>;
   /** What artifacts take here and on Kestrel Connect (Settings → Storage). */
   storage(): Promise<ArtifactsStorage>;
   /** The local pieces of versions this computer can fetch again, dropped (or, a dry run, listed) to make room (section 9). */
@@ -143,6 +151,9 @@ export class ArtifactStore {
   /** Versions being read now, by id: in use, so never dropped. */
   private readonly reading = new Map<string, number>();
   private readonly listeners = new Set<(id: string, from: ChangeFrom) => void>();
+  private readonly sentListeners = new Set<() => void>();
+  /** Someone was told a version is not on Kestrel Connect yet, and is owed word when that may have changed. */
+  private sentAwaited = false;
   private across: ArtifactsAcross | null = null;
   readonly dir: string;
   /** The folders the user made by hand, which stay with nothing in them (folder-book.ts). */
@@ -217,7 +228,11 @@ export class ArtifactStore {
     const existing = all.find((r) => !isRemoved(r) && sameScope(r.scope, scope) && artifactNameKey(artifactName(r)) === key) ?? null;
     if (!existing && all.length >= ARTIFACTS_MAX) throw new Refused(ARTIFACT_WORDS.full);
 
-    const at = Math.max(this.now(), ...(existing?.versions.map((v) => v.at + 1) ?? [0]));
+    // Later than what the same stage of the same run saved under any name too, so its last save is the latest one
+    // (`WorkflowArtifacts.lastSaved`) whatever the clock says. Saves are one at a time, and a run's are all made here.
+    const { by } = input;
+    const ofStage = by.kind === 'run' ? all.flatMap((r) => r.versions).filter((v) => v.by.kind === 'run' && v.by.run === by.run && v.by.stage === by.stage) : [];
+    const at = Math.max(this.now(), ...[...(existing?.versions ?? []), ...ofStage].map((v) => v.at + 1));
     const artifactId = existing?.id ?? randomUUID();
     const versionId = randomUUID();
     const contentKey = newContentKey();
@@ -692,6 +707,26 @@ export class ArtifactStore {
     if (this.across) return this.across.place(record);
     const current = currentVersion(record);
     return { account: false, keptOff: null, notSynced: null, currentHere: !current || this.hasBytes(current) };
+  }
+
+  /** Whether Kestrel Connect holds a version. One told `pending` hears through `onSent` when to ask again. */
+  async sent(record: ArtifactRecord, version: ArtifactVersion): Promise<VersionSent> {
+    // Noted before asking, so a send that ends meanwhile still says so.
+    this.sentAwaited = true;
+    return this.across ? this.across.sent(record, version) : { state: 'pending' };
+  }
+
+  /** Told after a sync pass, when someone waits for a version to reach Kestrel Connect. */
+  onSent(listener: () => void): () => void {
+    this.sentListeners.add(listener);
+    return () => this.sentListeners.delete(listener);
+  }
+
+  /** A sync pass ended (whatever came of it). */
+  passEnded(): void {
+    if (!this.sentAwaited) return;
+    this.sentAwaited = false;
+    for (const listener of this.sentListeners) listener();
   }
 
   /** What artifacts take here, and on Kestrel Connect when there is an account. */

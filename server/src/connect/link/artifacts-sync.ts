@@ -9,7 +9,7 @@ import { Runner } from '../../background/runner.ts';
 import type { Background } from '../../background/registry.ts';
 import type { Persistence } from '../../persistence/types.ts';
 import { Refused } from '@kestrel/agent-contract/core';
-import { NOTHING_DROPPED, type ArtifactStore, type ArtifactsStorage, type DropAsk, type Dropped } from '../../artifacts/store.ts';
+import { NOTHING_DROPPED, type ArtifactStore, type ArtifactsStorage, type DropAsk, type Dropped, type VersionSent } from '../../artifacts/store.ts';
 import {
   ARTIFACT_LABELS,
   ARTIFACT_PREFETCH_BYTES,
@@ -58,6 +58,8 @@ export const LINK_CHECK_MS = 10 * 60_000;
  * refusal) waits before it is tried again. Meanwhile it takes no place in a pass's batch, so the ones behind it go up.
  */
 export const BLOCKED_RETRY_MS = 5 * 60_000;
+/** How long the service is waited for when asked whether it holds a version; past it, that is not known yet. */
+const SENT_CHECK_MS = 15_000;
 
 /** Where the feed's place is kept, per list (so another account, or a new key's list, starts from the beginning). */
 const cursorKey = (list: string) => `artifacts-feed|${list}`;
@@ -170,6 +172,8 @@ interface Sent {
 const refusalText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** The service refused for room: the account's (413 `held-full`), or every account's together (507 `storage-full`). */
 const isFull = (error: ServiceRefusal) => error.code === 'held-full' || error.code === 'storage-full' || error.status === 507;
+/** The service answered for itself and not for what was sent: signed out, too many requests, or a failure of its own. */
+const isUnavailable = (error: ServiceRefusal) => !isFull(error) && (error.status === 401 || error.status === 429 || error.status >= 500);
 
 export class ArtifactsSync {
   private readonly runner: Runner;
@@ -178,6 +182,11 @@ export class ArtifactsSync {
   private readonly fetching = new Map<string, Promise<void>>();
   /** Artifacts that could not be sent, by id: when each is tried again. In memory: a restart tries them at once. */
   private readonly blocked = new Map<string, number>();
+  /**
+   * Why each version was not sent when its artifact last was, by artifact id then version id: a version saved since is not
+   * in it, whatever the artifact's own `reason` says. In memory: a restart tries them at once.
+   */
+  private readonly refused = new Map<string, ReadonlyMap<string, string>>();
   /** The held body last written for each artifact, as its digest with the version it became: not written again unchanged. */
   private readonly written = new Map<string, { version: number; digest: string }>();
   /** When the service's revision of each artifact's link was last asked. In memory: a restart asks again. */
@@ -193,6 +202,8 @@ export class ArtifactsSync {
         } catch (error) {
           this.runner.later(Math.max(RETRY_MS, this.deps.debounceMs ?? 0), undefined, { retry: true });
           throw error;
+        } finally {
+          this.deps.store.passEnded();
         }
       },
     });
@@ -200,7 +211,7 @@ export class ArtifactsSync {
       if (from === 'here') this.kick();
     });
     deps.store.useAcross({
-      fetch: (r, v) => this.fetch(r, v), place: (r) => this.place(r), storage: () => this.storage(), dropFetchable: (ask) => this.dropFetchable(ask),
+      fetch: (r, v) => this.fetch(r, v), place: (r) => this.place(r), sent: (r, v) => this.sent(r, v), storage: () => this.storage(), dropFetchable: (ask) => this.dropFetchable(ask),
       share: { make: (r, days) => this.makeLink(r, days), end: (r) => this.endLink(r), view: (r) => this.shareView(r) },
     });
   }
@@ -628,6 +639,8 @@ export class ArtifactsSync {
     let total = heldBefore;
     let reason: string | null = null;
     let progressed = false;
+    /** The versions turned down on this try, each for its own reason. */
+    const refused = new Map<string, string>();
     const former = this.formerIds(key, record, await this.formerNames(key));
     for (const version of keptVersions(record)) {
       // Held under a former name of this computer's: put up again under the current one, the record meanwhile still
@@ -640,16 +653,20 @@ export class ArtifactsSync {
       const size = sizes.reduce((a, b) => a + b, 0);
       if (total + size > ARTIFACTS_HELD_MAX_BYTES) {
         reason = ARTIFACT_SYNC_WORDS.budget;
+        refused.set(version.id, reason);
         continue;
       }
       const store = this.deps.objectStore ? await this.deps.objectStore() : { maxBytes: ARTIFACT_CHUNK_BYTES + ARTIFACT_TAG_BYTES };
       if (!store) {
+        // The service keeps no pieces at all: that is every version's answer, not only this one's.
         reason = ARTIFACT_SYNC_WORDS.noObjects;
+        for (const v of keptVersions(record)) if (state.objects[v.id]?.length !== v.chunks && !refused.has(v.id)) refused.set(v.id, reason);
         break;
       }
       if (sizes.some((n) => n > store.maxBytes)) {
         reason = ARTIFACT_SYNC_WORDS.noObjects;
-        break;
+        refused.set(version.id, reason);
+        continue;
       }
       const ids = sizes.map((_, n) => this.pieceId(key, id, version.id, n));
       try {
@@ -671,7 +688,11 @@ export class ArtifactsSync {
       } catch (error) {
         if (!(error instanceof ServiceRefusal)) throw error;
         reason = isFull(error) ? ARTIFACT_SYNC_WORDS.full : error.message;
-        break;
+        // The service itself is not taking anything now: nothing is known of any version, this one included.
+        if (isUnavailable(error)) break;
+        // Only this version's answer: a smaller one after it may still fit.
+        refused.set(version.id, reason);
+        continue;
       }
       const placed = ids.map((oid, n) => ({ id: oid, bytes: sizes[n]! }));
       state = await this.deps.store.updateSync(id, (s) => {
@@ -685,6 +706,7 @@ export class ArtifactsSync {
       total += size;
     }
 
+    this.refused.set(id, refused);
     const body = await this.heldOf(record, state);
     const digest = createHash('sha256').update(JSON.stringify(body)).digest('hex');
     const last = this.written.get(id);
@@ -702,7 +724,11 @@ export class ArtifactsSync {
         this.kick();
         return { total, blocked: false };
       }
-      await this.deps.store.updateSync(id, (s) => ({ ...s, reason: isFull(error) ? ARTIFACT_SYNC_WORDS.full : error.message }));
+      const refusal = isFull(error) ? ARTIFACT_SYNC_WORDS.full : error.message;
+      // The pieces are up and the record that names them is not: none of the versions it lists got there by it.
+      const listed = keptVersions(record).filter((v) => state.objects[v.id]?.length === v.chunks);
+      this.refused.set(id, new Map([...refused, ...(isUnavailable(error) ? [] : listed.map((v) => [v.id, refusal] as const))]));
+      await this.deps.store.updateSync(id, (s) => ({ ...s, reason: refusal }));
       return { total, blocked: true };
     }
     this.written.set(id, { version: (row?.version ?? 0) + 1, digest });
@@ -1047,6 +1073,37 @@ export class ArtifactsSync {
     const { keptOff } = await this.deps.placement(record.scope);
     const state = await this.deps.store.syncState(record.id);
     return { account: true, keptOff, notSynced: state.reason, currentHere };
+  }
+
+  /**
+   * Whether the service holds a version, so another computer can open it. Its pieces being up is not enough: the record
+   * that names them is written after them and may be refused, so once they are up the service's own record is asked. That
+   * also answers for a version sent before a restart, or by another computer.
+   */
+  async sent(record: ArtifactRecord, version: ArtifactVersion): Promise<VersionSent> {
+    const up = (await this.deps.store.syncState(record.id)).objects[version.id]?.length === version.chunks;
+    const held = up ? await this.heldNow(record.id, version) : false;
+    if (held) return { state: 'held' };
+    const reason = held === null ? undefined : this.refused.get(record.id)?.get(version.id);
+    return reason === undefined ? { state: 'pending' } : { state: 'refused', reason };
+  }
+
+  /** Whether the service's record of an artifact lists a version with every piece; null when it could not be asked. */
+  private async heldNow(id: string, version: ArtifactVersion): Promise<boolean | null> {
+    const link = this.deps.link();
+    if (!link) return null;
+    const asked = link.api.readRecords([this.remoteId(link.key, id)], true).then(([row]) => {
+      if (!row) return false;
+      const { record, manifests } = this.opened(link.key, row);
+      return keptVersions(record).some((v) => v.id === version.id) && manifests[version.id]?.objects.length === version.chunks;
+    }).catch(() => null);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SENT_CHECK_MS); });
+    try {
+      return await Promise.race([asked, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Settings → Storage: what artifacts take here and on Kestrel Connect. */

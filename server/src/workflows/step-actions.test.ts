@@ -9,6 +9,7 @@ import { endingOf } from '@kestrel/factories';
 import { phoneWaitOf } from '../shared/phone-workflows.ts';
 import { unseenFailures } from '@kestrel/factories';
 import { REQUEST_NOTES_PER_RUN } from '@kestrel/agent-contract/workflows';
+import { stepDeps } from './step-host.ts';
 import { attemptOf, hasStepCards, NOT_AGAIN, StepActions, StepDenied, ticketCardStand, type StepDeps, type TicketCardState } from './step-actions.ts';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };
@@ -27,7 +28,7 @@ function harness(deps: Partial<StepDeps>, run: Run) {
   let clock = NOW;
   let current = run;
   const events: RunEvent[] = [];
-  const all: StepDeps = { now: () => clock, notify: vi.fn(async () => ({ kestrel: true, line: 'Told you in Kestrel' })), tickets: null, requests: null, store: null, ...deps };
+  const all: StepDeps = { now: () => clock, notify: vi.fn(async () => ({ kestrel: true, line: 'Told you in Kestrel' })), tickets: null, requests: null, store: null, ...deps, current: async () => current };
   const module = new StepActions(all);
   const send = async (_id: string, event: RunEvent) => {
     events.push(event);
@@ -81,6 +82,92 @@ describe('notify', () => {
     await h.pass();
     expect(notify).not.toHaveBeenCalled();
     expect(h.run().reason).toMatch(/holds a secret/);
+  });
+});
+
+describe('a link to what a stage saved', () => {
+  const URL_OF = (page: string) => `${page}#artifact/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222`;
+  const PAGE = 'https://share.example.test/a/_/open';
+  /** A run whose report stage said `summary` and is now at its notify stage. */
+  const reported = (summary: string, prompt: string) => {
+    const started = begin({ report: { does: { role: 'build' }, prompt: 'x', to: [{ stage: 'tell' }] }, tell: { does: { action: 'notify', channel: 'Team' }, prompt, retries: 0, to: toEnd } }, 'report');
+    const working = workflowStep(started, { type: 'session', stage: 'report', session: 's1' }, NOW).run;
+    return workflowStep(working, { type: 'report', stage: 'report', report: { outcome: 'done', to: 'tell', summary, evidence: [] } }, NOW).run;
+  };
+  const PROMPT = '*Daily report*\n{{report.summary}}\n<{{report.artifactUrl}}|Open the full report>';
+  /** The parts the server wires, with a channel that keeps what it was sent. */
+  const wired = (over: Partial<Parameters<typeof stepDeps>[0]> = {}) => {
+    const posted: unknown[] = [];
+    const deps = stepDeps({
+      channels: async () => [{ name: 'Team', kind: 'slack', secret: 'hook' }],
+      secret: async () => 'https://hooks.example.test/x',
+      transport: { post: async (_url: string, body: unknown) => void posted.push(body) },
+      lastSaved: async () => ({ artifactId: '11111111-1111-4111-8111-111111111111', versionId: '22222222-2222-4222-8222-222222222222', name: 'report.md', keptOff: null, sent: { state: 'held' as const } }),
+      openPage: async () => PAGE,
+      ...over,
+    } as unknown as Parameters<typeof stepDeps>[0]);
+    return { posted, deps };
+  };
+
+  it('reaches Slack as a clickable link, whole beside the longest summary, which cannot rename or break it', async () => {
+    const lastSaved = vi.fn(async () => ({ artifactId: '11111111-1111-4111-8111-111111111111', versionId: '22222222-2222-4222-8222-222222222222', name: 'report.md', keptOff: null, sent: { state: 'held' as const } }));
+    const { posted, deps } = wired({ lastSaved });
+    const h = harness(deps, reported(`<!channel> *2 of 3* ok & <https://bad.example|here> ${'&'.repeat(3_000)}`, PROMPT));
+    await h.pass();
+    expect(h.run().state).toBe('ended');
+    expect(lastSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'report');
+    const { text } = posted[0] as { text: string };
+    expect(text.startsWith('*Daily report*\n&lt;!channel&gt; *2 of 3* ok &amp; &lt;https://bad.example|here&gt; ')).toBe(true);
+    expect(text.endsWith(`…\n<${URL_OF(PAGE)}|Open the full report>`)).toBe(true);
+    expect(text.match(/</g)).toHaveLength(1);
+  });
+
+  it('sends nothing and says why when the stage saved nothing, what it saved stays here, or no page opens Kestrel', async () => {
+    for (const [over, why] of [[{ lastSaved: async () => null }, /has no artifact saved in this run/], [{ lastSaved: async () => ({ artifactId: '11111111-1111-4111-8111-111111111111', versionId: '22222222-2222-4222-8222-222222222222', name: 'report.md', keptOff: 'Project kept off Kestrel Connect', sent: { state: 'pending' as const } }) }, /only on this computer \(Project kept off/], [{ lastSaved: async () => ({ artifactId: '11111111-1111-4111-8111-111111111111', versionId: '22222222-2222-4222-8222-222222222222', name: 'report.md', keptOff: null, sent: { state: 'refused' as const, reason: 'No room there' } }) }, /only on this computer \(No room there/], [{ openPage: async () => null }, /no page that opens Kestrel yet/], [{ openPage: async () => { throw new Refused('Sign in first.'); } }, /Sign in first/]] as const) {
+      const { posted, deps } = wired(over);
+      const h = harness(deps, reported('Done.', PROMPT));
+      await h.pass();
+      expect(posted).toEqual([]);
+      expect(h.run()).toMatchObject({ state: 'stopped', reason: expect.stringMatching(why) });
+    }
+  });
+
+  it('never sends a link cut short, and looks nothing up for a text without one', async () => {
+    const { posted, deps } = wired();
+    const h = harness(deps, reported('s'.repeat(5_000), `${'{{report.summary}} '.repeat(4)}{{report.artifactUrl}}`));
+    await h.pass();
+    expect(posted).toEqual([]);
+    expect(h.run().reason).toMatch(/would cut off a link/);
+    // The address fits and the link's name or closing bracket does not: in Slack that is no link either.
+    const url = URL_OF(PAGE);
+    const pad = 'p'.repeat(4_000 - `<${url}|Open`.length);
+    const cut = wired();
+    const named = harness(cut.deps, reported('Done.', `${pad}<{{report.artifactUrl}}|Open the full report>`));
+    await named.pass();
+    expect(cut.posted).toEqual([]);
+    expect(named.run().reason).toMatch(/would cut off a link/);
+    const openPage = vi.fn(async () => PAGE);
+    const plain = wired({ openPage });
+    await harness(plain.deps, reported('Done.', '{{report.summary}}')).pass();
+    expect(plain.posted).toEqual([{ text: 'Done.' }]);
+    expect(openPage).not.toHaveBeenCalled();
+  });
+});
+
+describe('a field named artifactUrl', () => {
+  it('is that field even when nothing was read into it: left empty, with no artifact looked up', async () => {
+    const artifactUrl = vi.fn(async () => 'https://example.test/x');
+    const notify = vi.fn(async () => ({ kestrel: false, line: 'Sent' }));
+    const store = { write: vi.fn(), read: vi.fn(async () => null) };
+    const h = harness({ artifactUrl, notify, store }, begin({
+      read: { does: { action: 'store', collection: 'reports', id: 'last', read: ['artifactUrl'] }, to: [{ stage: 'tell' }] },
+      tell: { does: { action: 'notify', channel: 'Team' }, prompt: 'Status {{read.artifactUrl}}', to: toEnd },
+    }, 'read'));
+    await h.pass();
+    await h.pass();
+    expect(h.run().state).toBe('ended');
+    expect(notify).toHaveBeenCalledWith(expect.anything(), 'Team', expect.objectContaining({ text: 'Status' }));
+    expect(artifactUrl).not.toHaveBeenCalled();
   });
 });
 

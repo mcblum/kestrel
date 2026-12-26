@@ -7,7 +7,7 @@ import { CONNECT_PREFS_KEY, KestrelConnect } from './connect.ts';
 import { HeldApi } from './held-api.ts';
 import { HeldFeed } from './held-feed.ts';
 import { BACKOFF_MAX_MS, HEARTBEAT_MS, REMOVED_REASON, RENEW_AHEAD_MS, RENEW_ANSWER_MS } from './relay-link.ts';
-import { ServiceBusy, ServiceRefusal, type ConnectService } from './service.ts';
+import { HttpConnectService, ServiceBusy, ServiceRefusal, type ConnectService } from './service.ts';
 import { memoryVault, type VaultData } from './vault.ts';
 
 const flush = async () => {
@@ -58,6 +58,29 @@ describe('sign-in state', () => {
     await connect.start();
     expect(connect.view().account).toEqual({ state: 'signed-in', email: 'person@example.com' });
     expect(service.sockets).toHaveLength(0);
+  });
+
+  test('the page that opens Kestrel is refused signed out, and asked of the service for every link', async () => {
+    const PAGE = 'https://share.example.test/a/_/open';
+    const out = setup();
+    await out.connect.start();
+    out.service.openPage = PAGE;
+    await expect(out.connect.openPage()).rejects.toThrow(/Sign in to Kestrel Connect/);
+
+    // The real service client, which keeps what it was told first: found, then unreachable, back, and withdrawn.
+    const answer = (openPage?: string) => new Response(JSON.stringify({ relay: { path: '/api/v1/relay' }, oidc: { issuer: 'https://id.example.test' }, ...(openPage ? { openPage } : {}) }));
+    let now: () => Response = () => answer(PAGE);
+    const http = new HttpConnectService('https://connect.example.test', async () => now());
+    const { connect, service } = setup({ vault: signedIn() });
+    service.config = (again) => http.config(again);
+    await connect.start();
+    expect(await connect.openPage()).toBe(PAGE);
+    now = () => { throw new TypeError('fetch failed'); };
+    await expect(connect.openPage()).rejects.toThrow(/cannot be reached now/);
+    now = () => answer(PAGE);
+    expect(await connect.openPage()).toBe(PAGE);
+    now = () => answer();
+    expect(await connect.openPage()).toBeNull();
   });
 
   test('a sign-in goes through the browser and comes back signed in', async () => {

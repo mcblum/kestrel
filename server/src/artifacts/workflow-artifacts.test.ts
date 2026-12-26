@@ -236,6 +236,44 @@ describe('held artifacts', () => {
 });
 
 describe('what a run made', () => {
+  it('finds the version a stage of this run saved last, whatever another run or stage saved since, and none once removed', async () => {
+    const { store, scope, artifacts } = await setup();
+    const save = (name: string, run: string, stage: string, text: string) => store.save({ scope, name, bytes: Buffer.from(text), by: { kind: 'run', run, stage, session: null, title: 'Daily' } });
+    await save('report.md', 'monday', 'report', 'first try');
+    const monday = await save('report.md', 'monday', 'report', 'same');
+    await save('log.txt', 'monday', 'tidy', 'log');
+    // The next day's run saves the same words under the same name: a version of its own.
+    const tuesday = await save('report.md', 'tuesday', 'report', 'same');
+    expect(await artifacts.lastSaved({ id: 'monday' }, 'report')).toEqual({ artifactId: monday.record.id, versionId: monday.version.id, name: 'report.md', keptOff: null, sent: { state: 'pending' } });
+    expect(await artifacts.lastSaved({ id: 'tuesday' }, 'report')).toMatchObject({ artifactId: monday.record.id, versionId: tuesday.version.id });
+    expect(await artifacts.lastSaved({ id: 'wednesday' }, 'report')).toBeNull();
+    await store.remove(monday.record.id);
+    expect(await artifacts.lastSaved({ id: 'monday' }, 'report')).toBeNull();
+  });
+
+  it('takes a stage\'s last save in the order saved, whatever its name, on a still clock and past a version stamped ahead of it', async () => {
+    const { store, scope, artifacts, fake } = await setup();
+    const save = (name: string) => store.save({ scope, name, bytes: Buffer.from(name), by: { kind: 'run', run: 'r', stage: 'report', session: null, title: 'Daily' } });
+    // Saved before by a computer whose clock runs an hour ahead; from then on this one's clock stands still.
+    fake.t += 3_600_000;
+    await store.save({ scope, name: 'ahead.md', bytes: Buffer.from('x'), by: user });
+    fake.t -= 3_600_000;
+    for (const name of ['b.md', 'ahead.md', 'a.md', 'c.md', 'b.md']) {
+      const saved = await save(name);
+      expect(await artifacts.lastSaved({ id: 'r' }, 'report')).toMatchObject({ versionId: saved.version.id, name });
+    }
+  });
+
+  it('says why a version is only on this computer', async () => {
+    const { store, scope, artifacts } = await setup();
+    await store.save({ scope, name: 'report.md', bytes: Buffer.from('x'), by: { kind: 'run', run: 'r', stage: 'report', session: null, title: 'Daily' } });
+    store.place = async () => ({ account: true, keptOff: 'Project kept off Kestrel Connect', notSynced: null, currentHere: true });
+    expect((await artifacts.lastSaved({ id: 'r' }, 'report'))?.keptOff).toBe('Project kept off Kestrel Connect');
+    // The artifact's own reason may be another version's: only what is known of this version is said.
+    store.place = async () => ({ account: true, keptOff: null, notSynced: 'Kestrel Connect is full', currentHere: true });
+    expect(await artifacts.lastSaved({ id: 'r' }, 'report')).toMatchObject({ keptOff: null, sent: { state: 'pending' } });
+  });
+
   it('lists the versions a run kept and what its stages saved, each under its stage, and a session\'s outputs', async () => {
     const { store, scope, start, artifacts } = await setup({ artifacts: ['triage.sh'] });
     await store.save({ scope, name: 'triage.sh', bytes: Buffer.from('echo\n'), by: user });

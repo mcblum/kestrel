@@ -1,13 +1,14 @@
 // The right-click menu on a file in a session's Changes panel. The items come from
 // @kestrel/agent-contract/core; opening and showing in Finder go through the server (file-open-api.ts),
-// which runs on the same Mac, so they work in the app and in a plain browser.
+// which runs on the same Mac, so they work in the app and in a plain browser. For a session another computer
+// runs, the server brings a read-only copy here first (sessions/open-elsewhere.ts).
 import type { ChangedFile } from '@kestrel/agent-contract/core';
-import { changedFileMenu, filePick, type FileOpeners } from '@kestrel/agent-contract/core';
+import { absolutePath, changedFileMenu, filePick, type FileOpeners } from '@kestrel/agent-contract/core';
 import { runMenuAction } from '../commands.ts';
 import { contextMenu } from '../menuState.ts';
 import { ready } from '@kestrel/agent-contract/core';
 import { fetchResource } from '../data/resources.ts';
-import { act, appStore, call } from '../store.ts';
+import { actions, appStore, runsElsewhere } from '../store.ts';
 
 /** Where the menu's paths come from: the session and its working folder. */
 export interface FileMenuSource {
@@ -27,8 +28,12 @@ export async function loadOpeners(): Promise<FileOpeners> {
   return answer?.state === 'ready' ? (answer.value as FileOpeners) : NONE;
 }
 
-const post = (source: FileMenuSource, action: 'open-file' | 'reveal-file', body: Record<string, string>) =>
-  act(() => call(`/api/sessions/${encodeURIComponent(source.sessionId)}/${action}`, { method: 'POST', body: JSON.stringify(body) }));
+/** Shows a file, or the folder of a deleted one. Another computer's folder has no copy to show: its path is copied instead. */
+function reveal(source: FileMenuSource, path: string, isFolder: boolean): Promise<void> {
+  const elsewhere = runsElsewhere(source.sessionId) !== undefined;
+  if (elsewhere && isFolder) return actions.reveal(source.folder ? absolutePath(source.folder, path) : path, source.sessionId);
+  return actions.openInApp(source.sessionId, 'reveal-file', { path });
+}
 
 /** Opens the menu at the right-click. `select` shows the file's diff, as a left click on the row does. */
 export async function openChangedFileMenu(x: number, y: number, file: ChangedFile, shown: boolean, source: FileMenuSource, select: () => void, row: HTMLElement): Promise<void> {
@@ -39,8 +44,8 @@ export async function openChangedFileMenu(x: number, y: number, file: ChangedFil
       const pick = filePick(item, file);
       if (!pick) return void (item.action && runMenuAction(item.action));
       if (pick.kind === 'show-diff') return select();
-      if (pick.kind === 'open') return void post(source, 'open-file', { path: file.path, editor: pick.editorId });
-      void post(source, 'reveal-file', { path: pick.path });
+      if (pick.kind === 'open') return void actions.openInApp(source.sessionId, 'open-file', { path: file.path, editor: pick.editorId });
+      void reveal(source, pick.path, file.status === 'D');
     },
   });
 }

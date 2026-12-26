@@ -30,6 +30,7 @@ import { OnboardingWizard } from './onboarding/OnboardingWizard.tsx';
 import './onboarding/onboarding.css';
 import { commandForKey, onArrowNavKey, runCommand, setSwitcherOpener } from './commands.ts';
 import { openFoldersInCreateProject } from './openedFolders.ts';
+import { openAppLink } from './artifacts/openedLinks.ts';
 import { useConnect } from './connectStore.ts';
 import { AccountSetupWizard } from './onboarding/AccountSetupWizard.tsx';
 import { openView, tabRoute } from './route.ts';
@@ -121,6 +122,7 @@ export function App() {
   // a folder, or one dropped during setup, loses nothing.
   const takesFolders = ready && !setupOpen && !accountSetup;
   useEffect(() => (takesFolders ? window.kestrelShell?.onOpenFolders?.(openFoldersInCreateProject) : undefined), [takesFolders]);
+  useEffect(() => (takesFolders ? window.kestrelShell?.onOpenLink?.((link) => void openAppLink(link)) : undefined), [takesFolders]);
   // What each connected agent offers is asked once at start, so a draft draws its model as itself at once.
   const agents = useAgentStatus(ready)?.available;
   useEffect(() => void (agents && prefetchCapabilities(agents)), [agents]);

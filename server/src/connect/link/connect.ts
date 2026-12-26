@@ -1081,6 +1081,20 @@ export class KestrelConnect {
     return (await this.deps.service.config()).hooksPerAccount ?? null;
   }
 
+  /**
+   * The service's page that opens Kestrel from an https address (kestrel-artifacts.md, section 22), or null when it has
+   * none. Asked anew for each link, never taken from what the service said before: a page it withdrew, or that cannot be
+   * reached now, must not be sent to anybody. Refused while signed out: the link would open an account nobody else is in.
+   */
+  async openPage(): Promise<string | null> {
+    if (!this.data.tokens || !this.isSetupFinished()) throw new Refused('Sign in to Kestrel Connect on this computer to make a link that opens an artifact in Kestrel.');
+    try {
+      return (await this.deps.service.config(true)).openPage ?? null;
+    } catch {
+      throw new Refused('Kestrel Connect cannot be reached now, so the link to the artifact could not be made. Try again when it can.');
+    }
+  }
+
   /** The address a sender posts to: shown once, when a hook is made or its secret replaced. */
   async hookAddress(id: string, secret: string): Promise<string | null> {
     const origin = this.deps.service.origin?.();

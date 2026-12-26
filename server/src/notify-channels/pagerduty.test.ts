@@ -49,7 +49,7 @@ async function carry(stages: Record<string, unknown>, answers: (Error | null)[] 
   let run: Run = workflowStep(newRun({ id, workflow: { id: 'w1', version: 1, name: 'Nightly' }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' } }, 0), { type: 'started' }, 0).run;
   const { deps, sent } = fake(answers, value);
   const module = new StepActions({
-    now: () => 1, tickets: null, requests: null, store: null,
+    now: () => 1, current: async () => null, tickets: null, requests: null, store: null,
     notify: (r, name, text, pager) => sendNotify(deps, name, text, { workflow: r.def.name, run: r.id, stage: r.at ?? '' }, r.project, pager),
   });
   const events: RunEvent[] = [];
@@ -132,7 +132,7 @@ describe('a notify step on a PagerDuty channel', () => {
     for (const [summary, words] of [['k'.repeat(300), /305 characters long.*at most 255/], [`glpat-${'ABCDEFGHIJK'.repeat(2)}`, /holds a secret/]] as const) {
       const notify = vi.fn(async () => ({ kestrel: false, line: 'Sent' }));
       const events: RunEvent[] = [];
-      await new StepActions({ now: () => 1, notify, tickets: null, requests: null, store: null }).pass([run(summary)], async (_id, event) => { events.push(event); return null; });
+      await new StepActions({ now: () => 1, current: async () => null, notify, tickets: null, requests: null, store: null }).pass([run(summary)], async (_id, event) => { events.push(event); return null; });
       expect(notify).not.toHaveBeenCalled();
       expect(JSON.stringify(events)).toMatch(words);
     }

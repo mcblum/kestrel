@@ -139,6 +139,7 @@ import { failureMarks, runClearRef, RUNS_SEEN_MAX } from '@kestrel/factories';
 import { Refused, type Workspace } from './workspace.ts';
 import { NotAnswered } from '@kestrel/held';
 import { sourceText, BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
+import { openElsewhereRoute } from './sessions/open-elsewhere.ts';
 import { scopeFiles, sessionRoutes, type SessionRoutes } from './session-routes.ts';
 import { ARTIFACT_COMMAND_MAX_BYTES } from './shared/artifact-command.ts';
 import { artifactRoutes, workflowArtifactsRoute } from './artifacts/routes.ts';
@@ -607,6 +608,12 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const outputs = await artifactRoutes(parts, method, url, () => readJson(req), runtime.artifactRouteDeps());
       if (outputs) return send(req, res, outputs.status, outputs.body);
     }
+    // So is an artifact a card of the conversation shows: its preview (asked as the card is drawn), its tab and a version's
+    // bytes, by the same function as for a session here. The store fetches a version it lacks from Kestrel Connect.
+    if (runtime && method === 'GET' && parts[1] === 'sessions' && parts[3] === 'artifacts' && parts.length >= 5) {
+      const answer = await sessionPage.route(parts, method, url, () => readJson(req));
+      if (answer) return 'bytes' in answer ? sendBytes(req, res, answer.type, answer.bytes) : send(req, res, answer.status, answer.body);
+    }
     // A session another computer runs is read here and acted on there (remote-actions.ts): a route with an
     // operation of the closed list is asked of that computer, anything else is refused saying where it runs
     // (shared/machines.ts), before any route can take its id for one of this computer's.
@@ -621,6 +628,10 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (elsewhere) {
       const deps = remoteDeps();
       if (!deps) return send(req, res, 409, { error: NO_RUNTIME_TO_CARRY });
+      // Opened or shown on this computer's screen, from a copy brought here (sessions/open-elsewhere.ts).
+      const bring = (path: string) => remoteActionRoute(['api', 'sessions', elsewhere.session.id, 'file-copy'], 'GET', async () => ({}), elsewhere.session.id, elsewhere.machine, deps, new URL(`http://kestrel/?path=${encodeURIComponent(path)}`));
+      const openedCopy = await openElsewhereRoute(parts, method, () => readJson(req), { ...fileOpen, bring, machine: elsewhere.machine.name });
+      if (openedCopy) return send(req, res, openedCopy.status, openedCopy.body);
       const held = options.connect?.held;
       if (held && !elsewhere.archived) deps.heldAttachment = (machine, sessionId, attachmentId) => held.readAttachment(machine, sessionId, attachmentId);
       const answer = await remoteActionRoute(parts, method, () => readJson(req, sessionBodyBytes(parts, method)), elsewhere.session.id, elsewhere.machine, deps, url);

@@ -196,7 +196,7 @@ describe('one computer takes what arrived at a factory', () => {
     const post = vi.fn(async () => {});
     const channels: NotifyChannel[] = [{ name: 'On call', kind: 'slack', secret: 'hook' }];
     solo.runner.useActions(new StepActions({
-      now: () => clock.t, tickets: null, requests: null, store: null,
+      now: () => clock.t, current: (id) => solo.service.runs.get(id), tickets: null, requests: null, store: null,
       notify: (run, name, text, pager) => sendNotify({ channels: () => channels, secret: async () => 'https://hooks.example.com/a', transport: { post } }, name, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '' }, run.project, pager),
     }));
     const { id } = await solo.service.save(null, { ...triage, on: [], stages: {
@@ -220,6 +220,41 @@ describe('one computer takes what arrived at a factory', () => {
     // The message went with no gate shown; the only one is before the request.
     expect(run).toMatchObject({ state: 'waiting', at: OUTSIDE_GATE });
     expect(solo.host.gates).toEqual([OUTSIDE_GATE]);
+  });
+
+  it('sends a linked message once after Resume, and not while paused, when Pause came during its lookup', async () => {
+    const solo = computer('local', [], null, clock);
+    const notify = vi.fn(async () => ({ kestrel: false, line: 'Sent' }));
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => { release = resolve; });
+    let begun!: () => void;
+    const asked = new Promise<void>((resolve) => { begun = resolve; });
+    solo.runner.useActions(new StepActions({
+      now: () => clock.t, current: (id) => solo.service.runs.get(id), tickets: null, requests: null, store: null, notify,
+      artifactUrl: async () => { begun(); await answered; return 'https://example.test/open#x'; },
+    }));
+    const { id } = await solo.service.save(null, { ...triage, on: [], stages: {
+      look: { ...triage.stages.look, to: [{ stage: 'page' }] },
+      page: { does: { action: 'notify', channel: 'On call' }, prompt: '{{look.artifactUrl}}', to: [{ stage: 'open' }] },
+      open: { does: { action: 'open-request' }, to: [{ stage: 'end' }] },
+    } });
+    await solo.service.setSwitch('hook', true);
+    solo.factory.inputs = [inputOf('errors', { kind: 'hook', id: 'h1', signature: null, dedupe: null }, { workflow: id, project: null })];
+    await solo.intake.take(arrival('errors'));
+    await solo.background.quiesce();
+    await solo.runner.report('lead1', { outcome: 'done', to: 'page', headline: 'Found it', summary: 'TypeError', evidence: [] });
+    solo.runner.turnEnded('lead1', null);
+    await asked;
+    const run = (await solo.service.runs.list())[0]!;
+    await solo.runner.control(run.id, { type: 'pause' });
+    release();
+    await solo.background.quiesce();
+    expect(notify).not.toHaveBeenCalled();
+    // Nothing else looks at the actions here: Resume does.
+    await solo.runner.control(run.id, { type: 'resume' });
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    await solo.background.quiesce();
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it('leaves an unpinned arrival for a computer that can run a factory workflow', async () => {

@@ -19,13 +19,17 @@ import {
   versionNumber,
   type ArtifactKind,
   type ArtifactRecord,
+  type ArtifactTarget,
   type ArtifactVersion,
 } from '@kestrel/agent-contract/artifacts';
 import { artifactsUnavailable, namedArtifacts, type PinnedArtifact } from '@kestrel/agent-contract/workflows';
 import type { Workflow } from '@kestrel/agent-contract/workflows';
 import type { Run } from '@kestrel/agent-contract/workflows';
-import type { ArtifactStore } from './store.ts';
+import type { ArtifactStore, VersionSent } from './store.ts';
 import type { RunArtifacts, SessionOutput, WorkflowScript } from '@kestrel/artifacts';
+
+/** The version a stage of a run saved last, and whether a link to it opens on the account's other computers. */
+export type LastSaved = ArtifactTarget & { name: string; keptOff: string | null; sent: VersionSent };
 
 export type { RunArtifacts, SessionOutput, WorkflowScript };
 
@@ -169,6 +173,22 @@ export class WorkflowArtifacts {
     }
     made.sort((a, b) => a.stage.localeCompare(b.stage) || a.name.localeCompare(b.name) || a.version - b.version);
     return { used, made };
+  }
+
+  /**
+   * The version a stage of a run saved last, of whatever artifact, still kept: what `{{stage.artifactUrl}}` opens.
+   * `keptOff`: why it never leaves this computer, or null. `sent`: whether Kestrel Connect holds this very version yet.
+   */
+  async lastSaved(run: Pick<Run, 'id'>, stage: string): Promise<LastSaved | null> {
+    const saved = (await this.deps.store.list())
+      .filter((record) => !isRemoved(record))
+      .flatMap((record) => keptVersions(record).filter((v) => v.by.kind === 'run' && v.by.run === run.id && v.by.stage === stage).map((version) => ({ record, version })))
+      .sort((a, b) => b.version.at - a.version.at)[0];
+    if (!saved) return null;
+    const { record, version } = saved;
+    const { keptOff } = await this.deps.store.place(record);
+    const sent: VersionSent = keptOff ? { state: 'pending' } : await this.deps.store.sent(record, version);
+    return { artifactId: record.id, versionId: version.id, name: artifactName(record), keptOff, sent };
   }
 
   /** What the sessions named saved (a session and those under it): the newest version each made of each artifact. */

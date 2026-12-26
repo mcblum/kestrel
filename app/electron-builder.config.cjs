@@ -32,6 +32,9 @@ module.exports = {
   ...(useLocalElectron ? { electronDist: localElectron } : {}),
   directories: { app: join(stage, 'app'), output: join(root, 'dist', 'builder'), buildResources: join(__dirname, 'build') },
   files: ['**/*'],
+  // kestrel://open/… (app/open-links.mjs): the bundle's Info.plist on a Mac, the desktop entry on Linux. Windows has no
+  // such file: the installed app registers itself when it starts (main.mjs).
+  protocols: [{ name: 'Kestrel', schemes: ['kestrel'] }],
   asar: true,
   // The staged app has no node_modules; node-pty is N-API and prebuilt, so nothing is rebuilt for Electron.
   npmRebuild: false,

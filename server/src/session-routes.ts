@@ -29,6 +29,8 @@ import { artifactKind, artifactName, artifactPreview, keptVersions } from '@kest
 import { BadRequest, decodedSegment, optionalId, str } from './request-fields.ts';
 import type { SessionRuntime } from './runtime.ts';
 import { noFolderReason } from './scope-folder.ts';
+import { viewableKind } from '@kestrel/code-review';
+import { FILE_CARRY_MAX } from './shared/remote-carry.ts';
 import { AUTOMATIC } from '@kestrel/git-defaults';
 import type { Workspace } from './workspace.ts';
 
@@ -126,6 +128,41 @@ async function document(workspace: Workspace, runtime: SessionRuntime, sessionId
   }
 }
 
+/**
+ * One file of the session whole, whatever its kind, for an app of the desktop that asked (sessions/open-elsewhere.ts).
+ * By path it may be only in the session's own folder or its own attachments folder; a file a card of this conversation
+ * shows may be wherever `send_file` took it from; and a Markdown or PDF file wherever its tab may read it
+ * (file-to-read.ts), since that desktop reads those bytes already. Its size is checked before it is read.
+ */
+async function fileCopy(workspace: Workspace, runtime: SessionRuntime, sessionId: string, url: URL): Promise<RouteAnswer> {
+  const path = url.searchParams.get('path') ?? '';
+  const directory = await runtime.directoryOf(sessionId);
+  const attachments = isAbsolute(path) ? [runtime.attachments.sessionDir(sessionId)] : [];
+  let file = insideOne([...(directory ? [directory] : []), ...attachments], path);
+  if (!file.ok && isAbsolute(path) && (await cardShows(workspace, runtime, sessionId, path))) file = insideOne(await runtime.display.cardFileRoots(sessionId), path);
+  if (!file.ok && viewableKind(path.trim())) {
+    try {
+      file = { ok: true, path: fileToRead(path, directory).path };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      file = { ok: false, error: error.message };
+    }
+  }
+  if (!file.ok) return { status: 404, body: { error: file.error } };
+  const stat = statSync(file.path);
+  if (!stat.isFile()) return { status: 404, body: { error: 'That is not a file.' } };
+  const type = 'application/octet-stream';
+  // Only how large it is, never read: the asking computer says so (remote-actions.ts `bytes`).
+  if (stat.size > FILE_CARRY_MAX) return { status: 200, body: { type, tooLarge: stat.size } };
+  return { status: 200, type, bytes: readFileSync(file.path) };
+}
+
+/** Whether a file card of this conversation shows exactly this path. */
+async function cardShows(workspace: Workspace, runtime: SessionRuntime, sessionId: string, path: string): Promise<boolean> {
+  const messages = runtime.overlay(sessionId)?.messages ?? (await workspace.detail(sessionId))?.messages ?? [];
+  return messages.some((m) => m.file?.path === path);
+}
+
 /** An artifact for its tab (shared/artifacts.ts `artifactView`), or one version's bytes opened (artifacts/store.ts). */
 async function artifactRoute(runtime: SessionRuntime, artifactId: string, versionId: string | null, preview = false): Promise<RouteAnswer> {
   const record = await runtime.artifacts.get(artifactId);
@@ -153,6 +190,7 @@ async function runtimeRoute(runtime: SessionRuntime, workspace: Workspace, parts
     // The Files view of a session (a bare id is a session's scope key).
     if (what === 'files' || what === 'file') return scopeFiles(runtime, decodedSegment(id), what, url);
     if (what === 'raw') return rawImage(runtime, id, url);
+    if (what === 'file-copy') return fileCopy(workspace, runtime, decodedSegment(id), url);
     if (what === 'document' || what === 'document-place') return document(workspace, runtime, id, what, url);
   }
   // An artifact opened from the conversation in a tab of the session: what is said about it, and a version's bytes, opened.

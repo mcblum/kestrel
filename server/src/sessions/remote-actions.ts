@@ -152,6 +152,8 @@ function readRoute({ parts, url, sessionId }: Asked): Mapped | null {
       return { op: 'session.documentPlace', args: { sessionId, ...path }, shape: asIs };
     case 'raw':
       return { op: 'session.raw', args: { sessionId, ...path }, shape: bytes };
+    case 'file-copy':
+      return { op: 'session.fileCopy', args: { sessionId, ...path }, shape: bytes };
     case 'diff':
       return { op: 'session.diff', args: { sessionId, ...path }, shape: asIs };
     case 'review':
@@ -303,8 +305,11 @@ async function reply(machine: Machine, sessionId: string, body: Body, deps: Remo
  */
 export const ASIDE_OPEN_TIMEOUT_MS = 2 * 60_000;
 
+/** How long a whole file may take to come over: up to `FILE_CARRY_MAX` bytes on a slow link. */
+export const FILE_COPY_TIMEOUT_MS = 60_000;
+
 /** Operations whose work there outlasts an ordinary request's deadline, and how long each is waited for. */
-const SLOW_OPS: Partial<Record<ConnectOp, number>> = { 'session.followup': FOLLOWUP_TIMEOUT_MS, 'session.aside': ASIDE_OPEN_TIMEOUT_MS };
+const SLOW_OPS: Partial<Record<ConnectOp, number>> = { 'session.followup': FOLLOWUP_TIMEOUT_MS, 'session.aside': ASIDE_OPEN_TIMEOUT_MS, 'session.fileCopy': FILE_COPY_TIMEOUT_MS };
 
 /** How long the summary for a move may take there: a whole turn of its agent. */
 export const DRAFT_SUMMARY_TIMEOUT_MS = 5 * 60_000;

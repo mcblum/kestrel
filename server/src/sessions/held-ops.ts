@@ -175,6 +175,7 @@ export function registerSessionOps(held: HeldFunnel, deps: SessionOpsDeps): void
     .handle('session.document', (args) => page('session.document', args))
     .handle('session.documentPlace', (args) => page('session.documentPlace', args))
     .handle('session.raw', (args) => page('session.raw', args))
+    .handle('session.fileCopy', (args) => page('session.fileCopy', args))
     .handle('session.delete', (args) => page('session.delete', args))
     .handle('session.role', (args) => page('session.role', args))
     .handle('session.stopReview', (args) => page('session.stopReview', args))

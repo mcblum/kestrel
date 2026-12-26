@@ -3,7 +3,7 @@ import { BUILT_IN_ROLES } from '../core/roles.ts';
 import { NEST_ID } from '../factories/factory-ids.ts';
 import { localMinute, zonedMinute } from './job-schedule.ts';
 import { parseWorkflow, workflowText, WORKFLOW_FORMAT_WORDS, type WorkflowKnown } from './workflow.ts';
-import { filledParts, filledText, refsIn, STEP_ACTIONS, stepAnswers, waitLine, waitUntil, WAIT_MINUTES_MAX, writtenParts } from './workflow-steps.ts';
+import { artifactUrlStages, cutsWhole, filledParts, filledText, refsIn, STEP_ACTIONS, stepAnswers, textRefsProblem, waitLine, waitUntil, WAIT_MINUTES_MAX, writtenParts } from './workflow-steps.ts';
 
 const known: WorkflowKnown = { roles: BUILT_IN_ROLES, agents: [] };
 // Token-shaped strings are built in two pieces so the file itself holds none.
@@ -132,7 +132,7 @@ describe('the pre-made steps in a definition', () => {
 
 describe('texts and references', () => {
   it('fills references from answers, summaries and the run, and clips long values', () => {
-    const from = { id: 'r1', workflowName: 'Fix', answers: { 'look.state': 'new', 'gate.ok': true }, summaries: { build: 'Built it.' } };
+    const from = { id: 'r1', workflowName: 'Fix', declared: new Set<string>(), answers: { 'look.state': 'new', 'gate.ok': true }, summaries: { build: 'Built it.' } };
     expect(filledText('{{run.id}} {{run.workflow}} {{look.state}} {{gate.ok}} {{build.summary}} {{missing.summary}}|', from)).toBe('r1 Fix new true Built it. |');
     expect(filledText('{{a.b}}', { ...from, answers: { 'a.b': 'x'.repeat(5000) } }).length).toBe(1000);
     expect(refsIn('{{ a.b }} and {{run.id}}')).toEqual(['a.b', 'run.id']);
@@ -140,13 +140,46 @@ describe('texts and references', () => {
 
   it('cuts a text as it reads, then writes what was filled in, so an escape neither shortens it nor is cut', () => {
     const escape = (value: string) => value.replace(/&/g, '&amp;');
-    const from = { id: 'r1', workflowName: 'Fix', answers: { 'a.b': '&'.repeat(20) }, summaries: {} };
+    const from = { id: 'r1', workflowName: 'Fix', declared: new Set<string>(), answers: { 'a.b': '&'.repeat(20) }, summaries: {} };
     const parts = filledParts('  {{a.b}} & end  ', from);
     expect(writtenParts(parts, 100, escape)).toBe(`${'&amp;'.repeat(20)} & end`);
     expect(writtenParts(parts, 100)).toBe(filledText('{{a.b}} & end', from));
     expect(writtenParts(parts, 10, escape)).toBe(`${'&amp;'.repeat(9)}…`);
     expect(writtenParts(parts, 24, escape)).toBe(`${'&amp;'.repeat(20)} & …`);
     expect(writtenParts(filledParts(' {{no.value}} ', from), 10, escape)).toBe('');
+  });
+
+  it('takes "stage.artifactUrl" of a stage that can save an artifact, and a field of that name first', () => {
+    const def = (does: unknown, prompt: string) => ({
+      name: 'Report', start: 'report', stages: {
+        report: { does, prompt: 'Write it.', to: [{ stage: 'tell' }] },
+        tell: { does: { action: 'notify', channel: 'Kestrel' }, prompt, to: [{ stage: 'end' }] },
+      },
+    });
+    expect(problemOf(def({ role: 'build' }, '<{{report.artifactUrl}}|Open>'))).toBeNull();
+    expect(problemOf(def({ command: 'true' }, '{{report.artifactUrl}}'))).toBeNull();
+    expect(problemOf(def({ action: 'wait', minutes: 1 }, '{{report.artifactUrl}}'))).toMatch(/"report" cannot save one/);
+    expect(problemOf(def({ role: 'build' }, '{{other.artifactUrl}}'))).toMatch(/nothing called/);
+    expect(textRefsProblem('{{read.artifactUrl}}', new Set(['read']), new Map([['read.artifactUrl', {}]]), new Set())).toBeNull();
+    expect(artifactUrlStages(['{{a.artifactUrl}} {{b.artifactUrl}}', '{{a.artifactUrl}} {{c.summary}}'], { declared: new Set(['b.artifactUrl']) })).toEqual(['a']);
+  });
+
+  it('brings a link in whole however long, and says when a cut would shorten it', () => {
+    const url = `https://example.test/${'p'.repeat(1_100)}`;
+    const from = { id: 'r1', workflowName: 'Fix', declared: new Set<string>(), answers: {}, summaries: { a: 's'.repeat(5_000) }, artifactUrls: { a: url } };
+    expect(filledText('{{a.artifactUrl}}', from)).toBe(url);
+    const last = filledParts('{{a.summary}} {{a.artifactUrl}}', from);
+    expect(cutsWhole(last, 4_000)).toBe(false);
+    expect(cutsWhole(last, 2_121)).toBe(true);
+    expect(cutsWhole(last, 500)).toBe(true);
+    expect(cutsWhole(filledParts('{{a.artifactUrl}} {{a.summary}}', from), 1_200)).toBe(false);
+    expect(cutsWhole(filledParts('{{a.summary}}', from), 10)).toBe(false);
+    // A link the author wrote around it is whole only with its name and its closing bracket.
+    const named = filledParts('<{{a.artifactUrl}}|Open {{run.workflow}} now> {{a.summary}}', from);
+    const closed = `<${url}|Open Fix now>`.length;
+    expect(cutsWhole(named, closed)).toBe(true);
+    expect(cutsWhole(named, closed + 1)).toBe(false);
+    expect(cutsWhole(filledParts('<https://example.test|x> {{a.artifactUrl}} then {{a.summary}} >', from), url.length + 40)).toBe(false);
   });
 
   it('keeps only the fields a step records', () => {

@@ -926,6 +926,8 @@ export class WorkflowRunner {
     if (result.act.type !== 'tell' && (hasStepCards(result.run) || (event.type === 'action' && isSuperseded(result.run, event)))) await this.host.closeStaleStepCards?.(result.run).catch(() => undefined);
     if (result.act.type !== 'tell') await this.deliverRunNotes(result.run);
     await this.carry(result.run, result.act);
+    // Resumed at an action: one paused while it was being looked up did nothing then, and is looked at again.
+    if (event.type === 'resume' && result.act.type !== 'tell' && this.moduleFor(result.run)) this.nudgeActions();
     return result;
   }
 

@@ -65,6 +65,13 @@ contextBridge.exposeInMainWorld('kestrelShell', {
     take();
     return () => ipcRenderer.removeListener('kestrel:open-folders', take);
   },
+  /** A kestrel:// address opened with Kestrel (open-links.mjs): the listener gets it, starting with one that arrived before the page asked. */
+  onOpenLink(listener) {
+    const take = () => void ipcRenderer.invoke('kestrel:take-open-link').then((link) => typeof link === 'string' && listener(link));
+    ipcRenderer.on('kestrel:open-link', take);
+    take();
+    return () => ipcRenderer.removeListener('kestrel:open-link', take);
+  },
   /** The keys the app menu gives Kestrel's commands: {commandId: accelerator}, '' for none (ui/src/shortcuts.ts). */
   setShortcuts: (accelerators) => ipcRenderer.send('kestrel:set-shortcuts', accelerators),
   /** Show a system notification: {title, body, sessionId}. Resolves {ok: true}, or {ok: false, reason} when the system refused it. */

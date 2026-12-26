@@ -25,6 +25,7 @@ export const DESK_SESSION_OPS = [
   'session.document',
   'session.documentPlace',
   'session.raw',
+  'session.fileCopy',
   'session.rename',
   'session.delete',
   'session.archive',
@@ -84,6 +85,8 @@ function callOf(request: Exclude<DeskSessionRequest, { op: 'session.snapshot' }>
       return { method: 'GET', path: ['document-place'], query: { path: request.args.path } };
     case 'session.raw':
       return { method: 'GET', path: ['raw'], query: { path: request.args.path } };
+    case 'session.fileCopy':
+      return { method: 'GET', path: ['file-copy'], query: { path: request.args.path } };
     case 'session.rename':
       return { method: 'PATCH', path: [], body: { title: request.args.title } };
     case 'session.delete':

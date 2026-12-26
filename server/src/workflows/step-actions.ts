@@ -7,9 +7,9 @@
 // secret is read from Vault, a ticket change is the ticket card, a request note goes through the pull request host,
 // the store through `FactoryStore`. Tests give fakes for all of them; nothing here opens a socket.
 import { Refused } from '@kestrel/agent-contract/core';
-import { attemptOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { attemptOf, fieldScopeOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
-import { DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
+import { artifactUrlStages, cutsWhole, DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, stepTexts, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
 import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
 import type { StoreValue } from '@kestrel/agent-contract/factories';
 import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
@@ -27,6 +27,8 @@ export type TicketCardState = { state: 'open' } | { state: 'answered'; line: str
 
 export interface StepDeps {
   now(): number;
+  /** A run as it is now: a step that waited on something looks again before it does anything outside. */
+  current(id: string): Promise<Run | null | undefined>;
   /**
    * Tell the user through the channel named: `kestrel` when it is Kestrel's own notification (the run keeps it). `pager`: what
    * the step says for a PagerDuty channel, when it says any. Throws a Refused with the reason.
@@ -52,6 +54,12 @@ export interface StepDeps {
     write(factory: string, collection: string, id: string, fields: Record<string, StoreValue>, writer: string): Promise<void>;
     read(factory: string, collection: string, id: string): Promise<Readonly<Record<string, StoreValue>> | null>;
   } | null;
+  /**
+   * The link that opens in Kestrel the artifact version a stage of the run saved last. Throws a Refused with the reason:
+   * the stage saved none, or this computer's Kestrel Connect has no page to open one; a `NotSentYet` while the version is
+   * still on its way to Kestrel Connect, which the step waits for.
+   */
+  artifactUrl?(run: Run, stage: string): Promise<string>;
   /** Bring the factory's followup of this key up to date from a collection of its store: what it did, in a line. Throws a Refused with the reason. */
   followup?(run: Run, factory: string, step: { key: string; title: string; collection: string }): Promise<string>;
 }
@@ -104,7 +112,7 @@ function stepAt(run: Run): { stage: string; name: string; prompt: string; step: 
 export function textSourceOf(run: Run): TextSource {
   const summaries: Record<string, string> = {};
   for (const [id, rec] of Object.entries(run.stages)) if (rec.report?.summary) summaries[id] = rec.report.summary;
-  return { id: run.id, workflowName: run.def.name, answers: flatAnswers(run), summaries };
+  return { id: run.id, workflowName: run.def.name, answers: flatAnswers(run), declared: new Set(fieldScopeOf(run.def).keys()), summaries };
 }
 
 /** The ticket a step acts on: its own `ticket`, else the run's (what came in from a ticket input), else the one it created last. */
@@ -138,6 +146,21 @@ function waitsOf(run: Run): Record<string, number> {
 
 /** The user's standing "Don't ask again" for a ticket change: the step takes its fail way at once, without retrying. */
 export class StepDenied extends Refused {}
+
+/** What a text links to is not on Kestrel Connect yet: the step waits for it, up to `SEND_WAIT_MS`, and sends nothing meanwhile. */
+export class NotSentYet extends Refused {}
+
+/** How long one try waits for what it links to: longer than a refused upload waits before it is tried again (5 minutes). */
+export const SEND_WAIT_MS = 10 * 60_000;
+
+/**
+ * Whether a step (not a wait) may be carried out now: the run is at it, or waits only for what it links to. That wait is
+ * the one with a deadline: a ticket card's has none.
+ */
+const mayStart = (run: Run): boolean => run.state === 'running' || (run.state === 'waiting' && run.wait?.until !== undefined);
+
+/** The run left the step (stopped, paused, skipped, tried again) while it looked up what it links to: nothing is done or said. */
+class Overtaken extends Error {}
 
 const NO_TICKET = 'This run has no ticket to act on: it did not come from a ticket and created none. Name one with "ticket".';
 const firstWords = (text: string): string => (text.length > 200 ? `${text.slice(0, 199)}…` : text).replace(/\s+/g, ' ').trim();
@@ -181,14 +204,28 @@ export class StepActions implements WorkflowActions {
     if (at.step.action === 'wait') return this.wait(run, at.stage, at.step, answer, keep);
     if (at.step.action === 'propose-ticket-move' || at.step.action === 'ticket-comment' || at.step.action === 'create-ticket') return this.ticket(run, at, attempt, kept, keep, answer);
     // Once per try: a step done and not yet moved on (the event is in the queue) is not done twice.
-    if (run.state !== 'running' || kept.done) return;
+    if (kept.done || !mayStart(run)) return;
     let result: ActionResult;
     try {
       result = await this.once(run, at);
     } catch (error) {
+      if (error instanceof Overtaken) return;
+      if (error instanceof NotSentYet) return this.waitForSent(run, answer, error);
       result = { outcome: 'failed', reason: reasonOf(error), ...(error instanceof StepFailed ? { landed: error.landed } : {}) };
     }
     await answer(result.outcome === 'done' ? { ...result, data: { ...result.data, ...keep({ done: true }) } } : result);
+  }
+
+  /**
+   * What the step links to is not on Kestrel Connect yet: the run waits, no other run held up, and looks again whenever a
+   * send ends (`ArtifactStore.onSent`) and at the deadline. Past it this try fails, and the next one waits afresh.
+   */
+  private async waitForSent(run: Run, answer: (r: ActionResult) => Promise<unknown>, pending: NotSentYet): Promise<void> {
+    const now = this.deps.now();
+    const until = (run.state === 'waiting' ? run.wait?.until : undefined) ?? now + SEND_WAIT_MS;
+    if (now >= until) return void (await answer({ outcome: 'failed', reason: `${pending.message} Nothing was sent. Try again once Kestrel Connect has it.` }));
+    if (run.state === 'waiting') return;
+    await answer({ outcome: 'waiting', wait: { line: `${pending.message} Waiting for it.`, tone: 'working', until } });
   }
 
   /**
@@ -197,11 +234,14 @@ export class StepActions implements WorkflowActions {
    * then failed) does not send the message again or write the record again.
    */
   private async once(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): Promise<ActionResult> {
-    const source = textSourceOf(run);
     const visit = visitOf(run, at.stage);
     const already = landedOf(run)[visit];
+    // What already went out is not written again, so nothing is looked up for it.
+    const source = already === undefined ? await this.sourceOf(run, at) : textSourceOf(run);
     const fill = (text: string, max: number, what: string): string => {
-      const filled = filledText(text, source).trim();
+      const parts = filledParts(text, source);
+      if (cutsWhole(parts, max)) throw new Refused(`"${at.name}" was not sent: its ${what} came out longer than ${max} characters, which would cut off a link in it. Put the link first, or shorten the text.`);
+      const filled = parts.map((p) => p.text).join('').trim();
       if (!filled) throw new Refused(`"${at.name}" has nothing to send: its ${what} came out empty.`);
       const problem = filledTextProblem(filled);
       if (problem) throw new Refused(problem);
@@ -240,6 +280,31 @@ export class StepActions implements WorkflowActions {
       }
       default:
         throw new Refused(`"${STEP_LABEL[step.action]}" is not carried out this way.`);
+    }
+  }
+
+  /** What the texts of the step a run is at are made from, with the link to each artifact they name. */
+  private async sourceOf(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): Promise<TextSource> {
+    const source = textSourceOf(run);
+    const stages = artifactUrlStages(stepTexts(run.def.stages[at.stage]?.does, at.prompt, at.stage).map((t) => t.text), source);
+    if (stages.length === 0) return source;
+    const { artifactUrl } = this.deps;
+    if (!artifactUrl) throw new Refused('Links to artifacts are not wired on this computer.');
+    const urls = await Promise.all(stages.map(async (stage) => [stage, await artifactUrl(run, stage)] as const));
+    await this.stillAt(run, at.stage, at.name);
+    return { ...source, artifactUrls: Object.fromEntries(urls) };
+  }
+
+  /**
+   * After a lookup that took a while and before the step acts: the run must still be at this try, not stopped, paused or
+   * past it, and one that waited must be within its deadline (the computer may have slept past it). Too late is a failed
+   * try, so only another try, the user's or a configured one, sends it.
+   */
+  private async stillAt(run: Run, stage: string, name: string): Promise<void> {
+    const now = await this.deps.current(run.id);
+    if (!now || now.at !== stage || attemptOf(now, stage) !== attemptOf(run, stage) || !mayStart(now)) throw new Overtaken();
+    if (now.state === 'waiting' && now.wait?.until !== undefined && this.deps.now() >= now.wait.until) {
+      throw new Refused(`"${name}" was not sent: what it links to reached Kestrel Connect only after the time the step waits for it. Try again to send it now.`);
     }
   }
 
@@ -327,7 +392,7 @@ export class StepActions implements WorkflowActions {
       else if (card.state === 'denied') await answer({ outcome: 'failed', reason: card.line, final: true });
       return;
     }
-    if (run.state !== 'running' || kept.done) return;
+    if (kept.done || !mayStart(run)) return;
     // Made at once on an earlier try of this visit (a standing Allow always) while the user pressed Try again: not again.
     const visit = visitOf(run, at.stage);
     const landed = landedOf(run);
@@ -349,8 +414,10 @@ export class StepActions implements WorkflowActions {
     }
     let proposed: Awaited<ReturnType<typeof tickets.propose>>;
     try {
-      proposed = await tickets.propose(run, at.stage, attempt, this.proposalOf(run, at));
+      proposed = await tickets.propose(run, at.stage, attempt, this.proposalOf(run, at, await this.sourceOf(run, at)));
     } catch (error) {
+      if (error instanceof Overtaken) return;
+      if (error instanceof NotSentYet) return this.waitForSent(run, answer, error);
       // A refusal the user already gave ("Don't ask again") is a no, not a try to repeat.
       return void (await answer({ outcome: 'failed', reason: reasonOf(error), ...(error instanceof StepDenied ? { final: true } : {}) }));
     }
@@ -364,10 +431,11 @@ export class StepActions implements WorkflowActions {
     await answer({ outcome: 'waiting', wait: { line: `"${at.name}" waits for your answer on the ticket card.`, tone: 'needs-you' }, data: keep({ card: proposed.card }) });
   }
 
-  private proposalOf(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): TicketProposal {
-    const source = textSourceOf(run);
+  private proposalOf(run: Run, at: NonNullable<ReturnType<typeof stepAt>>, source: TextSource): TicketProposal {
     const text = (t: string, max: number): string => {
-      const filled = filledText(t, source).trim();
+      const parts = filledParts(t, source);
+      if (cutsWhole(parts, max)) throw new Refused(`"${at.name}" came out longer than ${max} characters, which would cut off a link in it. Put the link first, or shorten the text.`);
+      const filled = parts.map((p) => p.text).join('').trim();
       const problem = filledTextProblem(filled);
       if (problem) throw new Refused(problem);
       return filled.length > max ? `${filled.slice(0, max - 1)}…` : filled;

@@ -912,9 +912,10 @@ function readConditions(raw: Record<string, unknown>, stages: Record<string, Wor
 function readStepTexts(stages: Record<string, WorkflowStage>, options: readonly Field[]): void {
   const scope = fieldScopeOf({ options: [...options], stages });
   const ids = new Set(Object.keys(stages));
+  const savers = new Set(Object.entries(stages).filter(([, s]) => isSessionStage(s) || stageKind(s.does) === 'command').map(([id]) => id));
   for (const [id, stage] of Object.entries(stages)) {
     for (const { where, text } of stepTexts(stage.does, stage.prompt, `stages.${id}`)) {
-      const problem = textRefsProblem(text, ids, scope);
+      const problem = textRefsProblem(text, ids, scope, savers);
       if (problem) fail(where, problem);
     }
   }

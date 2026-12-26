@@ -43,7 +43,7 @@ export function select(paths) {
         sources.add('src/appearance.test.ts');
         sources.add('src/shared/brought-in-requests.test.ts');
       }
-    } else if (/^app\/(menu-template|edit-menu|quit-guard|open-folders|folder-chooser|server-log)(\.test)?\.mjs$/.test(path)) {
+    } else if (/^app\/(menu-template|edit-menu|quit-guard|open-folders|open-links|folder-chooser|server-log)(\.test)?\.mjs$/.test(path)) {
       jobs.add('test-app');
     } else if (/^server\/src\/[\w./-]+\.test\.ts$/.test(path)) {
       for (const job of server) jobs.add(job);

@@ -89,6 +89,7 @@ describe('a session route as an operation of the list', () => {
     ['document?path=README.md', 'session.document', { sessionId: 's1', path: 'README.md' }],
     ['document-place?path=README.md', 'session.documentPlace', { sessionId: 's1', path: 'README.md' }],
     ['raw?path=shot.png', 'session.raw', { sessionId: 's1', path: 'shot.png' }],
+    ['file-copy?path=data%2Fusage.csv', 'session.fileCopy', { sessionId: 's1', path: 'data/usage.csv' }],
     ['attachments/a1', 'attachment.read', { sessionId: 's1', attachmentId: 'a1' }],
     ['media/shot-1.png', 'media.read', { sessionId: 's1', name: 'shot-1.png' }],
     ['diff?path=src%2Fbig.json', 'session.diff', { sessionId: 's1', path: 'src/big.json' }],

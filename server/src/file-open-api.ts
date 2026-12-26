@@ -86,16 +86,11 @@ export async function fileOpenRoute(parts: readonly string[], method: string, re
     return { status: 200, body: await folderAppsAnswer(deps) };
   }
   if (parts[1] === 'open-folder' && parts.length === 2 && method === 'POST') return openFolder(await readBody(), deps);
-  if (parts[1] !== 'sessions' || parts.length !== 4 || method !== 'POST') return null;
-  if (parts[3] !== 'open-file' && parts[3] !== 'reveal-file') return null;
-  if (!deps.canOpen) return { status: 409, body: { error: 'Kestrel has no way to open files on this computer.' } };
-  const body = await readBody();
-  const relative = body.path;
-  if (typeof relative !== 'string' || relative.length > MAX_PATH || relative.includes('\0')) return bad('path must be a path inside the session’s folder');
-  const opening = parts[3] === 'open-file';
-  if (opening && !relative.trim()) return bad('path is required');
-  const editor = opening ? deps.editors().find((e) => e.id === body.editor) : undefined;
-  if (opening && !editor) return bad(typeof body.editor === 'string' && body.editor.length <= MAX_ID ? `${body.editor} is not an editor Kestrel found on ${thisComputer(platformOf(deps))}.` : 'editor is required');
+  const asked = await askedFile(parts, method, readBody, deps);
+  if (!asked) return null;
+  if ('status' in asked) return asked;
+  const { path: relative, editor } = asked;
+  const opening = editor !== undefined;
 
   let sessionId: string;
   try {
@@ -113,10 +108,38 @@ export async function fileOpenRoute(parts: readonly string[], method: string, re
     throw error;
   }
   if (opening && !statSync(target).isFile()) return bad('That is not a file.');
+  return launchFile(deps, target, editor);
+}
+
+/** What `open-file` or `reveal-file` asks for, checked: the path as given, and the editor for an opening one. */
+export interface AskedFile {
+  path: string;
+  /** Absent: show it in the file manager. */
+  editor?: EditorApp;
+}
+
+type AskDeps = Pick<FileOpenDeps, 'canOpen' | 'editors' | 'platform'>;
+
+/** Reads an `open-file` or `reveal-file` request, for a session here or on another computer; null when it is another route. */
+export async function askedFile(parts: readonly string[], method: string, readBody: ReadBody, deps: AskDeps): Promise<AskedFile | FileOpenAnswer | null> {
+  if (parts[1] !== 'sessions' || parts.length !== 4 || method !== 'POST') return null;
+  if (parts[3] !== 'open-file' && parts[3] !== 'reveal-file') return null;
+  if (!deps.canOpen) return { status: 409, body: { error: 'Kestrel has no way to open files on this computer.' } };
+  const { path, editor: editorId } = await readBody();
+  if (typeof path !== 'string' || path.length > MAX_PATH || path.includes('\0')) return bad('path must be a path inside the session’s folder');
+  if (parts[3] === 'reveal-file') return { path };
+  if (!path.trim()) return bad('path is required');
+  const editor = deps.editors().find((e) => e.id === editorId);
+  if (!editor) return bad(typeof editorId === 'string' && editorId.length <= MAX_ID ? `${editorId} is not an editor Kestrel found on ${thisComputer(platformOf(deps))}.` : 'editor is required');
+  return { path, editor };
+}
+
+/** Opens a file already checked in `editor`, or shows it in the file manager when there is none. */
+export async function launchFile(deps: Pick<FileOpenDeps, 'run' | 'platform' | 'launch'>, target: string, editor?: EditorApp): Promise<FileOpenAnswer> {
   try {
     await start(deps, editor ? launchOf(deps).openFile(editor, target) : launchOf(deps).reveal(target));
   } catch (error) {
-    return { status: 409, body: { error: `${PLATFORM_NAME[platformOf(deps)]} could not ${opening ? 'open' : 'show'} it: ${error instanceof Error ? error.message : String(error)}` } };
+    return { status: 409, body: { error: `${PLATFORM_NAME[platformOf(deps)]} could not ${editor ? 'open' : 'show'} it: ${error instanceof Error ? error.message : String(error)}` } };
   }
   return { status: 204 };
 }

@@ -3,9 +3,11 @@
 // of the lead's tree as a run's gate cards are, keeping the user's standing answers; a request note goes through the pull
 // request host's own commands on the lead session's open request; the store is the factory's `FactoryStore`.
 import { Refused } from '@kestrel/agent-contract/core';
+import { artifactOpenUrl } from '@kestrel/agent-contract/artifacts';
 import { requestCardHome } from '@kestrel/code-review';
 import { FOLLOWUP_STEP_ITEMS_MAX, type Run } from '@kestrel/agent-contract/workflows';
 import { bookWithKept, reportedItems } from '../followups/from-run.ts';
+import type { LastSaved } from '../artifacts/workflow-artifacts.ts';
 import type { Workspace } from '../workspace.ts';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Ticket } from '@kestrel/agent-contract/tickets';
@@ -16,7 +18,7 @@ import { githubCommands } from '../pull-requests/github.ts';
 import { gitlabCommands } from '../pull-requests/gitlab.ts';
 import { TICKET_KIND, visitOfAttempt, type StepPresses } from '../suggestions/ticket-kind.ts';
 import { fetchTransport, sendNotify, type NotifyTransport } from './notify-send.ts';
-import { NOT_AGAIN, StepDenied, type StepDeps, type TicketCardState } from './step-actions.ts';
+import { NOT_AGAIN, NotSentYet, StepDenied, type StepDeps, type TicketCardState } from './step-actions.ts';
 
 export interface StepHostDeps {
   ws: Workspace;
@@ -30,6 +32,10 @@ export interface StepHostDeps {
   /** Whether a project is kept off Kestrel Connect. */
   projectKeptOff?(project: string | null): boolean;
   transport?: NotifyTransport;
+  /** The artifact version a stage of a run saved last, and whether other computers can open it, or null (artifacts/workflow-artifacts.ts `lastSaved`). */
+  lastSaved?(run: Run, stage: string): Promise<LastSaved | null>;
+  /** Kestrel Connect's page that opens Kestrel (`openPage`), or null when it has none. Throws a Refused when signed out. */
+  openPage?(): Promise<string | null>;
   /** The tickets Kestrel holds by key, and holding one again (tickets/session.ts `held`, `remember`). */
   held?(key: string): Ticket | undefined;
   remember?(ticket: Ticket): Promise<void>;
@@ -71,6 +77,7 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
   };
   return {
     now: () => Date.now(),
+    current: (id) => deps.ws.runs.get(id),
     notify: async (run, channel, text, pager) => {
       const channels = await deps.channels();
       return sendNotify({ channels: () => channels, secret: deps.secret, transport: deps.transport ?? fetchTransport }, channel, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '' }, run.project, pager);
@@ -136,6 +143,17 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
     store: {
       write: async (factory, collection, id, fields, writer) => void (await deps.ws.factoryStore.put(factory, collection, id, fields, writer)),
       read: async (factory, collection, id) => (await deps.ws.factoryStore.get(factory, collection, id))?.fields ?? null,
+    },
+    artifactUrl: async (run, stage) => {
+      const name = run.def.stages[stage]?.name ?? stage;
+      const saved = (await deps.lastSaved?.(run, stage)) ?? null;
+      if (!saved) throw new Refused(`"${name}" has no artifact saved in this run, so there is nothing for {{${stage}.artifactUrl}} to open. Have that stage save one with artifact_save.`);
+      const why = saved.keptOff ?? (saved.sent.state === 'refused' ? saved.sent.reason : null);
+      if (why) throw new Refused(`“${saved.name}” cannot be opened from a link: it is only on this computer (${why}).`);
+      const page = (await deps.openPage?.()) ?? null;
+      if (!page) throw new Refused(`This Kestrel Connect has no page that opens Kestrel yet, so {{${stage}.artifactUrl}} cannot be made. Update the service, or take the link out of the text.`);
+      if (saved.sent.state === 'pending') throw new NotSentYet(`“${saved.name}” has not reached Kestrel Connect yet, so a link to it would open nothing on another computer.`);
+      return artifactOpenUrl(page, saved);
     },
     followup: async (run, factory, { key, title, collection }) => {
       const items = reportedItems(collection, await deps.ws.factoryStore.list(factory, collection, { limit: FOLLOWUP_STEP_ITEMS_MAX + 1 }));

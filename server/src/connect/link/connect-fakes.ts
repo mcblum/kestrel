@@ -177,8 +177,11 @@ export class FakeService implements ConnectService {
     this.held.hooksPerAccount = n;
   }
 
-  async config(): Promise<ServiceConfig> {
-    return { issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}), ...(this.held.holdsObjects ? { objects: { maxBytes: this.held.objectBytes, idsPerRequest: 100 } } : {}), ...(this.held.holdsLinks ? { links: { publicOrigin: 'https://share.example.test' } } : {}) };
+  /** The page that opens Kestrel, when a test's service has one. */
+  openPage: string | undefined;
+
+  async config(_again?: boolean): Promise<ServiceConfig> {
+    return { ...(this.openPage ? { openPage: this.openPage } : {}), issuer: 'https://id.example.test/realms/kestrel', relayPath: '/api/v1/relay', hooksPath: '/h', ...(this.hooksPerAccount !== undefined ? { hooksPerAccount: this.hooksPerAccount } : {}), ...(this.held.holdsObjects ? { objects: { maxBytes: this.held.objectBytes, idsPerRequest: 100 } } : {}), ...(this.held.holdsLinks ? { links: { publicOrigin: 'https://share.example.test' } } : {}) };
   }
 
   origin(): string {

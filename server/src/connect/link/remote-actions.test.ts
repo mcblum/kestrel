@@ -169,7 +169,7 @@ describe('what is asked of the other computer, and what is refused here', () => 
     const session = await remoteSession(a, 'opencode', 1);
     const w = await laptopWindow(a.laptop, true);
     expect(await w.post(`/api/sessions/${session.id}/reply`, { text: 'go', permission: 'bypass' })).toEqual({ status: 400, body: { error: BYPASS_FROM_ELSEWHERE } });
-    expect(await w.post(`/api/sessions/${session.id}/open-file`, { path: 'a.ts', editor: 'code' })).toEqual({ status: 409, body: { error: notCarriedRefusal('Mac mini') } });
+    expect(await w.post(`/api/sessions/${session.id}/move-somewhere`, {})).toEqual({ status: 409, body: { error: notCarriedRefusal('Mac mini') } });
     expect(await w.post(`/api/sessions/${session.id}/reply`, { text: '' })).toMatchObject({ status: 400 });
     expect(a.mini.fake.turns).toHaveLength(1);
   });
