@@ -1,6 +1,6 @@
 // Which computer is least busy (worker-nodes.md section 19), from each one's last status beat. One rule for delegated
 // work and for the order a scheduled job's or workflow's computers are offered a run in. Pure.
-import type { MachineStatus } from '@kestrel/agent-contract/connect';
+import { memoryFree, type MachineLoad, type MachineStatus } from '@kestrel/agent-contract/connect';
 
 /** A start is not in a computer's CPU figure at once; for this long it counts as one busy core there. */
 export const START_COUNTS_MS = 60_000;
@@ -17,11 +17,16 @@ export interface LoadCandidate {
   starting?: number;
 }
 
-/** Those whose load is known, least busy first; equally busy ones keep the order given. */
+/** Below this share of its memory available a computer is short of it: it starts to swap, and more work there stalls all of it. */
+export const LOW_MEMORY_SHARE = 0.15;
+
+const shortOfMemory = ({ load }: MachineStatus): boolean => memoryFree(load) < LOW_MEMORY_SHARE;
+
+/** Those whose load is known, least busy first and any short of memory after the rest; equally busy ones keep the order given. */
 export function leastBusyFirst<T extends LoadCandidate>(candidates: readonly T[]): T[] {
   return candidates
-    .flatMap((candidate) => ((busy) => (busy === null ? [] : [{ candidate, busy }]))(busyness(candidate.status, candidate.starting)))
-    .sort((a, b) => a.busy - b.busy)
+    .flatMap((candidate) => ((busy) => (busy === null ? [] : [{ candidate, busy, short: shortOfMemory(candidate.status!) }]))(busyness(candidate.status, candidate.starting)))
+    .sort((a, b) => Number(a.short) - Number(b.short) || a.busy - b.busy)
     .map(({ candidate }) => candidate);
 }
 
@@ -30,3 +35,11 @@ export function turnByLoad(on: readonly string[], me: string, statusOf: (id: str
   const known = leastBusyFirst(on.map((id) => ({ id, status: statusOf(id) }))).map((c) => c.id);
   return [...known, ...on.filter((id) => !known.includes(id))].indexOf(me);
 }
+
+/** What a computer was chosen by, in whole percent, as the conversation says it. */
+export interface RoutedLoad {
+  cpu: number;
+  memoryFree: number;
+}
+
+export const routedLoad = (load: MachineLoad): RoutedLoad => ({ cpu: Math.round(load.cpu * 100), memoryFree: Math.round(memoryFree(load) * 100) });

@@ -73,6 +73,7 @@ import { Refused, type Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
 import { ReviewedCommits } from './pull-requests/reviewed-commit.ts';
 import { ElsewhereDelegation, routedWords, type RemoteResult, type RemoteTask, type StatusRow } from './delegate-elsewhere/delegate.ts';
+import type { RoutedLoad } from './load-routing/route.ts';
 import { notStartedNotice, pushedNotice, sentNotice, stayedNotice } from './delegate-elsewhere/route.ts';
 import { asStep, inReplay, replaying, type Replay } from './runtime/steps.ts';
 import { isStepTool, stepNews, type StepCall, type StepTool, type WaitingStep } from '@kestrel/settings';
@@ -570,7 +571,7 @@ export class Delegation {
   private wentAway(callerId: string, task: RemoteTask, r: RemoteResult): void {
     if (r.started) this.rt.loadRouting.sent(task.machine.id);
     if (task.routedAt === undefined) return;
-    if (r.started) this.rt.notice(callerId, sentNotice(r.title, { name: r.on, cpu: task.routedAt }), 'info');
+    if (r.started) this.rt.notice(callerId, sentNotice(r.title, { name: r.on, load: task.routedAt }), 'info');
     else this.rt.notice(callerId, notStartedNotice(r.title, r.on, r.error ?? 'it gave no reason.'), 'warning');
   }
 
@@ -1020,7 +1021,7 @@ export class Delegation {
     if (buildHold && (assignment || awayAt.some((i) => kindOf(tasks[i]!.role, roleDefs) === 'build'))) throw new Refused(buildHold.refusal);
     const allResolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true, assignment?.projectId, false);
     const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! })), assignment?.projectId) : [];
-    awayAt.forEach((i, n) => { if (routed[i]!.cpu !== undefined) remote[n]!.routedAt = routed[i]!.cpu; });
+    awayAt.forEach((i, n) => { if (routed[i]!.load) remote[n]!.routedAt = routed[i]!.load; });
     const allTitles = hereAt.map((i) => checked.titles[i] ?? null);
     const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
     // A review of the work in this worktree is the user's to start: it goes to the one question
@@ -1416,7 +1417,7 @@ export class Delegation {
     const [routed] = await this.away.route(caller, [a], [!!a.machine?.trim() || !!a.folder?.trim()], true);
     const machine = byName ?? routed!.machine;
     await this.away.checkNeeds([a], [machine]);
-    if (machine) return this.spawnAway(callerId, caller, a, machine, named, routed!.cpu);
+    if (machine) return this.spawnAway(callerId, caller, a, machine, named, routed!.load);
     const [task] = await this.resolveTasks(caller, [a]);
     await this.ws.checkLimits(callerId, 1, { depth: false });
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!, this.rt.presetWords)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
@@ -1430,7 +1431,7 @@ export class Delegation {
   }
 
   /** A `spawn` naming another computer: an unrelated session there, from its project's base; nothing of this worktree goes with it. */
-  private async spawnAway(callerId: string, caller: Session, a: Brief, machine: NonNullable<ReturnType<ElsewhereDelegation['place']>[number]>, named: string | null, routedAt?: number): Promise<ToolResult> {
+  private async spawnAway(callerId: string, caller: Session, a: Brief, machine: NonNullable<ReturnType<ElsewhereDelegation['place']>[number]>, named: string | null, routedAt?: RoutedLoad): Promise<ToolResult> {
     const [task] = await this.away.resolve(caller, [{ task: a, machine }], undefined, true);
     // An unrelated task: it starts from the base there, whatever this worktree holds.
     const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false, ...(routedAt === undefined ? {} : { routedAt }) };

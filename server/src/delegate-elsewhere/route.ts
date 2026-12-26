@@ -8,7 +8,7 @@ import { abilityWords, lacking, type Ability, type Machine, type MachineOffersVi
 import { cannotStartOn, cloneOn, projectOn } from '@kestrel/agent-contract/delegation';
 import type { MachineStatus } from '@kestrel/agent-contract/connect';
 import type { Project } from '@kestrel/agent-contract/core';
-import { leastBusyFirst } from '../load-routing/route.ts';
+import { leastBusyFirst, routedLoad, type RoutedLoad } from '../load-routing/route.ts';
 import type { LoadRouting } from '../load-routing/service.ts';
 import { choseByPath, matchProject } from '../shared/projects.ts';
 import type { ElsewhereBrief } from './delegate.ts';
@@ -26,7 +26,7 @@ export interface RouteDeps {
 /** Where one task goes: a computer and its load, or this one; `stayed` says why a less busy computer was passed over. */
 export interface Routed {
   machine: Machine | null;
-  cpu?: number;
+  load?: RoutedLoad;
   stayed?: string;
 }
 
@@ -82,7 +82,7 @@ async function routeOne(deps: RouteDeps, caller: Session, task: ElsewhereBrief, 
     if (c.id === a.here.id) break;
     try {
       await deps.check(caller, task, c.machine);
-      return { machine: c.machine, cpu: Math.round(c.status!.load.cpu * 100) };
+      return { machine: c.machine, load: routedLoad(c.status!.load) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       stayed ??= error.message;
@@ -113,8 +113,8 @@ export const pushedNotice = (branch: string, committed: boolean): string =>
   `Kestrel ${committed ? 'committed the changed files and ' : ''}pushed ${branch} to origin, to send work to the least busy computer.`;
 
 /** What it says of work sent by load once it started: where and why. */
-export const sentNotice = (title: string, routed: { name: string; cpu: number }): string =>
-  `“${title}” runs on ${routed.name}, the least busy computer that can take it (${routed.cpu}% CPU).`;
+export const sentNotice = (title: string, routed: { name: string; load: RoutedLoad }): string =>
+  `“${title}” runs on ${routed.name}, the least busy computer that can take it (${routed.load.cpu}% CPU, ${routed.load.memoryFree}% of memory free).`;
 
 /** What it says of work sent by load that did not start. */
 export const notStartedNotice = (title: string, name: string, why: string): string =>

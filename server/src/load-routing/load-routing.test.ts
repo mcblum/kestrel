@@ -5,7 +5,7 @@ import { loadRoutingRoute } from './api.ts';
 import { leastBusyFirst, START_COUNTS_MS, turnByLoad } from './route.ts';
 import { LoadRouting } from './service.ts';
 
-const status = (cpu: number, over: { cores?: number; live?: boolean } = {}): MachineStatus => ({ load: { v: 1, cpu, cores: over.cores ?? 8, load1: null, memTotal: 100, memAvailable: 50 }, at: 0, live: over.live ?? true });
+const status = (cpu: number, over: { cores?: number; live?: boolean; memAvailable?: number } = {}): MachineStatus => ({ load: { v: 1, cpu, cores: over.cores ?? 8, load1: null, memTotal: 100, memAvailable: over.memAvailable ?? 50 }, at: 0, live: over.live ?? true });
 
 describe('leastBusyFirst', () => {
   it('orders by CPU use and leaves out a computer whose load is not known now', () => {
@@ -14,6 +14,10 @@ describe('leastBusyFirst', () => {
   });
   it('keeps the order given when equally busy', () => {
     expect(leastBusyFirst([{ id: 'here', status: status(0.2) }, { id: 'there', status: status(0.2) }]).map((c) => c.id)).toEqual(['here', 'there']);
+  });
+  it('puts a computer short of memory after those with room, however idle its CPU', () => {
+    const list = [{ id: 'swapping', status: status(0.1, { memAvailable: 6 }) }, { id: 'full too', status: status(0.05, { memAvailable: 14 }) }, { id: 'room', status: status(0.7, { memAvailable: 15 }) }];
+    expect(leastBusyFirst(list).map((c) => c.id)).toEqual(['room', 'full too', 'swapping']);
   });
   it('counts a start just sent as one busy core', () => {
     const list = [{ id: 'small', status: status(0.1, { cores: 4 }), starting: 1 }, { id: 'big', status: status(0.2, { cores: 12 }), starting: 1 }];

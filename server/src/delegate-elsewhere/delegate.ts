@@ -2,6 +2,7 @@
 // section 11, "As built"). `Delegation` (delegation.ts) calls into this for a task that names a `machine` and for a
 // session whose parent or child is on another computer; the rules (which computer, what the worktree needs, the words)
 // are in shared/delegate-elsewhere.ts and the git in carry.ts. Every agent gets this through the same tool handlers.
+import type { RoutedLoad } from '../load-routing/route.ts';
 import type { ReportBody } from '@kestrel/agent-contract/delegation';
 import { DESIGN_SHOTS_MAX, sanitizeDesignResult, type DesignResult } from '@kestrel/agent-contract/reviews';
 import { randomUUID } from 'node:crypto';
@@ -63,7 +64,7 @@ export interface RemoteTask {
   completion?: ElsewhereBrief['completion'];
   machine: Machine;
   /** Chosen by load-based routing (route.ts): its CPU then, in whole percent. */
-  routedAt?: number;
+  routedAt?: RoutedLoad;
   project: Project;
   projectThere: string;
   brief: string;

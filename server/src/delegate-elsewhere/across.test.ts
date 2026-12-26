@@ -1918,7 +1918,7 @@ describe('load-based routing (worker-nodes.md section 19)', () => {
     const branch = git((await w.laptop.workspace.state()).sessions.find((s) => s.id === parent.id)!.worktreePath!, 'branch', '--show-current');
     expect(git(w.r.origin, 'show', `${branch}:new.txt`)).toBe('work');
     expect(w.laptop.runtime.recordOf(parent.id)!.messages.some((m) => m.input?.tool === 'delegate')).toBe(false);
-    expect(notices(w, parent.id)).toContain('the least busy computer that can take it (10% CPU)');
+    expect(notices(w, parent.id)).toContain('the least busy computer that can take it (10% CPU, 50% of memory free)');
     expect(notices(w, parent.id)).toContain(`committed the changed files and pushed ${branch} to origin, to send work`);
   });
 

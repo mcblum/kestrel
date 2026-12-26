@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '@kestrel/agent-contract/core';
+import { leastBusyFirst } from '../load-routing/route.ts';
 import { CPU_SETTLE_MS, LoadSampler, meminfoAvailable, vmStatAvailable, type CpuTimes, type SamplerSystem } from './sampler.ts';
 
 const GB = 1024 ** 3;
@@ -29,6 +30,7 @@ function fakeSystem(platform: Platform, over: Partial<SamplerSystem> = {}) {
     platform,
     cpus: () => state.cpus,
     cgroup: () => null,
+    cgroupMemory: () => null,
     clockUs: () => 0,
     loadavg: () => [1.5, 1, 0.5],
     totalmem: () => 16 * GB,
@@ -130,6 +132,21 @@ describe('LoadSampler', () => {
   it('Linux: available memory is MemAvailable from /proc/meminfo', async () => {
     const { system } = fakeSystem('linux');
     expect(await new LoadSampler(system).sample()).toMatchObject({ load1: 1.5, memAvailable: 9876543 * 1024 });
+  });
+
+  it('Linux in a container: at most its own limit and what is left under it, however roomy the host', async () => {
+    const { system } = fakeSystem('linux', { cgroupMemory: () => ({ limit: 4 * GB, available: 0.1 * GB }) });
+    const full = (await new LoadSampler(system).sample())!;
+    expect(full).toMatchObject({ memTotal: 4 * GB, memAvailable: Math.round(0.1 * GB) });
+    // So work goes to the computer with room, though its CPU is busier.
+    const roomy = { ...full, cpu: 0.9, memTotal: 32 * GB, memAvailable: 16 * GB };
+    const on = (id: string, load: typeof full) => ({ id, status: { load, at: 0, live: true } });
+    expect(leastBusyFirst([on('container', full), on('roomy', roomy)]).map((c) => c.id)).toEqual(['roomy', 'container']);
+  });
+
+  it('Linux in a container: the host’s figures still bound it when the host has less left', async () => {
+    const { system } = fakeSystem('linux', { cgroupMemory: () => ({ limit: 64 * GB, available: 60 * GB }) });
+    expect(await new LoadSampler(system).sample()).toMatchObject({ memTotal: 16 * GB, memAvailable: 9876543 * 1024 });
   });
 
   it('Linux: falls back to os.freemem without MemAvailable', async () => {

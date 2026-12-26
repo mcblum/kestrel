@@ -28,6 +28,9 @@ export interface MachineLoad {
   memAvailable: number;
 }
 
+/** The share of a computer's memory a new program could have without swapping: 0..1. */
+export const memoryFree = (load: Pick<MachineLoad, 'memTotal' | 'memAvailable'>): number => load.memAvailable / load.memTotal;
+
 /** A computer's last status as another computer reads it: what it said, when the service took it, and whether that is recent. */
 export interface MachineStatus {
   load: MachineLoad;

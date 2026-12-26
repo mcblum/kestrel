@@ -6,14 +6,14 @@ import { Refused, type Project, type Session } from '@kestrel/agent-contract/cor
 import type { ElsewhereBrief } from './delegate.ts';
 import { checkNeeds, notStartedNotice, pushedNotice, routeTasks, sentNotice, type RouteDeps } from './route.ts';
 
-const status = (cpu: number, live = true): MachineStatus => ({ load: { v: 1, cpu, cores: 8, load1: null, memTotal: 100, memAvailable: 50 }, at: 0, live });
+const status = (cpu: number, live = true, memAvailable = 50): MachineStatus => ({ load: { v: 1, cpu, cores: 8, load1: null, memTotal: 100, memAvailable }, at: 0, live });
 const caller = {} as Session;
 const task = (over: Partial<ElsewhereBrief> = {}): ElsewhereBrief => ({ project: 'Shop', brief: 'Do it.', ...over });
 
-interface Computer { cpu: number | null; can?: Ability[]; allowed?: boolean; has?: boolean; live?: boolean }
+interface Computer { cpu: number | null; can?: Ability[]; allowed?: boolean; has?: boolean; live?: boolean; memoryFree?: number }
 
 function world(o: { on?: boolean; here?: number | null; hereCan?: Ability[]; computers: Record<string, Computer>; refuse?: Record<string, string>; folders?: { id: string; path: string }[] }) {
-  const loads = new Map(Object.entries(o.computers).map(([id, c]) => [id, c.cpu === null ? null : status(c.cpu, c.live ?? true)]));
+  const loads = new Map(Object.entries(o.computers).map(([id, c]) => [id, c.cpu === null ? null : status(c.cpu, c.live ?? true, c.memoryFree)]));
   const project = { id: 'shop', name: 'Shop', folders: o.folders ?? [], alsoOn: Object.entries(o.computers).filter(([, c]) => c.has !== false).map(([id]) => ({ id, name: id, projectId: `${id}-shop` })) } as unknown as Project;
   const offers = Object.fromEntries(Object.entries(o.computers).map(([id, c]) => [id, { machine: { id, name: id }, made: 0, offers: { allowed: c.allowed ?? true, providers: [{}], missing: [], projects: [], can: c.can ?? ['linux'] } }])) as unknown as MachineOffersView;
   const deps: RouteDeps = {
@@ -34,7 +34,13 @@ describe('routeTasks', () => {
   it('picks the lowest CPU use of the four computers that have the project', async () => {
     const w = world({ here: 0.7, computers: { mini: { cpu: 0.4 }, node1: { cpu: 0.05 }, node2: { cpu: 0.3 } } });
     expect(await w.names()).toEqual(['node1']);
-    expect((await routeTasks(w.deps, caller, [task()], [false]))[0]).toMatchObject({ cpu: 5 });
+    expect((await routeTasks(w.deps, caller, [task()], [false]))[0]).toMatchObject({ load: { cpu: 5, memoryFree: 50 } });
+  });
+  it('passes over an idle computer that is short of memory, unless no other can take the work', async () => {
+    const mini = { cpu: 0.05, memoryFree: 6 };
+    expect(await world({ here: 0.7, computers: { mini, node1: { cpu: 0.4 } } }).names()).toEqual(['node1']);
+    expect(await world({ here: 0.7, computers: { mini } }).names()).toEqual(['here']);
+    expect(await world({ hereCan: [], computers: { mini } }).names([task({ needs: ['linux'] })])).toEqual(['mini']);
   });
   it('sends iOS work only to a computer with Xcode, however idle the others are', async () => {
     const computers = { mini: { cpu: 0.4, can: ['mac', 'xcode'] as Ability[] }, node1: { cpu: 0 } };
@@ -96,7 +102,7 @@ describe('the notices', () => {
   it('says what was committed and pushed, and apart from it how the start went', () => {
     expect(pushedNotice('me/feature', true)).toBe('Kestrel committed the changed files and pushed me/feature to origin, to send work to the least busy computer.');
     expect(pushedNotice('me/feature', false)).not.toMatch(/committed/);
-    expect(sentNotice('Tests', { name: 'node1', cpu: 5 })).toBe('“Tests” runs on node1, the least busy computer that can take it (5% CPU).');
+    expect(sentNotice('Tests', { name: 'node1', load: { cpu: 5, memoryFree: 62 } })).toBe('“Tests” runs on node1, the least busy computer that can take it (5% CPU, 62% of memory free).');
     expect(notStartedNotice('Tests', 'node1', 'It is full.')).toBe('“Tests” was sent to node1, the least busy computer that can take it, but did not start: It is full.');
   });
 });

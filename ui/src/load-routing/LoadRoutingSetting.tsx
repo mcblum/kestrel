@@ -28,9 +28,9 @@ function LoadRoutingControls() {
 const HELP = (
   <>
     <p className="settings-help">
-      When a session hands off a part of its work, Kestrel compares the CPU use of your computers that are online, have
+      When a session hands off a part of its work, Kestrel compares the CPU use and free memory of your computers that are online, have
       the project, take work and have what the part needs, such as Xcode for iOS tests. The part runs on the least busy
-      one, which can be the computer you are on. The conversation says where it went and what was pushed.
+      one, which can be the computer you are on. One with less than 15% of its memory free comes after the others. The conversation says where it went and what was pushed.
     </p>
     <p className="settings-help">
       Scheduled jobs and workflows that list several computers are offered to the least busy of those first. A computer you or

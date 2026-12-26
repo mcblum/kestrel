@@ -12,12 +12,14 @@
 //     free + inactive + speculative pages count as available (the reclaimable cache). Falls back to `os.freemem()`
 //     only when `vm_stat` cannot be read or parsed.
 //   - Linux: `MemAvailable` from `/proc/meminfo` (the kernel's own estimate); `os.freemem()` when it is missing.
+//     Under a memory limit (a container, a service) that may be the host's, so total and available are at most what the
+//     cgroups this process is in allow.
 //   - Windows: `os.freemem()`, which is `GlobalMemoryStatusEx`'s available physical memory (free plus standby).
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import { cgroupCpu, type CgroupCpu } from './cgroup.ts';
+import { cgroupCpu, cgroupMemory, type CgroupCpu, type CgroupMemory } from './cgroup.ts';
 import type { Platform } from '@kestrel/agent-contract/core';
 import { MACHINE_LOAD_VERSION, asMachineLoad, type MachineLoad } from '@kestrel/agent-contract/connect';
 
@@ -43,6 +45,8 @@ export interface SamplerSystem {
   cpus(): { times: CpuTimes }[];
   /** What the cgroup in sight has used (Linux with cgroup v2), else null. */
   cgroup(): CgroupCpu | null;
+  /** The tightest memory limit on this process and what is left (Linux with cgroup v2), else null. */
+  cgroupMemory(): CgroupMemory | null;
   /** A steady clock, in microseconds. */
   clockUs(): number;
   loadavg(): number[];
@@ -60,6 +64,7 @@ export const realSystem = (): SamplerSystem => ({
   platform: hostPlatform(),
   cpus: () => os.cpus(),
   cgroup: () => cgroupCpu(),
+  cgroupMemory: () => cgroupMemory(),
   clockUs: () => performance.now() * 1_000,
   loadavg: () => os.loadavg(),
   totalmem: () => os.totalmem(),
@@ -160,8 +165,9 @@ export class LoadSampler {
     const busy = now.busy - before.busy;
     const total = now.total - before.total;
     const cpu = total > 0 ? Math.min(1, Math.max(0, busy / total)) : 0;
-    const memTotal = Math.round(this.system.totalmem());
-    const memAvailable = Math.min(memTotal, Math.max(0, Math.round(await this.available())));
+    const group = this.system.platform === 'linux' ? this.system.cgroupMemory() : null;
+    const memTotal = Math.round(Math.min(this.system.totalmem(), group?.limit ?? Infinity));
+    const memAvailable = Math.min(memTotal, Math.max(0, Math.round(Math.min(await this.available(), group?.available ?? Infinity))));
     const load1 = this.system.platform === 'windows' || now.contained ? null : (this.system.loadavg()[0] ?? null);
     return asMachineLoad({ v: MACHINE_LOAD_VERSION, cpu, cores: Math.max(1, Math.ceil(now.cores)), load1, memTotal, memAvailable });
   }
