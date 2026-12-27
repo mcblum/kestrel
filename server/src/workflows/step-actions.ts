@@ -11,7 +11,7 @@ import { attemptOf, fieldScopeOf, flatAnswers, landedOf, visitOf, type ActionRes
 import { stageKind } from '@kestrel/agent-contract/workflows';
 import { artifactUrlStages, cutsWhole, DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, stepTexts, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
 import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
-import type { StoreValue } from '@kestrel/agent-contract/factories';
+import { storeValueText, type StoreValue } from '@kestrel/agent-contract/factories';
 import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
 import type { WorkflowActions } from './runner.ts';
 import type { NotifyText, PagerParams } from './notify-send.ts';
@@ -339,7 +339,7 @@ export class StepActions implements WorkflowActions {
       for (const field of step.read) {
         const v = record?.[field];
         if (v === undefined) continue;
-        answers[field] = Array.isArray(v) ? v.join(', ') : String(v);
+        answers[field] = storeValueText(v, ', ');
       }
       const read = step.read.map((f) => `${f} = ${f in answers ? JSON.stringify(answers[f]!.slice(0, 80)) : '(not set)'}`).join('; ');
       lines.push(record ? `Read ${step.collection}/${id}: ${read}.` : `Read ${step.collection}/${id}: there is no such record, so nothing was set.`);

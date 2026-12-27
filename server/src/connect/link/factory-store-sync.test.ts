@@ -2,7 +2,8 @@ import { ServiceRefusal } from './service.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FactoryStore } from '../../factories/store.ts';
 import { memoryPersistence } from '../../persistence/memory.ts';
-import { openRecord, tagOf } from '../account-key.ts';
+import { STORE_DEPTH_MAX, STORE_REMOVED_MAX, STORE_UPDATE_NEEDED, type StoreValue } from '@kestrel/agent-contract/factories';
+import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import { FakeHeldService } from './connect-fakes.ts';
 import { FactoryStoreSync } from './factory-store-sync.ts';
 import { BATCH_WRITES_RECHECK_MS, HeldApi, type ServiceCall } from './held-api.ts';
@@ -597,3 +598,170 @@ describe('the withdrawal markers, followed through their list', () => {
   });
 });
 
+describe('any JSON, removals and records from a newer Kestrel', () => {
+  const settle = async (...computers: { sync: FactoryStoreSync }[]) => {
+    for (let round = 0; round < 3; round++) for (const { sync } of computers) while (await sync.pass()) { /* Until there is nothing more. */ }
+  };
+  const fieldsOf = async ({ store }: { store: FactoryStore }, id = 'A') => (await store.get('factory', 'tickets', id))?.fields;
+
+  it('carries nested values whole, the later write of a field winning, at the depth and size limits too', async () => {
+    const held = service();
+    const left = computer(held, 'left');
+    const right = computer(held, 'right');
+    const nested = (depth: number): StoreValue => depth === 0 ? null : [{ in: nested(depth - 2) }];
+    const fields = { plan: { steps: [{ n: 1 }, null, 'x'], a: {} }, deep: nested(STORE_DEPTH_MAX), long: 'x'.repeat(50_000), many: Array.from({ length: 300 }, (_, i) => i), none: null };
+    await left.store.put('factory', 'tickets', 'A', fields, 'Left');
+    await settle(left, right);
+    expect(await fieldsOf(right)).toEqual(fields);
+    left.time(20);
+    right.time(30);
+    await left.store.put('factory', 'tickets', 'A', { plan: { left: true }, none: [1] }, 'Left');
+    await right.store.put('factory', 'tickets', 'A', { plan: { right: true } }, 'Right');
+    await settle(left, right);
+    expect(await fieldsOf(left)).toEqual({ ...fields, plan: { right: true }, none: [1] });
+    expect(await fieldsOf(right)).toEqual(await fieldsOf(left));
+    expect((await left.store.pending('factory', 10)).length + (await right.store.pending('factory', 10)).length).toBe(0);
+  });
+
+  it('a removal beats older writes of its field wherever they arrive from, and a later write sets it again', async () => {
+    const held = service();
+    const left = computer(held, 'left');
+    const right = computer(held, 'right');
+    await left.store.put('factory', 'tickets', 'A', { title: 'a', state: 'new', none: 1 }, 'Left');
+    await settle(left, right);
+    // An older write of the removed field, made while apart and sent after the removal.
+    right.time(20);
+    await right.store.put('factory', 'tickets', 'A', { state: 'older', extra: true }, 'Right');
+    left.time(30);
+    await left.store.put('factory', 'tickets', 'A', { none: null }, 'Left', undefined, undefined, ['state']);
+    await settle(left, right);
+    for (const at of [left, right]) expect(await fieldsOf(at)).toEqual({ title: 'a', none: null, extra: true });
+    right.time(40);
+    await right.store.put('factory', 'tickets', 'A', { state: null }, 'Right');
+    await settle(right, left);
+    for (const at of [left, right]) expect(await fieldsOf(at)).toEqual({ title: 'a', none: null, extra: true, state: null });
+    // Deleted and made again: a field from before stays gone.
+    left.time(50);
+    await left.store.delete('factory', 'tickets', 'A');
+    left.time(60);
+    await left.store.put('factory', 'tickets', 'A', { fresh: {} }, 'Left');
+    await settle(left, right);
+    for (const at of [left, right]) expect(await fieldsOf(at)).toEqual({ fresh: {} });
+  });
+
+  it('remembers a bounded number of removals and settles on the same ones everywhere', async () => {
+    const held = service();
+    const left = computer(held, 'left');
+    const right = computer(held, 'right');
+    for (const [who, from] of [[left, 0], [right, 5]] as const) {
+      await who.store.put('factory', 'tickets', 'A', { title: 'a' }, 'User');
+      for (let i = from; i < 10; i++) await who.store.put('factory', 'tickets', 'A', undefined, 'User', undefined, undefined, Array.from({ length: 40 }, (_, n) => `f-${i}-${n}`));
+    }
+    await settle(left, right);
+    const [a, b] = [await left.store.item(address), await right.store.item(address)];
+    expect(Object.keys(a!.fields).filter((name) => name.startsWith('removed:'))).toHaveLength(STORE_REMOVED_MAX);
+    expect(a!.fields).toEqual(b!.fields);
+    expect([a!.pending, b!.pending]).toEqual([false, false]);
+  });
+
+  it('sends large records in batches bounded by size, none left behind', async () => {
+    const held = service();
+    const left = computer(held, 'left');
+    const right = computer(held, 'right');
+    for (let i = 0; i < 100; i++) await left.store.put('factory', 'tickets', `A-${i}`, { body: { text: 'x'.repeat(60_000) } }, 'Left');
+    await settle(left, right);
+    expect(left.batches.length).toBeGreaterThan(1);
+    expect(left.batches.reduce((sum, n) => sum + n, 0)).toBe(100);
+    expect(await right.store.count('factory', 'tickets')).toBe(100);
+  });
+
+  it('skips a record a newer Kestrel wrote, says to update, never writes over it, and reads it once it can', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const held = service();
+      const db = memoryPersistence();
+      const left = computer(held, 'left');
+      const right = computer(held, 'right', ['factory'], db);
+      for (const id of ['A', 'B']) await left.store.put('factory', 'tickets', id, { title: id }, 'Left');
+      await settle(left, right);
+      const idOf = (id: string) => tagOf(key.idKey, `factory-store|factory|tickets|${id}`);
+      const write = (id: string, fields: object) => held.call('left', 'PUT', `/held/records/${idOf(id)}`, { generation: 1, session: null, project: null,
+        list: tagOf(key.idKey, 'factory-store|factory'), body: sealRecord(key.adk, 'record', idOf(id), 1, { factory: 'factory', collection: 'tickets', id, fields }) });
+      const stamped = (title: string) => ({ write: [90, 'Left'], created: [90, 5], 'field:title': [90, title] });
+      await write('A', { ...stamped('newer'), 'linked:title': [90, 'B'] });
+      await write('C', { ...stamped('newer'), 'linked:title': [90, 'B'] });
+      await left.store.put('factory', 'tickets', 'B', { title: 'second' }, 'Left');
+      await left.store.put('factory', 'tickets', 'D', { title: 'D' }, 'Left');
+      const sealed = held.records.get(idOf('A'))!.body;
+      await settle(left, right);
+      expect(await fieldsOf(right, 'B')).toEqual({ title: 'second' });
+      expect(await fieldsOf(right, 'D')).toEqual({ title: 'D' });
+      expect(await fieldsOf(right, 'A')).toEqual({ title: 'A' });
+      const ask = (input: Parameters<FactoryStore['operate']>[1]) => right.store.operate('factory', input, 'User', 'account');
+      expect(await ask({ op: 'get', collection: 'tickets', id: 'A' })).toMatchObject({ record: { sync: { state: 'not-synced', reason: expect.stringContaining('Update Kestrel on this computer') } } });
+      const notice = expect.stringMatching(/2 records .*newer version of Kestrel.*Update Kestrel/);
+      expect(await ask({ op: 'get', collection: 'tickets', id: 'C' })).toEqual({ location: 'account', record: null, notice });
+      expect(await ask({ op: 'list', collection: 'tickets' })).toMatchObject({ notice, notSynced: [{ id: 'A' }] });
+      expect(await ask({ op: 'list' })).toMatchObject({ notice });
+      // Said once by each computer, however many passes follow.
+      const lines = () => said.mock.calls.filter(([line]) => String(line).includes('could not sync the factory store: 2 records')).length;
+      expect(lines()).toBe(2);
+
+      // A person is told so instead, for one that never had a name here too (Data page).
+      const make = (id: string) => right.store.edit('factory', 'tickets', { id, read: null, fields: {} }, 'User', true);
+      await expect(make('C')).rejects.toThrow(STORE_UPDATE_NEEDED);
+      expect((await make('E')).id).toBe('E');
+
+      // Edits here stay owed; the record there is left as it is, through a whole scan too.
+      right.time(100);
+      await right.store.put('factory', 'tickets', 'A', { mine: 1 }, 'Right');
+      await right.store.put('factory', 'tickets', 'C', { mine: 1 }, 'Right');
+      right.time(30 * 86_400_000);
+      await settle(right);
+      expect(held.records.get(idOf('A'))!.body).toBe(sealed);
+      expect(await fieldsOf(right, 'A')).toEqual({ title: 'A', mine: 1 });
+      expect((await right.store.pending('factory', 10)).map(({ id, reason }) => [id, reason])).toEqual([['A', STORE_UPDATE_NEEDED], ['C', STORE_UPDATE_NEEDED]]);
+      expect(lines()).toBe(2);
+
+      // The update: the same records, held still, now of a kind this version reads. Nothing in the feed says so.
+      await right.sync.close();
+      for (const id of ['A', 'C']) {
+        const record = held.records.get(idOf(id))!;
+        record.body = sealRecord(key.adk, 'record', record.id, 1, { factory: 'factory', collection: 'tickets', id, fields: stamped('newer') });
+      }
+      const updated = computer(held, 'right', ['factory'], db);
+      updated.time(30 * 86_400_000 + 1);
+      await settle(updated);
+      for (const id of ['A', 'C']) expect(await fieldsOf(updated, id)).toEqual({ title: 'newer', mine: 1 });
+      expect(await updated.store.unreadable('factory')).toEqual([]);
+      expect(await updated.store.pending('factory', 10)).toEqual([]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('keeps an older local copy of an unreadable record through a whole scan, and forgets one the service dropped', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const held = service();
+      const db = memoryPersistence();
+      const left = computer(held, 'left', ['factory'], db);
+      await left.store.put('factory', 'tickets', 'A', { title: 'A' }, 'Left');
+      await settle(left);
+      const id = tagOf(key.idKey, 'factory-store|factory|tickets|A');
+      await held.call('left', 'PUT', `/held/records/${id}`, { generation: 1, session: null, project: null, list: tagOf(key.idKey, 'factory-store|factory'),
+        body: sealRecord(key.adk, 'record', id, 1, { factory: 'factory', collection: 'tickets', id: 'A', fields: 'new shape' }) });
+      left.time(30 * 86_400_000);
+      await settle(left);
+      expect(await fieldsOf(left)).toEqual({ title: 'A' });
+      expect(await left.store.unreadable('factory')).toEqual([id]);
+      held.records.delete(id);
+      const restarted = computer(held, 'left', ['factory'], db);
+      restarted.time(30 * 86_400_000);
+      await settle(restarted);
+      expect(await restarted.store.unreadable('factory')).toEqual([]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+});

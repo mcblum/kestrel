@@ -4,7 +4,7 @@
 // the factories; inside a factory, its sections under its name, the path's "Factories" the way back. Every link is a real address that opens here,
 // or in a new tab the app's way.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { ChevronRight, Factory, FileStack, Files, Folders, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Rows3, Workflow } from 'lucide-react';
+import { ChevronRight, Database, Factory, FileStack, Files, Folders, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Rows3, Workflow } from 'lucide-react';
 import type { View } from '../route.ts';
 import { openView } from '../route.ts';
 import { linkTo } from './links.ts';
@@ -33,6 +33,7 @@ export const SECTIONS = [
   { section: 'teams', label: 'Projects & agents', Icon: Folders },
   { section: 'workflows', label: 'Workflows', Icon: Workflow },
   { section: 'artifacts', label: 'Artifacts', Icon: FileStack },
+  { section: 'data', label: 'Data', Icon: Database },
   { section: 'context', label: 'Context & inputs', Icon: Files },
 ] as const;
 
@@ -72,10 +73,13 @@ function TopList({ page }: { page: TopPage | null }) {
   </>;
 }
 
-function FactoryList({ factory, selected }: { factory: { id: string; name: string }; selected: FactoriesView['section'] | null }) {
+/** The sections The Nest has no use for: it keeps no store of its own. */
+const NOT_BUILT_IN: readonly FactoriesView['section'][] = ['data'];
+
+function FactoryList({ factory, selected }: { factory: FloorFactory; selected: FactoriesView['section'] | null }) {
   return <>
     <div className="rail-label">{factory.name}</div>
-    {SECTIONS.map(({ section: s, label, Icon }) => <To key={label} view={{ kind: 'factories', factory: factory.id, ...(s ? { section: s } : {}) }} className={selected === s ? 'on' : ''}><Icon aria-hidden />{label}</To>)}
+    {SECTIONS.filter(({ section }) => !factory.builtIn || !NOT_BUILT_IN.includes(section)).map(({ section: s, label, Icon }) => <To key={label} view={{ kind: 'factories', factory: factory.id, ...(s ? { section: s } : {}) }} className={selected === s ? 'on' : ''}><Icon aria-hidden />{label}</To>)}
   </>;
 }
 
@@ -95,9 +99,11 @@ function Rail({ level, label, children }: { level: string; label: string; childr
   return <aside ref={ref} className="rail" aria-label={label} onScroll={onScroll}>{children}</aside>;
 }
 
+type FloorFactory = { id: string; name: string; builtIn?: boolean | undefined };
+
 export interface FloorProps {
   /** The factory whose pages these are, or null for the top level (Overview, All runs, New factory and the rest). */
-  factory: { id: string; name: string } | null;
+  factory: FloorFactory | null;
   /** At the top level, which of its own pages this is (none for New factory and the pages that belong to no row). */
   page?: TopPage;
   section?: FactoriesView['section'];

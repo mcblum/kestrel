@@ -20,8 +20,10 @@ import { noteRefusal, type RunNoteRequest } from '@kestrel/agent-contract/sessio
 import { withScopeReceipt } from './scope-of-work/receipts.ts';
 import { textHasKey } from '@kestrel/agent-contract/connect';
 import { defaultFactoryOf, factoriesOfProject, factoryNamed as findFactory } from '@kestrel/agent-contract/factories';
-import { storeOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
+import { STORE_VALUE_WORDS, storeOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
 import { Runner } from './background/runner.ts';
+import type { StoreBrowser } from './factories/store-browse.ts';
+import type { StoreEditor } from './factories/store-edit.ts';
 import { ScopeQueue } from './scope-of-work/queue.ts';
 import { JOB_CARD } from '@kestrel/agent-contract/core';
 import { jobCard } from './jobs/tool-cards.ts';
@@ -419,6 +421,9 @@ export class SessionRuntime implements McpSessions {
   factoryStoreBin: string | null = null;
   factoryStoreHost: 'app' | 'node' = 'app';
   factoryStoreLocation: (factory: string) => Promise<'local' | 'waiting' | 'account'> = async () => 'local';
+  /** What a factory's Data page reads of its store (factories/store-routes.ts). */
+  readonly storeBrowser: StoreBrowser;
+  readonly storeEditor: StoreEditor;
   /** What starts a workflow from outside a session (workflows/inputs/), set where Kestrel Connect starts. */
   workflowIntake: Intake | null = null;
   /** Making and changing the factories' incoming addresses (workflows/inputs/hooks-service.ts); null with fake data or before start. */
@@ -725,6 +730,8 @@ export class SessionRuntime implements McpSessions {
     // What a test waits out with quiesce() (background/registry.ts): the step chains, and each session's bring-up and
     // side effects. Registered, not changed: the serial queues come later.
     workspace.background.register(this.steps);
+    this.storeBrowser = workspace.storeBrowser((factory) => this.factoryStoreLocation(factory));
+    this.storeEditor = workspace.storeEditor((factory) => this.factoryStoreLocation(factory));
     workspace.background.register({
       name: 'session-chains',
       busy: () => this.sideEffects.size > 0 || [...this.records.values()].some((rec) => rec.launching !== null),
@@ -3354,7 +3361,7 @@ export class SessionRuntime implements McpSessions {
 
   /** `knowledge_search`, `knowledge_read` and `knowledge_propose`: the knowledge base read as merged; an addition only ever proposed, as a `knowledge` suggestion. */
   /** A factory of the user's an agent names (by id or name), for something made in it: its id; refused for The Nest and one that is not there. */
-  private async factoryNamed(given: string): Promise<string> {
+  async factoryNamed(given: string): Promise<string> {
     const found = await this.factories.named(given);
     if (found.builtIn) throw new Refused(NEST_REFUSAL);
     return found.id;
@@ -3431,7 +3438,7 @@ export class SessionRuntime implements McpSessions {
   async factoryStoreOperation(raw: unknown, sessionId?: string, writer = 'User'): Promise<unknown> {
     this.agentBook.switch.require();
     const parsed = storeOperation.safeParse(raw);
-    if (!parsed.success) throw new Refused('Invalid factory store request. Check the operation, fields and filters.');
+    if (!parsed.success) throw new Refused(`Invalid factory store request. Check the operation, fields and filters. A field's value is ${STORE_VALUE_WORDS}; remove is a list of field names.`);
     const input = parsed.data;
     const scope = sessionId
       ? await this.sessionFactoryStoreScope(sessionId, input.factory, input.op === 'put' || input.op === 'put-many' || input.op === 'delete')

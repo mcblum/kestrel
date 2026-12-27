@@ -54,7 +54,7 @@
 }
 .kestrel .vault-secret-value:has(> button) { grid-template-rows: minmax(32px, auto); }
 .kestrel .vault-secret-value > h2 { grid-area: 1 / 1; }
-.kestrel .vault-secret-value > :is(.vault-value, p) { grid-column: 1 / -1; }
+.kestrel .vault-secret-value > :is(.code-field, p) { grid-column: 1 / -1; }
 .kestrel .vault-secret-value > button { grid-area: 1 / 2; }
 .kestrel .vault-secret-mask {
   grid-area: 2 / 1 / 3 / -1;
@@ -71,33 +71,7 @@
 }
 .kestrel .vault-secret-masked > button { grid-area: 2 / 2; margin-right: 10px; position: relative; }
 .kestrel .vault-description { white-space: pre-wrap; }
-.kestrel .vault-fields input[type=text], .kestrel .vault-fields textarea, .kestrel .vault-fields select { box-sizing: border-box; display: block; width: 100%; padding: 9px 11px; margin: 6px 0; border: 1px solid var(--s-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 400; }
-.kestrel .vault-value { display: block; position: relative; margin: 6px 0; }
-.kestrel .vault-value textarea, .kestrel .vault-value-tokens {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 9px 11px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font: 400 13px/1.65 ui-monospace, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-.kestrel .vault-value textarea { position: relative; resize: vertical; min-height: 120px; border-color: var(--s-line); }
-.kestrel .vault-value-tokens {
-  position: absolute;
-  inset: 0;
-  overflow: auto;
-  scrollbar-color: transparent transparent;
-  pointer-events: none;
-  user-select: none;
-}
-.kestrel .vault-value-coloured textarea { color: transparent; caret-color: var(--s-ink); }
-.kestrel .vault-value-coloured textarea::selection { color: transparent; background: color-mix(in srgb, var(--s-ink) 22%, transparent); }
-@media (forced-colors: active) {
-  .kestrel .vault-value-tokens { display: none; }
-  .kestrel .vault-value-coloured textarea, .kestrel .vault-value-coloured textarea::selection { color: revert; }
-}
+.kestrel .vault-fields input[type=text], .kestrel .vault-fields textarea:not(.code-field > *), .kestrel .vault-fields select { box-sizing: border-box; display: block; width: 100%; padding: 9px 11px; margin: 6px 0; border: 1px solid var(--s-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-weight: 400; }
 .kestrel .vault-fields fieldset { border: 0; margin: 0; padding: 0; }
 .kestrel .vault-choices, .kestrel .vault-actions { display: flex; gap: 8px; }
 .kestrel .vault-choices { margin-top: 6px; }

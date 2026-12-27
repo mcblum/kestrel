@@ -39,11 +39,13 @@ export type View =
    * workflow's own page (`#/factories/w/<id>`, its Definition & versions tab `…/definition`), one of its stages opened
    * (`…/stages/<stage id>`) and one run followed through (`…/runs/<run id>`). The factory level (design/factories-studio):
    * Factory overview (`#/factories`) and All runs (`…/all`), the two pages at the top of the level's list, New factory
-   * (`…/new`), and one factory's pages (`#/factories/x/<id>`, a section after it, and the item the section opens).
+   * (`…/new`), and one factory's pages (`#/factories/x/<id>`, a section after it, and the item the section opens; under
+   * Data the item is a collection, and `record` one record of it, `…/data/<collection>/<record>`, its editor `…/edit`,
+   * a new one's `…/data/<collection>/+`, and a new collection's `…/data/+`: `+` is no record's or collection's name).
    * `…/directory`, the Factories tab before the list replaced the tabs (2026-12-11), still opens: as Factory overview,
    * which now carries that list of factories.
    */
-  | { kind: 'factories'; agent?: string; add?: 'role'; workflow?: string; tab?: 'definition'; stage?: string; run?: string; chat?: true; page?: FactoriesPage; factory?: string; section?: FactorySection; item?: string; way?: NewFactoryWay; draft?: string; review?: true }
+  | { kind: 'factories'; agent?: string; add?: 'role'; workflow?: string; tab?: 'definition'; stage?: string; run?: string; chat?: true; page?: FactoriesPage; factory?: string; section?: FactorySection; item?: string; record?: string; edit?: true; way?: NewFactoryWay; draft?: string; review?: true }
   /** The Overview, and one of its sections listed whole (`#/overview/<section>`), which its heading opens. */
   | { kind: 'overview'; section?: OverviewSection }
   | { kind: 'attention' }
@@ -117,7 +119,7 @@ function parseProject(id: string, c: string | undefined, d: string | undefined, 
 export const FACTORIES_PAGES = ['all', 'new'] as const;
 export type FactoriesPage = (typeof FACTORIES_PAGES)[number];
 /** One factory's sections (its list down the left) and the pages they open, by their path's word. */
-export const FACTORY_SECTIONS = ['arrivals', 'runs', 'teams', 'workflows', 'artifacts', 'context', 'arrival', 'address', 'start', 'move', 'change'] as const;
+export const FACTORY_SECTIONS = ['arrivals', 'runs', 'teams', 'workflows', 'artifacts', 'data', 'context', 'arrival', 'address', 'start', 'move', 'change'] as const;
 export type FactorySection = (typeof FACTORY_SECTIONS)[number];
 /** New factory's two ways (design/new-factory): `#/factories/new/manual` and `…/describe`; `#/factories/new` is the choice. */
 export const NEW_FACTORY_WAYS = ['manual', 'describe'] as const;
@@ -126,8 +128,11 @@ const isNewFactoryWay = (v: string | undefined): v is NewFactoryWay => (NEW_FACT
 const isFactoriesPage = (v: string | undefined): v is FactoriesPage => (FACTORIES_PAGES as readonly (string | undefined)[]).includes(v);
 const isFactorySection = (v: string | undefined): v is FactorySection => (FACTORY_SECTIONS as readonly (string | undefined)[]).includes(v);
 
+/** Where a new record's id, or a new collection's name, would be. */
+const NEW_RECORD = '+';
+
 /** A Factories page's path, after `#/factories`. */
-function parseWorkflows(b: string | undefined, c: string | undefined, d: string | undefined, e: string | undefined, f?: string): View {
+function parseWorkflows(b: string | undefined, c: string | undefined, d: string | undefined, e: string | undefined, f?: string, g?: string): View {
   if (b === 'new' && isNewFactoryWay(c)) return { kind: 'factories', page: 'new', way: c };
   if (isFactoriesPage(b)) return { kind: 'factories', page: b };
   // A factory drafted by an agent (factories/drafts.ts): its session's page, and its proposal's.
@@ -136,7 +141,8 @@ function parseWorkflows(b: string | undefined, c: string | undefined, d: string 
   if (b === 'x' && c) {
     const factory = decodeURIComponent(c);
     if (!isFactorySection(d)) return { kind: 'factories', factory };
-    return { kind: 'factories', factory, section: d, ...(e ? { item: decodeURIComponent(e) } : {}) };
+    if (d === 'data' && e === NEW_RECORD) return { kind: 'factories', factory, section: d, edit: true };
+    return { kind: 'factories', factory, section: d, ...(e ? { item: decodeURIComponent(e) } : {}), ...(d === 'data' && e && f ? f === NEW_RECORD ? { edit: true as const } : { record: decodeURIComponent(f), ...(g === 'edit' ? { edit: true as const } : {}) } : {}) };
   }
   if (b === 'agents' && c) return { kind: 'factories', agent: decodeURIComponent(c) };
   if (b === 'roles' && c === 'new') return { kind: 'factories', add: 'role' };
@@ -151,7 +157,7 @@ function parseWorkflows(b: string | undefined, c: string | undefined, d: string 
 
 /** The view a path names; anything unknown is the Overview. */
 export function parseViewPath(path: string): View {
-  const [, a, b, c, d, e, f] = path.replace(/^#/, '').split('/');
+  const [, a, b, c, d, e, f, g] = path.replace(/^#/, '').split('/');
   const id = b ? decodeURIComponent(b) : '';
   if (a === 'project' && id) return parseProject(id, c, d, e);
   if (a === 'overview' && isOverviewSection(b)) return { kind: 'overview', section: b };
@@ -166,7 +172,7 @@ export function parseViewPath(path: string): View {
     return { kind: 'artifacts' };
   }
   if (a === 'artifact' && id) return { kind: 'artifact', id, ...(c === 'rename' ? { rename: true as const } : {}) };
-  if (a === 'factories') return parseWorkflows(b, c, d, e, f);
+  if (a === 'factories') return parseWorkflows(b, c, d, e, f, g);
   if (a === 'jobs' && id && c === 'runs' && d) return { kind: 'jobs', id, run: decodeURIComponent(d), ...(e === 'chat' ? { chat: true as const } : {}) };
   if (a === 'jobs') return id ? { kind: 'jobs', id, ...(c === 'edit' ? { edit: true } : {}) } : { kind: 'jobs' };
   if (a === 'group' && id) return { kind: 'group', id };
@@ -208,7 +214,7 @@ export function viewPath(view: View): string {
   if (view.kind === 'factories' && view.factory) {
     const at = `#/factories/x/${encodeURIComponent(view.factory)}`;
     if (!view.section) return at;
-    return `${at}/${view.section}${view.item ? `/${encodeURIComponent(view.item)}` : ''}`;
+    return `${at}/${view.section}${view.item ? `/${encodeURIComponent(view.item)}${view.record ? `/${encodeURIComponent(view.record)}${view.edit ? '/edit' : ''}` : view.edit ? `/${NEW_RECORD}` : ''}` : view.section === 'data' && view.edit ? `/${NEW_RECORD}` : ''}`;
   }
   if (view.kind === 'factories' && view.draft) return `#/factories/drafts/${encodeURIComponent(view.draft)}${view.review ? '/review' : ''}`;
   if (view.kind === 'factories' && view.page) return `#/factories/${view.page}${view.page === 'new' && view.way ? `/${view.way}` : ''}`;

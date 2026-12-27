@@ -10,7 +10,7 @@ import { call, messageFor } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { guardLeave, useDraft } from '../unsaved.ts';
 import { WorkspaceSideContext } from '../workspaceSide.ts';
-import { VaultValueField } from './VaultValueField.tsx';
+import { CodeField } from '../components/CodeField.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { TwoLineMenu } from '../components/controls/TwoLineMenu.tsx';
 import { SettingRow } from '../components/SettingRow.tsx';
@@ -89,7 +89,7 @@ function SecretFields({ name, value, displayName, description, format, replaceme
       onChange={(event) => setDescription(event.target.value)} /></label>
     <div>
       <label htmlFor={valueId}>{replacement ? 'Replacement value' : 'Value'}</label>
-      <VaultValueField id={valueId} aria-describedby={descriptionId} language={valueLanguage(format, value)} required={!replacement}
+      <CodeField id={valueId} aria-describedby={descriptionId} language={valueLanguage(format, value)} required={!replacement}
         disabled={busy || loadingValue} autoComplete="off" autoCapitalize="off" value={normalized(value)} onChange={(event) => setValue(editedValue(value, event.target.value))} onPaste={(event) => {
         const text = event.clipboardData.getData('text/plain');
         if (!text) return;
@@ -181,7 +181,7 @@ function SecretValue({ item, local, localName }: { item: Item; local: string; lo
     {granted && <button className="secondary-button" type="button" disabled={busy} onClick={() => hidden ? void reveal() : setValue(null)}>
       {busy ? 'Revealing…' : hidden ? 'Reveal' : 'Hide'}
     </button>}
-    {value !== null && granted && <VaultValueField aria-label="Secret value" readOnly language={valueLanguage(item.format)} value={normalized(value)} />}
+    {value !== null && granted && <CodeField aria-label="Secret value" readOnly language={valueLanguage(item.format)} value={normalized(value)} />}
     {error && <p role="alert" className="vault-error">{error}</p>}
   </section>;
 }

@@ -1,6 +1,7 @@
 import { Runner } from '../../background/runner.ts';
 import type { Background } from '../../background/registry.ts';
 import type { FactoryStore, UnsettledWrites } from '../../factories/store.ts';
+import { STORE_UPDATE_NEEDED, storeUnreadableNotice } from '@kestrel/agent-contract/factories';
 import { asStoreItem, type StoreAddress, type StoreItem, type StoredStoreItem } from '../../shared/factory-store-replica.ts';
 import { openRecord, sealRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
@@ -11,8 +12,14 @@ import { WHOLE_AFTER_MS } from './replica-sync.ts';
 const READ_BATCH = 100;
 /** Pending records uploaded in one pass: one batch write (`HELD_WRITE_BATCH`). */
 const WRITE_BATCH = HELD_WRITE_BATCH;
+/**
+ * A batch stops at this many characters of sealed bodies, so a hundred records at the size limit go in a few requests
+ * that each finish within the call's time on a slow connection.
+ */
+const WRITE_BATCH_CHARS = 4 * 1024 * 1024;
 /** Writes in flight at once to a service from before the batch write. */
 const SINGLE_WRITES_AT_ONCE = 8;
+const FAILURE = 'could not sync the factory store';
 const DEBOUNCE_MS = 250;
 const RETRY_MS = 30_000;
 
@@ -60,9 +67,13 @@ export class FactoryStoreSync {
   private markersSeq = 0;
   /** A record was refused since the passes last ran out of work, and stays owed: tried again after `RETRY_MS`. */
   private refusedOwed = false;
+  /** Per list, whether what an earlier version could not read was asked for again since this one started. */
+  private readonly reread = new Set<string>();
+  /** Per factory, how many unreadable records were last reported, so an idle pass says nothing again. */
+  private readonly reported = new Map<string, number>();
   constructor(private readonly deps: FactoryStoreSyncDeps) {
     this.runner = new Runner({
-      registry: deps.registry, name: 'factory-store-sync', failure: 'could not sync the factory store',
+      registry: deps.registry, name: 'factory-store-sync', failure: FAILURE,
       pass: async () => {
         try {
           // Nothing left to do: the next pass comes from a write here, a notice naming a followed list, or a new
@@ -81,6 +92,14 @@ export class FactoryStoreSync {
       },
     });
     this.unsubscribe = deps.store.onWrite(() => this.kick());
+    deps.store.remoteIdOf = (address) => this.remoteIdOf(address);
+  }
+
+  /** The id a record is held under now; null while the connection, or which epoch the factory is in, is not known. */
+  private remoteIdOf(address: StoreAddress): string | null {
+    const link = this.deps.link();
+    if (!link || this.markersList !== withdrawalsListOf(link.key) || !this.markers.has(address.factory)) return null;
+    return idOf(link.key, address, this.markers.get(address.factory)?.epoch);
   }
 
   /** Why a factory's records are still on Kestrel Connect after it was withdrawn (its marker could not be held), by factory. */
@@ -120,6 +139,7 @@ export class FactoryStoreSync {
   }
   close(): Promise<void> {
     this.unsubscribe();
+    this.deps.store.remoteIdOf = null;
     return this.runner.close();
   }
 
@@ -127,11 +147,33 @@ export class FactoryStoreSync {
     return (await this.deps.store.cursor(listOf(key, factory))).ready;
   }
 
-  private opened(key: ReadyKey, factory: string, held: HeldRecord, epoch?: number): StoreItem {
+  /** A record as sealed, or `unreadable` when it opens but holds something this version does not know how to read whole. */
+  private opened(key: ReadyKey, factory: string, held: HeldRecord, epoch?: number): StoreItem | 'unreadable' {
     if (!held.body) throw new Error('A factory store record is missing its sealed body.');
     const item = asStoreItem(openRecord(this.deps.keyFor(held.generation), held.body, 'record', held.id, held.generation));
-    if (!item || item.factory !== factory || idOf(key, item, epoch) !== held.id) throw new Error('A factory store record did not match its address.');
+    if (!item) return 'unreadable';
+    if (item.factory !== factory || idOf(key, item, epoch) !== held.id) throw new Error('A factory store record did not match its address.');
     return item;
+  }
+
+  /** Once per start (an update is one), the records found unreadable before are read again. */
+  private async readAgain(api: HeldApi, key: ReadyKey, factory: string, list: string, epoch?: number): Promise<void> {
+    if (this.reread.has(list)) return;
+    const ids = await this.deps.store.unreadable(factory);
+    for (let i = 0; i < ids.length; i += READ_BATCH) {
+      const asked = ids.slice(i, i + READ_BATCH);
+      const held = await api.readRecords(asked);
+      await this.deps.store.takeIn(factory, held.map((record) => ({ remoteId: record.id, item: this.opened(key, factory, record, epoch) })));
+      const found = new Set(held.map(({ id }) => id));
+      await this.deps.store.forgetUnreadable(factory, asked.filter((id) => !found.has(id)));
+    }
+    this.reread.add(list);
+  }
+
+  private async reportUnreadable(factory: string): Promise<void> {
+    const count = (await this.deps.store.unreadable(factory)).length;
+    if (count && this.reported.get(factory) !== count) console.error(`[kestrel] ${FAILURE}: ${storeUnreadableNotice(count)}`);
+    this.reported.set(factory, count);
   }
 
   private async withdrawal(api: HeldApi, key: ReadyKey, factory: string): Promise<SharingMarker | null> {
@@ -244,6 +286,7 @@ export class FactoryStoreSync {
       if (marker && cursor.restoredAt !== marker.at) {
         cursor = await this.deps.store.restoreSharing(factory, cursorList, marker.at, marker.owner === this.deps.device?.());
       }
+      await this.readAgain(api, key, factory, list, marker?.epoch);
       const refresh = cursor.ready && cursor.scan === undefined && cursor.readAt !== undefined && now - cursor.readAt >= WHOLE_AFTER_MS;
       const scan = refresh ? now : cursor.scan;
       const since = refresh ? 0 : cursor.seq;
@@ -282,6 +325,7 @@ export class FactoryStoreSync {
         cursor: { seq, restoredAt: cursor.restoredAt, ready: cursor.ready || !reading, readAt: now, ...(reading && scan !== undefined ? { scan } : {}) },
         ...(!reading && scan !== undefined ? { doneScan: scan } : {}),
       });
+      await this.reportUnreadable(factory);
       if (reading) more = true;
       if (reading && (!cursor.ready || scan !== undefined)) continue;
       if (await this.upload(api, key, factory, list, marker?.epoch)) more = true;
@@ -305,14 +349,29 @@ export class FactoryStoreSync {
     this.markers.set(factory, before);
     if (before?.withdrawn || before?.epoch !== epoch) return true;
     const sending: { item: StoredStoreItem; write: HeldWrite }[] = [];
+    let chars = 0;
+    let last = items[items.length - 1]!;
+    let cut = false;
     for (const candidate of items) {
+      if (chars >= WRITE_BATCH_CHARS) {
+        cut = true;
+        break;
+      }
+      last = candidate;
       const id = idOf(key, candidate, epoch);
       const held = remote.get(id);
       if (held?.version === undefined && held) throw new Error('Connect did not return the factory store record version.');
-      if (held && await this.deps.store.takeIn(factory, [{ remoteId: id, item: this.opened(key, factory, held, epoch) }])) continue;
+      const theirs = held && this.opened(key, factory, held, epoch);
+      if (theirs === 'unreadable') {
+        // Never written over: the write here stays owed until this computer can read what it would merge with.
+        await this.deps.store.delivered(candidate, id, STORE_UPDATE_NEEDED);
+        continue;
+      }
+      if (theirs && await this.deps.store.takeIn(factory, [{ remoteId: id, item: theirs }])) continue;
       const item = await this.deps.store.item(candidate);
       if (!item?.pending) continue;
       const body = sealRecord(key.adk, 'record', id, key.generation, { factory, collection: item.collection, id: item.id, fields: item.fields });
+      chars += body.length;
       sending.push({ item, write: { id, generation: key.generation, list, body, session: null, project: null, ifVersion: held?.version ?? null } });
     }
     const current = async () => {
@@ -343,8 +402,8 @@ export class FactoryStoreSync {
       }
     }
     if (failure) throw failure;
-    if (items.length === WRITE_BATCH) {
-      this.positions.set(list, items[items.length - 1]!);
+    if (cut || items.length === WRITE_BATCH) {
+      this.positions.set(list, last);
       return true;
     }
     this.positions.delete(list);

@@ -687,6 +687,9 @@ importers:
       js-yaml:
         specifier: 4.3.2
         version: 4.3.2
+      json-edit-react:
+        specifier: 2.0.5
+        version: 2.0.5(react@19.3.1)
       lucide-react:
         specifier: ^0.460.0
         version: 0.460.0(react@19.3.1)
@@ -3120,6 +3123,11 @@ packages:
 
   json-buffer@3.0.1:
     resolution: {integrity: sha512-4bV5BfR2mqfQTJm+V5tPPdf+ZpuhiIvTuAB5g8kcrXOZpTT/QwwVRWBywX1ozr6lEuPdbHxwaJlm9G6mI2sfSQ==}
+
+  json-edit-react@2.0.5:
+    resolution: {integrity: sha512-9uWmd8zZ/K26S3gsNy5/sWxWMi7qYr/Lmv0rD/t5eCpzykiWm07Z8EuxCkuWUJFSpoGptjlVbLKeyGnbJuNlwQ==}
+    peerDependencies:
+      react: '>=18.0.0'
 
   json-schema-to-ts@3.1.1:
     resolution: {integrity: sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==}
@@ -6768,6 +6776,10 @@ snapshots:
   jsesc@3.1.0: {}
 
   json-buffer@3.0.1: {}
+
+  json-edit-react@2.0.5(react@19.3.1):
+    dependencies:
+      react: 19.3.1
 
   json-schema-to-ts@3.1.1:
     dependencies:

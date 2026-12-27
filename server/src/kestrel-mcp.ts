@@ -15,8 +15,8 @@ import { kestrelMcpServer } from '@kestrel/provider-claude/adapter/tools';
 import type { KestrelToolHost } from '@kestrel/agent-contract';
 import { hostAllowed, sameToken, sessionToken, type AccessPolicy } from './security.ts';
 
-/** show_widget takes up to 200 KB of code; JSON escaping can double it. */
-const MAX_BODY_BYTES = 1024 * 1024;
+/** The largest request is a `store_put` of many records (`STORE_BATCH_BYTES_MAX`, with room for the envelope). */
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const PATH = /^\/api\/sessions\/([A-Za-z0-9-]{1,100})\/mcp\/?$/;
 
 /** The tools a read-only session does not get: the ones that change something (Claude's read-only refuses the same). */
@@ -66,7 +66,7 @@ export async function serveSessionMcp(req: IncomingMessage, res: ServerResponse,
   try {
     body = await readBody(req);
   } catch {
-    return reply(res, 400, 'The body must be JSON of at most 1 MB');
+    return reply(res, 400, 'The body must be JSON of at most 5 MB');
   }
   const server = kestrelMcpServer(tools.host, tools.omit).instance;
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

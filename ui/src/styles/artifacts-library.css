@@ -358,8 +358,8 @@
   visibility: hidden;
   height: 0;
 }
-/* The chevron after a folder's name, as the app sidebar draws it (organize.css .fold-toggle). */
-.kestrel .art-folders .fold-toggle {
+/* The chevron after a folder's name, and before a store record's JSON, as the app sidebar draws it (organize.css .fold-toggle). */
+.kestrel :is(.art-folders, .record-table) .fold-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -373,13 +373,13 @@
   background: transparent;
   cursor: pointer;
 }
-.kestrel .art-folders .fold-toggle:hover {
+.kestrel :is(.art-folders, .record-table) .fold-toggle:hover {
   background: color-mix(in srgb, var(--s-muted) 22%, transparent);
 }
-.kestrel .art-folders .fold-toggle:focus-visible {
+.kestrel :is(.art-folders, .record-table) .fold-toggle:focus-visible {
   outline: 1px solid var(--s-muted);
 }
-.kestrel .art-folders .fold-toggle svg.fold-chevron {
+.kestrel :is(.art-folders, .record-table) .fold-toggle svg.fold-chevron {
   width: 11px;
   height: 11px;
   color: var(--s-muted);

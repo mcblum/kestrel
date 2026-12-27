@@ -21,6 +21,7 @@ import { useMinuteNow as useNow } from '../useNow.ts';
 import { openNewWorkflow, useRuns, useWorkflows } from './workflowsData.ts';
 import { ArrivalPage, ArrivalsList } from './FactoryArrivals.tsx';
 import { FactoryTeams } from './FactoryTeams.tsx';
+import { FactoryData } from './data/FactoryData.tsx';
 import { FactoryContext } from './FactoryContext.tsx';
 import { RouteForm } from './RouteForm.tsx';
 import { FactoryCardTemplates } from './FactoryCardTemplates.tsx';
@@ -138,7 +139,7 @@ function FactoryRuns({ f }: { f: FactorySummary }) {
 }
 
 const TITLES: Partial<Record<NonNullable<FactoryView['section']>, string>> = {
-  arrivals: 'Arrivals', runs: 'Runs', teams: 'Projects & agents', workflows: 'Workflows', artifacts: 'Artifacts', context: 'Context & inputs',
+  arrivals: 'Arrivals', runs: 'Runs', teams: 'Projects & agents', workflows: 'Workflows', artifacts: 'Artifacts', data: 'Data', context: 'Context & inputs',
   address: 'Add input', start: 'Start a workflow', move: 'Move run',
 };
 const LINES: Partial<Record<NonNullable<FactoryView['section']>, string>> = {
@@ -162,6 +163,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
     if (section === 'change' && isSection(view.item)) remember(view.item);
   }, [section, view.item, remember]);
   if (!f) return <Floor factory={null} crumb="Factory" title="No such factory"><p className="note">This factory is not in the account, or it was deleted.</p></Floor>;
+  if (section === 'data' && !f.builtIn) return <FactoryData f={f} collection={view.item} record={view.record} edit={view.edit === true} />;
   const arrival = section === 'arrival' ? arrivals.find((a) => a.id === view.item) : undefined;
   const editing = section === 'address' && view.item ? f.inputs.find((i) => i.id === view.item) ?? null : null;
   const title = section === 'address' && view.item ? 'Edit input' : section === 'arrival' ? (arrival ? arrivalTitle(arrival) : 'Arrival') : section === 'change' ? (view.item === 'describe' ? 'Describe the change' : changeTitle(changing)) : section ? TITLES[section] ?? f.name : f.name;
@@ -185,6 +187,7 @@ export function FactoryPage({ view }: { view: FactoryView & { factory: string } 
       : section === 'teams' ? <FactoryTeams f={f} project={view.item ?? null} />
       : section === 'workflows' ? <><FactoryWorkflows f={f} /><FactoryCardTemplates f={f} /></>
       : section === 'artifacts' ? <ArtifactsLibrary list="all" owner={{ kind: 'factory', id: f.id }} />
+      : section === 'data' ? <p className="note">{NEST_NAME} keeps no data of its own.</p>
       : section === 'context' ? <FactoryContext f={f} />
       : section === 'address' ? <><InputPage key={`${f.id}:${view.item ?? ''}`} f={f} id={view.item ?? null} /><SaveBar sticky watch={view.item ?? ''} /></>
       : section === 'change' ? <ChangeFactory f={f} section={view.item === 'describe' ? 'describe' : changing} />

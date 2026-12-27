@@ -1,0 +1,87 @@
+/* Editing one record of a factory's store (EditRecord.tsx) and its dialogs. The Save bar sits at the page's foot, as
+   Context & inputs' does (factory-context.css); the tree's fields are json-edit-react's, drawn with the app's tokens. */
+.floor.factory-data {
+  .record-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .data-store:has(.record-editor) { flex: 1; align-items: stretch; }
+  .data-store:has(.record-editor) > .project-list { align-self: start; }
+  .records:has(> .record-editor) { display: flex; }
+  .page:has(.record-editor) { scroll-padding-block: 12px 100px; }
+
+  .record-editor { --limit-error: light-dark(#b3403a, #e07b74); flex: 1; display: flex; flex-direction: column; min-width: 0; outline: none; }
+  .record-draft { flex: 1; min-width: 0; padding-bottom: 16px; }
+  .record-new-id { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-width: 520px; margin: 4px var(--listing-inset) 16px; font-size: 12px; }
+  .record-new-id > label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .record-new-id input { min-width: 0; }
+  .record-new-id > .link-button { justify-self: start; max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+  .record-new-id small { color: var(--s-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  .record-new-id input[aria-invalid='true'] { border-color: var(--limit-error); }
+  .save-bar.sticky { padding-inline: var(--listing-inset); }
+  .save-bar-status { overflow-wrap: anywhere; line-height: 1.5; }
+  .local-tab:disabled, .link-button:disabled { opacity: .5; cursor: default; }
+
+  .record-source { position: relative; padding-top: var(--space-block); }
+  .record-source .code-field { margin: 0; border-radius: 6px; background: var(--s-paper); }
+  .record-source textarea { height: clamp(200px, 100dvh - 410px, 560px); resize: none; }
+  .record-editor:has(.record-new-id) .record-source textarea { height: clamp(200px, 100dvh - 490px, 560px); }
+  .record-editor:has(.record-new-id + .record-new-id) .record-source textarea { height: clamp(200px, 100dvh - 590px, 560px); }
+  .record-source textarea[aria-invalid='true'] { border-color: var(--limit-error); }
+  .record-source :is(textarea, .code-field-tokens) { font: 12px/1.65 var(--mono); padding: 12px 14px; padding-inline-end: max(14px, 100% - var(--data-line)); overflow-wrap: anywhere; scrollbar-gutter: stable; }
+}
+
+.floor .json-tree.editable {
+  isolation: isolate;
+  --jer-form-border: 1px solid var(--s-line);
+  --jer-form-border-focus: 1px solid var(--s-muted);
+  --jer-select-border: var(--s-line);
+  --jer-select-arrow: var(--s-muted);
+  --jer-select-focus: var(--s-muted);
+
+  :is(input:not([type='checkbox']), textarea) { box-sizing: border-box; max-width: 100%; min-height: 0; margin: 0; padding: 3px 7px; font: inherit; line-height: 1.6; resize: none; }
+  ::selection { background: color-mix(in srgb, var(--s-ink) 18%, transparent); }
+  .jer-input-text { height: auto; min-width: min(6em, 100%); overflow-wrap: anywhere; }
+  .jer-collection-text-edit { width: min(520px, 100%); }
+  .jer-collection-text-edit > div { width: 100%; }
+  .jer-collection-text-area { width: 100%; field-sizing: content; overflow: auto; }
+  .jer-select { margin-inline: 6px; background: var(--s-paper); }
+  .jer-select select { padding: 2px 14px 2px 0; border: 0; background: transparent; color: var(--s-ink); font: inherit; }
+  /* The library sets nowrap on the element. */
+  :is(.jer-value-main-row, .jer-value-and-buttons, .jer-collection-header-row) { flex-wrap: wrap !important; min-width: 0; max-width: 100%; }
+  .jer-key-text { max-width: 100%; overflow-wrap: anywhere; }
+  :is(.jer-value-main-row, .jer-value-and-buttons):has(.jer-confirm-buttons) { align-items: center; row-gap: 4px; padding-block: 3px; }
+  :is(.jer-input-component, .jer-collection-text-edit) { min-width: 0; max-width: 100%; }
+
+  :is(.jer-edit-buttons, .jer-confirm-buttons) { height: auto; gap: 2px; }
+  :is(.jer-edit-buttons, .jer-confirm-buttons) button { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 4px; }
+  :is(.jer-edit-buttons, .jer-confirm-buttons) button:hover { background: var(--s-soft); }
+  :is(.jer-edit-buttons, .jer-confirm-buttons) button:focus-visible { outline: 2px solid var(--s-muted); outline-offset: -1px; }
+  :is(.jer-edit-buttons, .jer-confirm-buttons) button svg { width: 14px; height: 14px; }
+  .jer-editor-container > .jer-component > .jer-collection-header-row > .jer-edit-buttons, .jer-edit-buttons:focus-within, .jer-value-main-row:hover .jer-edit-buttons, .jer-collection-header-row:hover .jer-edit-buttons { opacity: 1; }
+  .jer-edit-buttons:has(.jer-input-new-key) { flex-wrap: wrap; row-gap: 4px; min-width: 0; max-width: 100%; margin-inline: 0; }
+  .jer-edit-buttons:has(.jer-input-new-key) > button { display: none; }
+  .jer-input-new-key { flex: 1 1 90px; min-width: 0; width: 90px; }
+}
+@media (hover: none) {
+  .floor .json-tree.editable .jer-edit-buttons { opacity: 1; }
+}
+@container records (max-width: 420px) {
+  .floor.factory-data .save-bar-status { flex-basis: 100%; }
+  .floor.factory-data .save-bar button { height: auto; min-height: 30px; max-width: 100%; white-space: normal; }
+}
+
+.kestrel.record-dialog.record-conflict { width: min(740px, calc(100vw - 32px)); }
+.record-dialog {
+  .worktree-commits li { font-family: var(--mono); overflow-wrap: anywhere; }
+  .worktree-commits .worktree-more { font-family: inherit; }
+  .record-compare { display: grid; gap: 16px; max-height: 44dvh; margin-top: 16px; overflow: auto; }
+  .record-compare section { min-width: 0; }
+  .record-compare h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .record-compare section > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; }
+  .record-compare .prose { min-width: 0; font-size: 12px; }
+  .record-compare .code-block { margin: 6px 0 0; }
+  .record-compare pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .record-removed { margin: 6px 0 0; color: var(--s-muted); }
+}
+/* A question, not a merge: the dialog's green is the pull request's. */
+.kestrel.record-dialog:not(.worktree-danger) .pr-merge-emblem { background: var(--s-side); color: var(--s-ink); }
+.kestrel.record-dialog:not(.worktree-danger) .pr-merge-actions .pr-merge-confirm { background: var(--s-ink); color: var(--s-paper); }
+.kestrel.record-dialog .pr-merge-actions { flex-wrap: wrap; }

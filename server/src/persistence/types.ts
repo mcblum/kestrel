@@ -323,6 +323,10 @@ export interface Persistence {
   storeCollected(factory: string): Promise<StoreCollectedSummary[]>;
   storeRecords(factory: string, collection: string, query: StoreQuery): Promise<StoreRecord[]>;
   storeCount(factory: string, collection: string, query: StoreCountQuery): Promise<number>;
+  /** Records in id order after `after` ('' from the start), as many as fit in `limit`: at least one while any is left. */
+  storeScan(factory: string, collection: string, after: string, limit: { records: number; bytes: number }): Promise<StoreRecord[]>;
+  /** Every record a collection holds, read at one moment, by its id and when it was made: a record made again under an id is another. */
+  storeMade(factory: string, collection: string): Promise<Pick<StoreRecord, 'id' | 'madeAt'>[]>;
   storeRecord(factory: string, collection: string, id: string): Promise<StoreRecord | null>;
   storeUsage(factory: string, collection: string): Promise<StoreUsage>;
   putStoreRecord(factory: string, collection: string, record: StoreRecord): Promise<void>;
@@ -332,6 +336,7 @@ export interface Persistence {
   deleteStoreItem(factory: string, collection: string, id: string): Promise<void>;
   pruneStoreReplica(factory: string, scan: number): Promise<void>;
   queueLiveStoreItems(factory: string): Promise<void>;
+  /** Of these records, the ones still owed to the account, or whose newer version there this computer cannot read (`reason`). */
   storePendingStatus(factory: string, collection: string, ids: readonly string[]): Promise<{ id: string; reason: string | null }[]>;
   putStoreItem(item: StoredStoreItem): Promise<void>;
   pendingStoreItems(factory: string, limit: number, after?: { collection: string; id: string }): Promise<StoredStoreItem[]>;
@@ -462,6 +467,8 @@ export interface LocalDriver {
   storeCollected(factory: string): StoreCollectedSummary[];
   storeRecords(factory: string, collection: string, query: StoreQuery): StoreRecord[];
   storeCount(factory: string, collection: string, query: StoreCountQuery): number;
+  storeScan(factory: string, collection: string, after: string, limit: { records: number; bytes: number }): StoreRecord[];
+  storeMade(factory: string, collection: string): Pick<StoreRecord, 'id' | 'madeAt'>[];
   storeRecord(factory: string, collection: string, id: string): StoreRecord | null;
   storeUsage(factory: string, collection: string): StoreUsage;
   putStoreRecord(factory: string, collection: string, record: StoreRecord): void;

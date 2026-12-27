@@ -10,6 +10,9 @@ const FACTORIES_ROUTES: ReadonlySet<string> = new Set(['workflows', 'runs', 'wor
 import { attachWorkflows, isRunAnswer, workflowsRoute } from './workflows/routes.ts';
 import { resultsRoute } from './workflows/results-routes.ts';
 import { attachFactories, factoriesRoute, factoryDraftsRoute } from './factories/routes.ts';
+import { attachStores, storeDataRoute, STORE_DATA_BODY_BYTES } from './factories/store-routes.ts';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { ANSWER_TEXT_MAX, ANSWERS_BODY_BYTES, QUESTION_MAX, QUESTIONS_MAX } from '@kestrel/agent-contract/core';
 import { canonicalHost } from '@kestrel/agent-contract/core';
 import { parseRequestRef, requestHome } from './review-requests/convert.ts';
@@ -335,6 +338,20 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       headers['Vary'] = 'Origin';
     }
     res.writeHead(200, headers).end(bytes);
+  };
+  /** Text made as it is sent, with the same headers. A failure on the way breaks the connection, so what arrived is never taken for all of it. */
+  const sendPieces = async (req: IncomingMessage, res: ServerResponse, type: string, pieces: AsyncGenerator<string>) => {
+    const headers: Record<string, string> = { 'Cache-Control': 'no-store', 'Content-Type': type, ...BYTES_HEADERS };
+    const origin = req.headers.origin;
+    if (origin && policy.allowedOrigins.includes(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers['Vary'] = 'Origin';
+    }
+    res.writeHead(200, headers);
+    await pipeline(Readable.from(pieces), res).catch((error: unknown) => {
+      if ((error as { code?: string }).code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('[kestrel] an answer broke off', req.method, error);
+      res.destroy();
+    });
   };
 
   // The state is serialized once per change and the same string goes to every reader.
@@ -886,6 +903,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         sort: url.searchParams.get('sort') ?? undefined, descending: url.searchParams.get('descending') === 'true', filter,
       }));
     }
+    // A factory's Data page (factories/store-routes.ts).
+    const data = runtime ? await storeDataRoute(parts, method, url.searchParams, () => readJson(req, STORE_DATA_BODY_BYTES), { browser: runtime.storeBrowser, editor: runtime.storeEditor }, (id) => runtime.factoryNamed(id)) : null;
+    if (data) return 'pieces' in data ? sendPieces(req, res, 'application/json', data.pieces) : send(req, res, data.status, data.body);
     // The account's workflows and the workflows held here (workflows/routes.ts).
     // A gate's answer from the run page may carry a whole form, as a suggestion's answer may (`FORM_ANSWER_BODY_BYTES`).
     const workflows = runtime ? await workflowsRoute(parts, method, () => readJson(req, isRunAnswer(parts, method) ? FORM_ANSWER_BODY_BYTES : MAX_BODY_BYTES), runtime.workflows, runtime.workflowRunner, (id, event) => runtime.controlRun(id, event)) : null;
@@ -1664,6 +1684,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
   const unsubscribeAgents = runtime ? attachAgents(sockets, runtime.agentBook) : null;
   const unsubscribeWorkflows = runtime ? attachWorkflows(sockets, runtime.workflows) : null;
   const unsubscribeFactories = runtime ? attachFactories(sockets, runtime.factories) : null;
+  const unsubscribeStores = attachStores(sockets, workspace.factoryStore, workspace.background);
   const unsubscribeFollowups = options.followups ? attachFollowups(sockets, options.followups) : null;
   const unsubscribeScopes = attachScopes(sockets, workspace.scopes);
 
@@ -1888,6 +1909,7 @@ async function files(req: IncomingMessage, res: ServerResponse, runtime: Session
         unsubscribeAgents?.();
         unsubscribeWorkflows?.();
         unsubscribeFactories?.();
+        unsubscribeStores();
         unsubscribePlanUsage?.();
         unsubscribeReviewRequests?.();
         unsubscribeTickets?.();

@@ -1,5 +1,8 @@
 import type { ArtifactStoreDb } from './artifacts/store.ts';
 import { FactoryStore } from './factories/store.ts';
+import { StoreBrowser } from './factories/store-browse.ts';
+import { StoreEditor } from './factories/store-edit.ts';
+import type { StoreLocation } from '@kestrel/agent-contract/factories';
 import { JobsBook } from './jobs/book.ts';
 import { AgentParts } from './agent-book/parts.ts';
 import { OLD_WHO_DOES_WHAT_KEY, WhoBook } from './who-does-what/book.ts';
@@ -303,6 +306,16 @@ export class Workspace {
       seen: () => this.seen.view(),
       cardsRead: () => this.openCardsRead,
     });
+  }
+
+  /** What a factory's Data page reads of the store; `location` says where a factory's store stands on this computer. */
+  storeBrowser(location: (factory: string) => Promise<StoreLocation>): StoreBrowser {
+    return new StoreBrowser(this.db, this.factoryStore, location);
+  }
+
+  /** What a person changes there. */
+  storeEditor(location: (factory: string) => Promise<StoreLocation>): StoreEditor {
+    return new StoreEditor(this.db, this.factoryStore, location);
   }
 
   /** Called after every committed write. Listeners should read `state()` when they are ready to. */

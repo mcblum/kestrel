@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Refused } from '@kestrel/agent-contract/core';
-import { STORE_VALUE_MAX, storeName, type StoreValue } from '@kestrel/agent-contract/factories';
+import { storeName, type StoreValue } from '@kestrel/agent-contract/factories';
 import { arrivalHoldsKey, type Arrival } from '@kestrel/agent-contract/workflows';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -14,6 +14,9 @@ export const collectionRevision = (arrival: Arrival): string => digest(JSON.stri
   arrival.text, Object.entries(arrival.data).sort(([a], [b]) => a.localeCompare(b)),
 ])).match(/.{16}/g)!.join(' ');
 
+/** As much of an arrival's text as its record keeps. */
+const COLLECTED_TEXT_MAX = 2_000;
+
 const RESERVED = new Set(['seen', 'text', 'from', 'arrivedAt', 'arrivalInput', 'arrivalKey', 'arrivalRevision', 'arrivalMachine']);
 
 export function collectedFields(arrival: Arrival, at: number, machine: string, revision: string): Record<string, StoreValue> {
@@ -22,7 +25,7 @@ export function collectedFields(arrival: Arrival, at: number, machine: string, r
     [RESERVED.has(name) || !storeName(name) ? encoded(name) : name, value]));
   return {
     ...fields,
-    text: [...arrival.text].slice(0, STORE_VALUE_MAX).join(''),
+    text: [...arrival.text].slice(0, COLLECTED_TEXT_MAX).join(''),
     from: arrival.from.label,
     arrivedAt: at,
     arrivalInput: arrival.input,

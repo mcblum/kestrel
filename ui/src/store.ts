@@ -199,6 +199,8 @@ export interface AppState {
   workflows: WorkflowsView | null;
   /** The account's factories, The Nest last, and the projects' default marks (server factories/service.ts), pushed whole as `{ type: 'factories', view }`; null until the first push. */
   factories: FactoriesView | null;
+  /** Per factory whose store changed since the server started, a mark that never repeats (server factories/store-routes.ts): a Data page asks again when its factory's differs. */
+  factoryStores: Readonly<Record<string, string>>;
   jobComputers: JobComputer[];
   jobComputerHere: string;
   /** Every session's followups and the pin, as the server pushes them on their own channel (server/src/followups/routes.ts); null until the first push. */
@@ -326,7 +328,7 @@ function readWorkflowSidebar(): Pick<AppState, 'workflowSidebar' | 'workflowPinn
   } catch { return defaults; }
 }
 
-const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, feedHidden: {}, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, connectLastSeen: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
+const initialState: AppState = { connection: launch ? 'connecting' : 'no-server', live: new Map(), renaming: null, completedPages: 1, tagging: null, openedFromReference: null, workspace: null, ...readWorkflowSidebar(), scopes: null, scopeColumn: readScopeColumn(), sessionsById: new Map(), details: new Map(), detailFailures: new Map(), pullRequests: new Map(), reviewRequests: NO_REVIEW_REQUESTS, tickets: NO_TICKETS, seen: null, feedHidden: {}, planUsage: {}, machineOffers: {}, computerSettingsRevision: 0, bearings: null, jobs: null, agents: null, workflows: null, factories: null, factoryStores: {}, jobComputers: [], jobComputerHere: 'local', followups: null, followupShown: null, followupLocked: false, editingFollowup: null, whatsNew: null, pullRequestsVersion: 0, resources: new Map(), tabs: { loaded: false, state: initialTabs(), remembered: DEFAULT_REMEMBERED, sidebar: EMPTY_SIDEBAR }, simulator: { devices: { loaded: false, devices: [], unavailable: null }, infos: new Map(), chosen: new Map(), errors: new Map() }, signIn: {}, connect: null, connectLastSeen: null, setupRuns: {}, activeSetupSections: [], runningSetupSection: null, importRuns: [], importStarting: false, setupValueRequests: [], appUpdate: null, updateChannel: window.kestrelShell?.app?.updateChannel ?? null, putAway: new Set(), cardSubmissions: new Map(), archiving: new Set(), findingArrival: null, sentThere: new Map(), pendingReplies: new Map(), error: null };
 
 /** The one store (Zustand). Everything the app knows about the server lives here, once. */
 const appStoreApi = createStore<AppState>()(() => initialState);
@@ -806,11 +808,14 @@ export async function fetchBlob(path: string, retried = false): Promise<Blob> {
   return res.blob();
 }
 
-/** A file's bytes where the server says in words why it cannot give them (the session's file tab): that reason is the error's message. */
-export async function fetchFile(path: string, retried = false): Promise<Blob> {
+/** A file's bytes where the server says in words why it cannot give them (the session's file tab): that reason is the error's message. With a `body` it is asked for by a POST of it. */
+export async function fetchFile(path: string, body?: unknown, retried = false): Promise<Blob> {
   if (!launch) throw new Error('Kestrel server is not running');
-  const res = await fetch(`http://127.0.0.1:${launch.port}${path}`, { headers: { Authorization: `Bearer ${launch.token}` } });
-  if (res.status === 401 && !retried && (await refreshLaunch())) return fetchFile(path, true);
+  const res = await fetch(`http://127.0.0.1:${launch.port}${path}`, {
+    headers: { Authorization: `Bearer ${launch.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+  });
+  if (res.status === 401 && !retried && (await refreshLaunch())) return fetchFile(path, body, true);
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Request failed (${res.status})`);
   return res.blob();
 }
@@ -1164,6 +1169,7 @@ function connect() {
     else if (message.type === 'agents') set({ agents: shareAgents(current().agents, message.view as AgentsView) });
     else if (message.type === 'workflows') set({ workflows: shareWorkflows(current().workflows, message.view as WorkflowsView) });
     else if (message.type === 'factories') set({ factories: shareFactories(current().factories, message.view as FactoriesView) });
+    else if (message.type === 'factory-stores') set({ factoryStores: message.view as Readonly<Record<string, string>> });
     else if (message.type === 'followups') applyFollowups(message.view as FollowupsView, true);
     else if (message.type === 'scopes') applyScopes(message.view as ScopesView);
     else if (message.type === 'whats-new') set({ whatsNew: message.view as WhatsNewView });

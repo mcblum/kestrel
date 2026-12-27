@@ -6,8 +6,8 @@ import type { NodeCleanupArgs, NodeCommand, NodeJobsArgs, NodeReply } from '@kes
 import { statusLines, type NodeStatus } from '@kestrel/agent-contract/computers';
 
 const ANSWER_TIMEOUT_MS = 10_000;
-/** Uninstalling asks git about every worktree and the service to remove the node, `agents` starts each agent to ask it, and `git` reads the other computers' records: they are given longer. */
-const SLOW_ANSWER_MS: Partial<Record<NodeCommand, number>> = { uninstall: 120_000, agents: 60_000, git: 30_000, jobs: 30_000, cleanup: 300_000, artifacts: 300_000 };
+/** Uninstalling asks git about every worktree and the service to remove the node, `agents` starts each agent to ask it, and `git` reads the other computers' records, and a store request may carry a large batch: they are given longer. */
+const SLOW_ANSWER_MS: Partial<Record<NodeCommand, number>> = { uninstall: 120_000, agents: 60_000, git: 30_000, jobs: 30_000, store: 60_000, cleanup: 300_000, artifacts: 300_000 };
 
 export const noNodeRunning = (path: string): string => `No worker node is running here: nothing answers at ${path}. Start it with "kestrel node run".`;
 

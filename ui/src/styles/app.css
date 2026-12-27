@@ -1080,8 +1080,9 @@ body { background: light-dark(#fafbf9, #171a19); }
    quiet card in the page's own colours; a refused action keeps the warm error look. */
 .kestrel .toast-stack { position: fixed; bottom: 16px; right: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; }
 /* Above the Save bar while one is shown (save-bar.css names it), so a toast never covers Save. Where the browser has no
-   anchors the line is dropped and the stack stays at the bottom. */
-.kestrel .toast-stack { bottom: clamp(16px, calc(max(anchor(--save-bar top, 0px), anchor(--followup-foot top, 0px)) + 10px), 160px); }
+   anchors the line is dropped and the stack stays at the bottom. The bar is also the stack's own anchor, so a bar that
+   sticks to the foot of a scrolled page is found where it is drawn, not where the page laid it out. */
+.kestrel .toast-stack { position-anchor: --save-bar; position-visibility: always; bottom: clamp(16px, calc(max(anchor(--save-bar top, 0px), anchor(--followup-foot top, 0px)) + 10px), 160px); }
 .kestrel .toast-stack .toast { position: static; transform: none; max-width: 100%; pointer-events: auto; }
 /* Raised a clear step off the page in both themes (the page's own colour vanished into it): the ink
    mixed into the background, a firmer border and a real shadow. Still grey. */

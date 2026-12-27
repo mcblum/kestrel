@@ -1,0 +1,119 @@
+/* A factory's Data page (design/factory-data). The rail of collections is the Projects & agents page's, the bar, rows
+   and footer the shared listing's: only the columns' widths and what gives way as the page narrows are its own. */
+/* The one factory page as wide as its pane, there being so much to see, up to --data-width: past it a row's two ends are
+   too far apart to read as one. Long texts keep to --data-line. */
+.kestrel .floor.factory-data { --data-width: 2200px; --data-line: 110ch; --col-wide: var(--data-width); }
+.floor.factory-data {
+  .data-store { grid-template-columns: 204px minmax(0, 1fr); align-items: start; }
+  .project-list { position: sticky; top: 0; max-height: calc(100dvh - 160px); overflow-y: auto; }
+  .project-list a:hover { background: var(--s-soft); }
+  .project-list a:focus-visible { outline-offset: -2px; }
+  .project-list a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .collection-new { display: inline-flex; align-items: center; gap: 5px; }
+  .collection-new > svg { flex: none; width: 13px; height: 13px; }
+  .collection-new:disabled { opacity: .5; cursor: default; }
+  .project-list > .collection-new { position: sticky; bottom: 0; width: 100%; padding: 9px; background: var(--s-bg); }
+  .project-list a > small { margin-inline-start: auto; font-weight: 400; }
+
+  .records { min-width: 0; container: records / inline-size; }
+  .records > .page-section, .records .inbox-controls { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .page-section-header { align-items: center; padding-inline: var(--listing-inset); }
+  .page-section-header > h2 { min-width: 0; }
+  .page-section-header > h2 > span { margin: 0; color: inherit; font: inherit; }
+  .collection-title .num { margin-inline-start: 6px; }
+  .collection-picker { display: none; }
+  .collection-picker > select { min-width: 0; max-width: 100%; font-weight: 400; }
+  .inbox-filter-summary { flex-wrap: wrap; padding-inline: var(--listing-inset); }
+  .records :is(.empty-quiet, .note) { padding-inline: var(--listing-inset); }
+  .empty-quiet > button { margin-top: 10px; }
+  .empty-quiet > button + button { margin-inline-start: 8px; }
+
+  .record-table { table-layout: fixed; margin-top: var(--listing-gap); }
+  .record-table :is(th, td) { overflow: hidden; text-overflow: ellipsis; }
+  .record-table :is(th, td):not(:first-child, :last-child) { padding-inline: 7px; }
+  .record-table th { white-space: nowrap; }
+  .record-table thead tr > th.record-check:first-child { width: calc(var(--listing-inset) + var(--listing-check) + 6px); }
+  .record-table .record-changed { width: 88px; text-align: end; white-space: nowrap; }
+  .record-table .record-sync { width: 104px; }
+  .record-table tbody tr:hover { background: var(--s-soft); }
+  .record-table td.record-id { overflow: visible; }
+  .record-id a { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: middle; }
+  /* A long id is read by its end as much as its start, so it wraps rather than losing it. */
+  .record-id a > b { min-width: 0; overflow-wrap: anywhere; }
+  .record-id a > svg { flex: none; width: 13px; height: 13px; color: var(--s-muted); }
+  .record-id a:hover > svg { color: var(--s-ink); }
+  .record-first { display: none; margin-top: 2px; overflow-wrap: anywhere; }
+  .long-ids th.record-id { width: 230px; }
+  .documents th.record-id { width: 132px; }
+  .documents.long-ids th.record-id { width: 230px; }
+  .documents.stacked th.record-id { width: auto; }
+  .record-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .sync-status { display: flex; align-items: center; gap: 5px; color: var(--s-ink); }
+  .sync-status > svg { flex: none; width: 12px; height: 12px; color: var(--s-amber); }
+
+  .record-heading { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .record-heading > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .record-heading > button { flex: none; }
+  .stacked .record-heading { justify-content: space-between; }
+  .record-json { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+  .record-json > .fold-toggle { margin-top: 2px; }
+  .record-json-body { flex: 1; min-width: 0; }
+  .record-json-body code { font: 12px/1.65 var(--mono); }
+  .stacked :is(.record-json, .sync-status) { margin-top: 4px; }
+  .some-open tbody tr:has(.record-json.opened) > td { vertical-align: top; }
+  .some-open tbody tr:has(.record-json.opened) > td:first-child:has(> .listing-check) { padding-block-start: 10px; vertical-align: top; }
+
+  .data-notice { align-items: flex-start; overflow-wrap: anywhere; }
+  .data-notice > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--s-amber); }
+  .data-notice p { max-width: var(--data-line); margin: 2px 0 0; }
+  .record-back { display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 2 * var(--listing-inset)); margin: 4px var(--listing-inset) 16px; overflow-wrap: anywhere; }
+  .record-back > svg { flex: none; width: 14px; height: 14px; }
+  .record-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 18px; margin: 0 var(--listing-inset) var(--space-block); font-size: 12px; }
+  .record-facts dt { color: var(--s-muted); }
+  .record-facts dd { margin: 0; overflow-wrap: anywhere; }
+  .record-document { position: relative; margin-top: 14px; }
+  .record-document > .local-tabs { align-items: center; padding-inline: var(--listing-inset); }
+  .records .prose { min-width: 0; margin-top: var(--space-block); }
+  .records .prose pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .records .prose pre > code { display: block; max-width: var(--data-line); }
+  .json-tree .jer-value-string { max-width: var(--data-line); }
+}
+/* Expand N rows shows with the pointer or the focus in the table's header, and while a row is open. */
+@media (hover: hover) {
+  .floor.factory-data .record-table:not(.some-open) thead:not(:hover, :focus-within) .record-heading > button { opacity: 0; }
+}
+
+@container factory-page (max-width: 845px) {
+  .floor.factory-data .data-store { grid-template-columns: minmax(0, 1fr); }
+  .floor.factory-data .project-list { display: none; }
+  .floor.factory-data .collection-title { display: none; }
+  .floor.factory-data .collection-picker { display: flex; }
+  .floor.factory-data .page-section-header:has(.collection-picker) { padding-inline: 0; }
+}
+@container records (max-width: 730px) {
+  .floor.factory-data .record-col-3 { display: none; }
+}
+@container records (max-width: 600px) {
+  .floor.factory-data .record-col-2 { display: none; }
+  .floor.factory-data .inbox-toolbar > .inbox-search { flex-basis: 100%; }
+}
+@container records (min-width: 600px) {
+  .floor.factory-data .record-table:not(.wide) th.long { width: 30%; }
+}
+@container records (max-width: 480px) {
+  .floor.factory-data .record-col-1 { display: none; }
+  .floor.factory-data .long-ids:not(.documents) th.record-id { width: 48%; }
+  .floor.factory-data .record-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .floor.factory-data .record-facts dd:not(:last-child) { margin-bottom: 8px; }
+}
+@container records (max-width: 356px) {
+  .floor.factory-data .record-table:not(.documents) th.record-id { width: auto; }
+  .floor.factory-data .record-col-0 { display: none; }
+  .floor.factory-data .record-first { display: block; }
+  .floor.factory-data .inbox-toolbar > .inbox-pick { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .floor.factory-data .page-section-header > h2 { width: 100%; }
+}
+@container records (max-width: 300px) {
+  .floor.factory-data .record-table .record-changed { display: none; }
+  .floor.factory-data .record-table td.record-id:nth-last-child(2) { padding-inline-end: var(--listing-inset); }
+}

@@ -1,5 +1,5 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/factories';
+import { canonicalStoreJson, storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/factories';
 import { indexedFollowups } from '../followups/indexed.ts';
 import { sanitizePartAgent } from '@kestrel/agent-contract/core';
 import { sanitizeOwnWorktree } from '@kestrel/agent-contract/delegation';
@@ -450,6 +450,8 @@ class SqliteDriver implements LocalDriver {
     this.db = new DatabaseSync(path);
     // No busy timeout: SQLite would wait on this thread, maybe for something only this thread can end. The facade waits (local.ts).
     this.db.exec('PRAGMA foreign_keys = ON;');
+    // A stored value as `canonicalStoreJson` writes it, so an equals filter on an object ignores the order of its keys.
+    this.db.function('canonical_json', { deterministic: true }, (text) => (typeof text === 'string' ? canonicalStoreJson(JSON.parse(text)) : null));
     if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
     const hadAgentIds = hasTable(this.db, 'agent_session_ids');
     this.db.exec(SCHEMA);
@@ -960,8 +962,10 @@ class SqliteDriver implements LocalDriver {
     if (query.filter) {
       args.push('$.fields.' + JSON.stringify(query.filter.field));
       if ('equals' in query.filter) {
-        where.push('json(json -> ?) = json(?)');
-        args.push(JSON.stringify(query.filter.equals));
+        // Only a list or an object can be written in more than one way; a plain value stays inside SQLite.
+        const nested = typeof query.filter.equals === 'object' && query.filter.equals !== null;
+        where.push(nested ? 'canonical_json(json -> ?) = ?' : 'json(json -> ?) = json(?)');
+        args.push(canonicalStoreJson(query.filter.equals));
       } else {
         where.push(query.filter.set ? 'json_type(json, ?) IS NOT NULL' : 'json_type(json, ?) IS NULL');
       }
@@ -982,6 +986,22 @@ class SqliteDriver implements LocalDriver {
     const rows = this.sql(`SELECT json FROM factory_store WHERE ${where} ORDER BY ${sort} COLLATE BINARY ${direction}, id ${direction} LIMIT ? OFFSET ?`)
       .all(...args, query.limit, query.offset) as { json: string }[];
     return rows.map((row) => JSON.parse(row.json) as StoreRecord);
+  }
+
+  storeScan(factory: string, collection: string, after: string, limit: { records: number; bytes: number }): StoreRecord[] {
+    const records: StoreRecord[] = [];
+    let bytes = 0;
+    for (const row of this.sql('SELECT bytes, json FROM factory_store WHERE factory = ? AND collection = ? AND id > ? ORDER BY id LIMIT ?').iterate(factory, collection, after, limit.records)) {
+      bytes += Number(row.bytes);
+      if (records.length && bytes > limit.bytes) break;
+      records.push(JSON.parse(String(row.json)) as StoreRecord);
+    }
+    return records;
+  }
+
+  storeMade(factory: string, collection: string): Pick<StoreRecord, 'id' | 'madeAt'>[] {
+    return this.sql(`SELECT id, json_extract(json, '$.madeAt') AS madeAt FROM factory_store WHERE factory = ? AND collection = ?`)
+      .all(factory, collection) as unknown as Pick<StoreRecord, 'id' | 'madeAt'>[];
   }
 
   storeRecord(factory: string, collection: string, id: string): StoreRecord | null {
@@ -1037,7 +1057,7 @@ class SqliteDriver implements LocalDriver {
   storePendingStatus(factory: string, collection: string, ids: readonly string[]): { id: string; reason: string | null }[] {
     if (ids.length === 0) return [];
     return this.sql(`SELECT id, json_extract(json, '$.reason') AS reason
-      FROM factory_store_items WHERE factory = ? AND collection = ? AND pending = 1
+      FROM factory_store_items WHERE factory = ? AND collection = ? AND (pending = 1 OR json_extract(json, '$.reason') IS NOT NULL)
       AND id IN (SELECT value FROM json_each(?))`).all(factory, collection, JSON.stringify(ids)) as unknown as { id: string; reason: string | null }[];
   }
 

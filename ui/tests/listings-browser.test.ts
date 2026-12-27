@@ -19,7 +19,8 @@ async function open(page: string, theme: string, width: number) {
   tab.setDefaultTimeout(8_000);
   const errors: Error[] = [];
   tab.on('pageerror', (error: Error) => errors.push(error));
-  await tab.goto(`${url}?page=${page}&theme=${theme}`);
+  const [query, hash] = page.split('#');
+  await tab.goto(`${url}?page=${query}&theme=${theme}${hash ? `#${hash}` : ''}`);
   await tab.locator('.review-queue-selection').first().waitFor();
   return { tab, errors, close: () => tab.close() };
 }
@@ -382,7 +383,10 @@ for (const theme of ['light', 'dark']) {
     // Each page and its row; `bar` marks a page whose search sits in the selection bar rather than a filter toolbar.
     const listings: [page: string, row: string, bar?: true][] = [
       ['tickets', '.inbox-row'], ['code-reviews', '.inbox-row'], ['pull-requests', '.inbox-row'], ['storage', '.storage-table tbody tr'],
-      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr', true], ...(width === WIDE ? [['settings&case=list', '.mcp-found-table tbody tr', true] as [string, string, true]] : []), ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true], ['jobs', '.inbox-row'],
+      ['runs', '.runs-table tbody tr'], ['mcp', '.mcp-account-table tbody tr', true], ['mcp-found', '.mcp-found-table tbody tr', true], ...(width === WIDE ? [['settings&case=list', '.mcp-found-table tbody tr', true] as [string, string, true]] : []), ['factory-inputs', '.directory .entry', true], ['job-runs', '.job-runs tbody tr', true],
+      // A factory's Data page: plain fields as columns, and long ids beside or over a JSON preview.
+      ['factory-data', '.record-table tbody tr'], ['factory-data&store=long#/factories/x/nm/data/results', '.record-table tbody tr'],
+      ['jobs', '.inbox-row'],
       // Artifacts: a file row (a folder entry has no checkbox), on the page and on a factory's tab. Grid is checked below.
       ['artifacts', '.art-row:not(.art-folder-row)'], ['artifacts-factory', '.art-row:not(.art-folder-row)'],
       ['project-sessions', '.stable .trow', true], ['overview-section', '.stable .trow', true],

@@ -37,6 +37,8 @@ export * from './review-rounds.ts';
 export * from './run-failures.ts';
 export * from './run-live.ts';
 export * from './saved-actions.ts';
+export * from './store-draft.ts';
+export * from './store-view.ts';
 export * from './ticket-changes.ts';
 export * from './workflow-changes.ts';
 export * from './workflow-flow.ts';

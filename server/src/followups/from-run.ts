@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { Refused, type Followup, type FollowupItemSource } from '@kestrel/agent-contract/core';
 import { summarized, withRemoved } from '@kestrel/factories';
-import { plainText, type StoreRecord, type StoreValue } from '@kestrel/agent-contract/factories';
+import { plainText, storeValueText, type StoreRecord, type StoreValue } from '@kestrel/agent-contract/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { BEFORE_THE_ACCOUNT, type Fields } from '@kestrel/agent-contract/sidebar';
 import { FOLLOWUP_ITEM_CONTEXT_MAX, FOLLOWUP_ITEM_TEXT_MAX, FOLLOWUP_STEP_ITEMS_MAX } from '@kestrel/agent-contract/workflows';
@@ -45,7 +45,7 @@ export const PRIVATE_ELSEWHERE = 'Another computer of your account keeps this fo
 export const RUN_STAYS_HERE = 'This run’s project is kept off Kestrel Connect and the followup is shared with your other computers, so it was not updated. Use another key for this project.';
 
 const itemKey = (id: string): string => `wf~${id}`;
-const words = (value: StoreValue | undefined): string => (value === undefined ? '' : Array.isArray(value) ? value.join('\n') : String(value));
+const words = (value: StoreValue | undefined): string => storeValueText(value, '\n');
 
 /** The items a collection's records are, as plain text; throws naming the record that cannot be one. */
 export function reportedItems(collection: string, records: readonly StoreRecord[]): ReportedItem[] {

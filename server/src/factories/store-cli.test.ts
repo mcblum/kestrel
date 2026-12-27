@@ -84,6 +84,34 @@ describe('kestrel store', () => {
     expect(asked).toEqual([{ input: { op: 'put', collection: 'baseline', id: 'A', fields: { seen: true } }, writer: 'Command' }]);
   });
 
+  test('any JSON is a value, null included, and --remove takes fields off', async () => {
+    answer = () => ({ location: 'local', record: { id: 'A' } });
+    await run(['put', 'baseline', 'A', 'plan={"steps":[1,null]}', 'owner=null', 'note=plain text', '--remove', 'old, older', '--remove', 'oldest']);
+    await run(['put', 'baseline', 'A', '--remove', 'old']);
+    await run(['put', 'baseline', 'A', '--stdin', '--remove', 'old'], '{"a":{}}');
+    await run(['put', 'baseline', 'A']);
+    await run(['put', 'baseline', '--stdin'], '[{"id":"A","remove":["old"]}]');
+    await run(['put', 'baseline', 'A', '--expect', '7']);
+    await run(['put', 'baseline', 'A', '--expect', 'none']);
+    expect(asked.map((request) => (request as { input: unknown }).input)).toEqual([
+      { op: 'put', collection: 'baseline', id: 'A', fields: { plan: { steps: [1, null] }, owner: null, note: 'plain text' }, remove: ['old', 'older', 'oldest'] },
+      { op: 'put', collection: 'baseline', id: 'A', remove: ['old'] },
+      { op: 'put', collection: 'baseline', id: 'A', fields: { a: {} }, remove: ['old'] },
+      { op: 'put', collection: 'baseline', id: 'A', fields: {} },
+      { op: 'put-many', collection: 'baseline', records: [{ id: 'A', remove: ['old'] }] },
+      { op: 'put', collection: 'baseline', id: 'A', fields: {}, expect: 7 },
+      { op: 'put', collection: 'baseline', id: 'A', fields: {}, expect: null },
+    ]);
+    const { code, out } = await run(['put', 'baseline', '--stdin', '--remove', 'old'], '[{"id":"A","fields":{}}]');
+    expect(code).toBe(2);
+    expect(String(out[0]!.error)).toContain('each its own "remove"');
+    expect((await run(['get', 'baseline', 'A', '--remove', 'old'])).code).toBe(2);
+    // Nothing given for the whole batch is left out in silence, least of all what guards a write.
+    asked.length = 0;
+    for (const extra of [['--expect', 'none'], ['--expect', '7'], ['--limit', '3']]) expect((await run(['put', 'baseline', '--stdin', ...extra], '[{"id":"A","fields":{}}]')).code).toBe(2);
+    expect(asked).toEqual([]);
+  });
+
   test('list takes --fields and --count', async () => {
     answer = () => ({ location: 'local', records: [] });
     await run(['list', 'baseline', '--fields', 'severity, last_seen']);

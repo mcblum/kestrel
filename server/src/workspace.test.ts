@@ -1,4 +1,4 @@
-import { storeRecordBytes } from '@kestrel/agent-contract/factories';
+import { storeRecordBytes, STORE_PAGE_BYTES_MAX, type StoreValue } from '@kestrel/agent-contract/factories';
 import { FactoryStore } from './factories/store.ts';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAX_HANDOFFS_IN_A_ROW, Refused, Workspace } from './workspace.ts';
@@ -104,17 +104,17 @@ describe.each([
     const store = new FactoryStore(db, () => tick);
     const result = await store.putMany('factory', 'tickets', [
       { id: 'ABC-1', fields: { title: 'Good' } },
-      { id: 'ABC-2', fields: { title: null } },
-      { id: 'ABC-3', fields: { nested: { deep: true } } },
+      { id: 'ABC-2', fields: { title: 'Both' }, remove: ['title'] },
+      { id: 'ABC-3', remove: ['nested'] },
       { fields: { title: 'No id' } },
       null,
       { id: 'ABC-4', fields: { title: 'Also good' }, extra: 1 },
-      { id: 'ABC-5', fields: { tags: ['a', 'b'] } },
+      { id: 'ABC-5', fields: { tags: ['a', 'b'], nested: { deep: [null] } } },
     ], 'Script');
     expect(result.written.map(({ id }) => id)).toEqual(['ABC-1', 'ABC-5']);
     expect(result.refused).toEqual([
-      { id: 'ABC-2', reason: expect.stringContaining('fields.title') },
-      { id: 'ABC-3', reason: expect.stringContaining('fields.nested') },
+      { id: 'ABC-2', reason: expect.stringContaining('both sets and removes') },
+      { id: 'ABC-3', reason: expect.stringContaining('There is no record') },
       { id: '(record 4)', reason: expect.stringContaining('Not a record: id') },
       { id: '(record 5)', reason: expect.stringContaining('Not a record') },
       { id: 'ABC-4', reason: expect.stringContaining('Not a record') },
@@ -146,16 +146,74 @@ describe.each([
     expect(await store.operate('factory', { op: 'list', collection: 'tickets', count: true, filter: { field: 'seen', equals: true } }, 'User', 'local'))
       .toEqual({ location: 'local', count: 3 });
     const page = await store.operate('factory', { op: 'list', collection: 'tickets', fields: ['title'], limit: 2 }, 'User', 'local') as { records: unknown[] };
-    expect(page).toEqual({ location: 'local', records: [
+    expect(page).toEqual({ location: 'local', next: 2, records: [
       { id: 'T-0', changedAt: expect.any(Number), fields: { title: 'Ticket 0' } },
       { id: 'T-1', changedAt: expect.any(Number), fields: { title: 'Ticket 1' } },
     ] });
     expect(await store.operate('factory', { op: 'list', collection: 'tickets', fields: [], limit: 1 }, 'User', 'local'))
-      .toEqual({ location: 'local', records: [{ id: 'T-0', changedAt: expect.any(Number), fields: {} }] });
+      .toEqual({ location: 'local', next: 1, records: [{ id: 'T-0', changedAt: expect.any(Number), fields: {} }] });
     const synced = await store.operate('factory', { op: 'list', collection: 'tickets', fields: [], limit: 2 }, 'User', 'account');
-    expect(synced).toEqual({ location: 'account', records: expect.any(Array), notSynced: [
+    expect(synced).toEqual({ location: 'account', next: 2, records: expect.any(Array), notSynced: [
       { id: 'T-0', reason: 'Waiting to sync with Kestrel Connect.' }, { id: 'T-1', reason: 'Waiting to sync with Kestrel Connect.' },
     ] });
+  });
+
+  test('keeps nested values, tells null from a removed field, and filters and sorts by a top-level field', async () => {
+    const store = new FactoryStore(db, () => tick);
+    const put = (id: string, fields: Record<string, StoreValue>, remove?: string[]) => store.put('factory', 'tickets', id, fields, 'User', undefined, undefined, remove);
+    const ids = async (query: Parameters<FactoryStore['list']>[2]) => (await store.list('factory', 'tickets', query)).map(({ id }) => id);
+    const plan = { steps: [{ n: 1, text: 'é "quoted"' }, null], owner: { name: 'A', id: 2 } };
+    await put('A', { v: plan, old: 1 });
+    await put('B', { v: null });
+    await put('C', { other: 1 });
+    await put('D', { v: [2, 'x'] });
+    await put('E', { v: 'text' });
+    await put('F', { v: 7 });
+    await put('G', { v: true });
+    expect((await store.get('factory', 'tickets', 'A'))?.fields).toEqual({ v: plan, old: 1 });
+    const reordered = { owner: { id: 2, name: 'A' }, steps: [{ text: 'é "quoted"', n: 1 }, null] };
+    expect(await ids({ filter: { field: 'v', equals: reordered } })).toEqual(['A']);
+    expect(await ids({ filter: { field: 'v', equals: { ...reordered, more: 1 } } })).toEqual([]);
+    expect(await ids({ filter: { field: 'v', equals: [2, 'x'] } })).toEqual(['D']);
+    expect(await ids({ filter: { field: 'v', equals: ['x', 2] } })).toEqual([]);
+    expect(await ids({ filter: { field: 'v', equals: null } })).toEqual(['B']);
+    expect(await ids({ filter: { field: 'v', set: false } })).toEqual(['C']);
+    expect(await store.count('factory', 'tickets', { filter: { field: 'v', set: true } })).toBe(6);
+    const sorted = ['B', 'C', 'G', 'F', 'D', 'E', 'A'];
+    expect(await ids({ sort: 'v' })).toEqual(sorted);
+    expect(await ids({ sort: 'v', descending: true })).toEqual([...sorted].reverse());
+    expect([...await ids({ sort: 'v', limit: 3 }), ...await ids({ sort: 'v', limit: 4, offset: 3 })]).toEqual(sorted);
+
+    const before = await store.get('factory', 'tickets', 'A');
+    const after = await put('A', { extra: { a: [] } }, ['old', 'never-there']);
+    expect(after).toMatchObject({ madeAt: before!.madeAt });
+    expect(after.fields).toEqual({ v: plan, extra: { a: [] } });
+    expect(after.changedAt).toBeGreaterThan(before!.changedAt);
+    expect(await store.get('factory', 'tickets', 'A')).toEqual(after);
+    expect(await ids({ filter: { field: 'old', set: true } })).toEqual([]);
+    await expect(put('A', { v: 1 }, ['v'])).rejects.toThrow('both sets and removes "v"');
+    await expect(store.put('factory', 'tickets', 'Z', undefined, 'User', undefined, undefined, ['v'])).rejects.toThrow('no record "Z"');
+    await expect(store.put('factory', 'tickets', 'A', undefined, 'User', before!.changedAt, undefined, ['v'])).rejects.toThrow('changed since you read it');
+  });
+
+  test('ends a factory page of large records by size and says where the next begins', async () => {
+    const store = new FactoryStore(db, () => tick);
+    const body = { text: 'x'.repeat(60_000) };
+    for (let i = 0; i < 10; i++) await store.put('factory', 'tickets', `T-${i}`, { body, i }, 'User');
+    type Page = { records: { id: string }[]; next?: number };
+    const seen: string[] = [];
+    let offset: number | undefined = 0;
+    while (offset !== undefined) {
+      const page = await store.operate('factory', { op: 'list', collection: 'tickets', offset, sort: 'i' }, 'User', 'local') as Page;
+      expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(STORE_PAGE_BYTES_MAX + 1_000);
+      seen.push(...page.records.map(({ id }) => id));
+      offset = page.next;
+    }
+    expect(seen).toEqual(Array.from({ length: 10 }, (_, i) => `T-${i}`));
+    const compact = await store.operate('factory', { op: 'list', collection: 'tickets', fields: ['i'] }, 'User', 'local') as Page;
+    expect(compact.records).toHaveLength(10);
+    expect(compact).not.toHaveProperty('next');
+    await expect(store.putMany('factory', 'tickets', Array.from({ length: 80 }, (_, i) => ({ id: `M-${i}`, fields: { body } })), 'User')).rejects.toThrow('4 MB');
   });
 
   test('reads a page near the end of a 10,000-record factory collection', async () => {

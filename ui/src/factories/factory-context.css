@@ -1,8 +1,8 @@
 /* Context & inputs and its Edit input page (design/factory-context, approved by Matt 2026-12-19). Row titles and prose
    are 13px regular, details 12px regular; nothing here is bold but the page's own headings. */
 
-.kestrel .floor .paper:has(:is(.context-body, .input-screen)) { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
-.kestrel .floor .page:has(:is(.context-body, .input-screen)) { grid-template-rows: minmax(min-content, 1fr); padding-bottom: 0; }
+.kestrel .floor .paper:has(:is(.context-body, .input-screen, .record-editor)) { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
+.kestrel .floor .page:has(:is(.context-body, .input-screen, .record-editor)) { grid-template-rows: minmax(min-content, 1fr); padding-bottom: 0; }
 .kestrel .floor .context-body { display: flex; flex-direction: column; flex: 1; }
 .kestrel .floor .context-body > .block { margin: 0 0 var(--space-section); }
 .kestrel .floor :is(.context-body, .input-screen) .page-section-header > :first-child { margin-block-end: 0; }

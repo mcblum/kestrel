@@ -1,0 +1,21 @@
+/* The record tree (JsonTree.tsx). Its colours are the theme there; these are the places it leaves to the page. */
+.floor .json-tree { position: relative; min-width: 0; overflow-wrap: anywhere; }
+.floor .json-tree .jer-value-main-row { align-items: baseline; }
+.floor .json-tree .jer-value-string { line-height: 1.6; }
+/* The library's strip that folds from a guide line. In a row and in the editor it folds nothing and lies over the row's
+   own chevron, or over buttons that wrapped. */
+.floor .json-tree:is(.in-row, .editable) .jer-clickzone { display: none; }
+/* In a row the row's own chevron opens and folds the document, and it lies where the tree's outermost would. */
+.floor .json-tree.in-row .jer-editor-container > .jer-component > .jer-collection-header-row .jer-collapse-icon { display: none; }
+.floor .json-tree .jer-collapse-icon svg { width: 11px; height: 11px; }
+.floor .json-tree .jer-collapse-icon { left: -16px; }
+.floor .json-tree .json-branch { padding: 0; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
+.floor .json-tree .json-branch:not(.json-root) { margin-inline-end: 4px; }
+/* The whole record has no name to press: its button lies over its chevron, for the keyboard; the chevron takes the pointer. */
+.floor .json-tree .json-root { position: absolute; left: -18px; width: 16px; height: 22px; pointer-events: none; }
+.floor .json-tree-actions { position: absolute; z-index: 1; right: var(--listing-inset); top: -30px; display: flex; align-items: center; gap: 14px; }
+.floor .json-tree-all { position: absolute; z-index: 1; right: 0; top: 0; line-height: 22px; }
+@container records (max-width: 350px) {
+  .floor .json-tree-actions { position: static; margin: var(--listing-gap) var(--listing-inset) 0; }
+  .floor .json-tree-all { position: static; }
+}

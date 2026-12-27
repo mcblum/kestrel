@@ -112,6 +112,8 @@ const DATA_METHODS = [
   'storeCollected',
   'storeRecords',
   'storeCount',
+  'storeScan',
+  'storeMade',
   'storeRecord',
   'storeUsage',
   'putStoreRecord',

@@ -5,9 +5,9 @@ import { askNode } from '../node-control/client.ts';
 import { nodeSocketPath } from '../node-control/socket-path.ts';
 import { COMMAND_INPUT_ENV } from '@kestrel/agent-contract/workflows';
 import { storeOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
-import { STORE_BATCH_BYTES_MAX, STORE_BATCH_MAX } from '@kestrel/agent-contract/factories';
+import { STORE_BATCH_BYTES_MAX, STORE_BATCH_MAX, STORE_VALUE_WORDS } from '@kestrel/agent-contract/factories';
 
-export const STORE_USAGE = 'kestrel store <list [collection] [--fields a,b] [--count]|get collection id|put collection id [field=value ...]|put collection --stdin (a JSON array of {id, fields, expect?})|delete collection [id]> [--factory name]';
+export const STORE_USAGE = `kestrel store <list [collection] [--fields a,b] [--count] [--offset n]|get collection id|put collection id [field=value ...] [--stdin (a JSON object of fields)] [--remove a,b] [--expect changedAt|none]|put collection --stdin (a JSON array of {id, fields?, remove?, expect?})|delete collection [id]> [--factory name]. A value is ${STORE_VALUE_WORDS}; what is not JSON is taken as text. --remove takes fields off the record; field=null sets JSON null. --expect none (null in a batch) refuses an id that already has a record. A list answer with next continues at --offset next.`;
 export const STORE_LAUNCH_FILE = 'store-launch.json';
 
 function jsonValue(text: string): unknown {
@@ -43,8 +43,9 @@ async function request(args: readonly string[], env: NodeJS.ProcessEnv, source: 
       case '--sort': flags.sort = value; break;
       case '--limit': flags.limit = Number(value); break;
       case '--offset': flags.offset = Number(value); break;
-      case '--expect': flags.expect = Number(value); break;
+      case '--expect': flags.expect = value === 'none' ? null : Number(value); break;
       case '--changed-since': flags.changedSince = Number(value); break;
+      case '--remove': flags.remove = [...(flags.remove as string[] | undefined ?? []), ...value.split(',').map((name) => name.trim()).filter(Boolean)]; break;
       case '--fields': flags.fields = value ? value.split(',').map((name) => name.trim()).filter(Boolean) : []; break;
       case '--set': flags.filter = { field: value, set: true }; break;
       case '--not-set': flags.filter = { field: value, set: false }; break;
@@ -67,18 +68,21 @@ async function request(args: readonly string[], env: NodeJS.ProcessEnv, source: 
   if ((op === 'list' && id !== undefined) || (op !== 'put' && entries.length) || (op !== 'put' && fromStdin)) throw new Error(STORE_USAGE);
   if (op === 'put' && fromStdin && id === undefined) {
     // Many records in one call: a JSON array of {id, fields, expect?}, written in one transaction.
+    if (flags.remove || flags.expect !== undefined) throw new Error('For many records, give each its own "remove" and "expect" in the JSON.');
+    if (Object.keys(flags).length) throw new Error(STORE_USAGE);
     const parsed = storeOperation.safeParse({ op: 'put-many', factory, collection, records: await readStdin(source) });
-    if (!parsed.success) throw new Error(`Give a JSON array of 1 to ${STORE_BATCH_MAX} records, each {"id": "...", "fields": {...}} with an optional "expect".`);
+    if (!parsed.success) throw new Error(`Give a JSON array of 1 to ${STORE_BATCH_MAX} records, each {"id": "...", "fields": {...}} with an optional "remove" and "expect".`);
     return parsed.data;
   }
-  const fields = op === 'put' ? fromStdin ? await readStdin(source) : Object.fromEntries(entries.map((entry) => {
+  // With only --remove there is nothing to set, and a record that is not there is not made.
+  const fields = op === 'put' && (fromStdin || entries.length || !flags.remove) ? fromStdin ? await readStdin(source) : Object.fromEntries(entries.map((entry) => {
     const at = entry.indexOf('=');
     if (at < 1) throw new Error('Give field=value for each field, or use --stdin for a JSON object.');
     return [entry.slice(0, at), jsonValue(entry.slice(at + 1))];
   })) : undefined;
   if (fromStdin && entries.length) throw new Error('Use --stdin or field=value arguments.');
   const parsed = storeOperation.safeParse({ op, factory, collection, ...flags,
-    ...(op === 'list' ? {} : { id }), ...(op === 'put' ? { fields } : {}),
+    ...(op === 'list' ? {} : { id }), ...(fields === undefined ? {} : { fields }),
   });
   if (!parsed.success) throw new Error(STORE_USAGE);
   return parsed.data;

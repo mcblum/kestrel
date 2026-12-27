@@ -1,5 +1,5 @@
 import type { StoredStoreItem } from '../shared/factory-store-replica.ts';
-import { storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/factories';
+import { canonicalStoreJson, storeRecordBytes, type StoreCollectedSummary, type StoreCollection, type StoreRecord, type StoreQuery, type StoreCountQuery, type StoreUsage } from '@kestrel/agent-contract/factories';
 import { indexedFollowups } from '../followups/indexed.ts';
 // In-memory provider. It exists to keep the facade honest: the same contract tests run against
 // this and SQLite, so nothing above the facade can come to depend on SQL.
@@ -538,7 +538,7 @@ class MemoryDriver implements LocalDriver {
       if (query.changedSince !== undefined && record.changedAt <= query.changedSince) return false;
       if (!filter) return true;
       const value = Object.hasOwn(record.fields, filter.field) ? record.fields[filter.field] : undefined;
-      return 'equals' in filter ? JSON.stringify(value) === JSON.stringify(filter.equals) : (value !== undefined) === filter.set;
+      return 'equals' in filter ? value !== undefined && canonicalStoreJson(value) === canonicalStoreJson(filter.equals) : (value !== undefined) === filter.set;
     };
     return [...this.data.store.values()].filter((row) => row.factory === factory && row.collection === collection && matches(row.record))
       .map((row) => row.record);
@@ -553,7 +553,9 @@ class MemoryDriver implements LocalDriver {
       if (!query.sort) return record.changedAt;
       const value = Object.hasOwn(record.fields, query.sort) ? record.fields[query.sort] : undefined;
       if (typeof value === 'boolean') return Number(value);
-      return Array.isArray(value) ? JSON.stringify(value) : value;
+      // As SQLite reads them out of a record's JSON: null sorts with the records without the field, a list or object as its text.
+      if (value === null) return undefined;
+      return typeof value === 'object' ? JSON.stringify(value) : value;
     };
     const compare = (a: StoreRecord, b: StoreRecord) => {
       const left = sortValue(a);
@@ -567,6 +569,21 @@ class MemoryDriver implements LocalDriver {
       return (order || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id))) * (query.descending ? -1 : 1);
     };
     return this.storeMatches(factory, collection, query).sort(compare).slice(query.offset, query.offset + query.limit).map((record) => structuredClone(record));
+  }
+
+  storeScan(factory: string, collection: string, after: string, limit: { records: number; bytes: number }): StoreRecord[] {
+    const records: StoreRecord[] = [];
+    let bytes = 0;
+    for (const record of this.storeMatches(factory, collection, {}).filter(({ id }) => id > after).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit.records)) {
+      bytes += storeRecordBytes(record);
+      if (records.length && bytes > limit.bytes) break;
+      records.push(structuredClone(record));
+    }
+    return records;
+  }
+
+  storeMade(factory: string, collection: string): Pick<StoreRecord, 'id' | 'madeAt'>[] {
+    return this.storeMatches(factory, collection, {}).map(({ id, madeAt }) => ({ id, madeAt }));
   }
 
   storeRecord(factory: string, collection: string, id: string): StoreRecord | null {
@@ -636,7 +653,7 @@ class MemoryDriver implements LocalDriver {
   storePendingStatus(factory: string, collection: string, ids: readonly string[]): { id: string; reason: string | null }[] {
     return ids.flatMap((id) => {
       const item = this.data.storeItems.get(JSON.stringify([factory, collection, id]));
-      return item?.pending ? [{ id, reason: item.reason }] : [];
+      return item && (item.pending || item.reason !== null) ? [{ id, reason: item.reason }] : [];
     });
   }
 

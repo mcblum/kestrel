@@ -9,8 +9,21 @@ import { inScope, discardDrafts, leave, saveDrafts, shownDrafts, useDrafts } fro
 import { DialogShell } from './DialogShell.tsx';
 import '../styles/save-bar.css';
 
+/** What the bar of one record's or item's own editor says instead: it is left by Cancel, and its problem is a quiet status, changing as it is typed. */
+export interface OwnSaveBar {
+  label: string;
+  submit: string;
+  cancel: () => void;
+  /** Said while there is nothing to save. */
+  idle: string;
+  /** The problem is only an edit still open, not a mistake. */
+  open: boolean;
+  /** The status's id, for the field it describes. */
+  statusId: string;
+}
+
 /** `watch`: what decides which editors are shown (a page's section), so the bar looks again when it changes. */
-export function SaveBar({ watch, sticky = false, status }: { watch?: string; sticky?: boolean; status?: string }) {
+export function SaveBar({ watch, sticky = false, status, own }: { watch?: string; sticky?: boolean; status?: string; own?: OwnSaveBar }) {
   const side = useContext(WorkspaceSideContext);
   const { drafts } = useDrafts();
   const [saving, setSaving] = useState(false);
@@ -23,13 +36,14 @@ export function SaveBar({ watch, sticky = false, status }: { watch?: string; sti
   const blocked = visible.some((d) => d.changed && d.blocked);
   const problem = visible.find((d) => d.changed && d.problem !== null)?.problem ?? null;
   return (
-    <footer className={`save-bar${sticky ? ' sticky' : ''}`} aria-label="Save changes">
-      <span className={`save-bar-status${problem ? ' problem' : ''}`} role={problem ? 'alert' : 'status'}>{problem ?? (changed ? (status ?? 'You have changes that are not saved.') : 'No changes to save.')}</span>
-      <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(visible)}>Discard</button>
+    <footer className={`save-bar${sticky ? ' sticky' : ''}`} aria-label={own?.label ?? 'Save changes'}>
+      <span id={own?.statusId} className={`save-bar-status${problem && !own?.open ? ' problem' : ''}`} role={problem && !own ? 'alert' : 'status'}>{problem ?? (changed ? (status ?? 'You have changes that are not saved.') : own?.idle ?? 'No changes to save.')}</span>
+      {own ? <button type="button" className="secondary-button" disabled={saving} onClick={own.cancel}>Cancel</button>
+        : <button type="button" className="secondary-button" disabled={!changed || saving} onClick={() => discardDrafts(visible)}>Discard</button>}
       <button type="button" className="primary-button" disabled={!changed || blocked || problem !== null || saving} onClick={async () => {
         setSaving(true);
         try { await saveDrafts(side, false, visible); } finally { setSaving(false); }
-      }}>{saving ? 'Saving…' : 'Save changes'}</button>
+      }}>{saving ? 'Saving…' : own?.submit ?? 'Save changes'}</button>
     </footer>
   );
 }

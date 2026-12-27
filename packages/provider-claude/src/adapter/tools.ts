@@ -1,4 +1,4 @@
-import { storeListArgs, storeGetArgs, storePutToolArgs, storeDeleteArgs, storePutOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
+import { STORE_FIELDS_MAX, STORE_RECORD_BYTES_MAX, STORE_VALUE_WORDS, storeListArgs, storeGetArgs, storePutToolArgs, storeDeleteArgs, storePutOperation, type StoreOperation } from '@kestrel/agent-contract/factories';
 // Kestrel's tools as an in-process MCP server for the Claude SDK. The handlers only translate:
 // all the rules (limits, approval, filing) live behind the KestrelToolHost the runtime builds.
 // A failed call returns a plain reason to the agent instead of throwing.
@@ -708,9 +708,9 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool('run_note', 'Tell a run under way in this factory something. Waits through commands or gates and starts no turn.', { run: z.string(), note: z.string().max(NOTE_MAX) },
         (args) => guarded(() => host.runNote?.(args) ?? Promise.resolve({ isError: true, text: 'Run notes are unavailable here.' }))),
-      tool('store_list', 'List the factory store’s collections, or a page of records in one collection: each record is its id, changedAt and fields. Ask only for the fields you need with fields (an empty list gives ids alone), or just how many match with count. Leave factory out when this session has one.', storeListArgs, (args) => store({ op: 'list', ...args })),
+      tool('store_list', 'List the factory store’s collections, or a page of records in one collection: each record is its id, changedAt and fields. Ask only for the fields you need with fields (an empty list gives ids alone), or just how many match with count. When there is more than the answer holds, it has next: pass it as offset. Leave factory out when this session has one.', storeListArgs, (args) => store({ op: 'list', ...args })),
       tool('store_get', 'Read one record in the factory store by collection and id.', storeGetArgs, (args) => store({ op: 'get', ...args })),
-      tool('store_put', 'Set fields of a record in the factory store, creating it if needed, or of many records at once with records. Use expect with the last changedAt to refuse a local concurrent write. Write many records in one call rather than one call each.', storePutToolArgs, (args) => store(() => storePutOperation(args))),
+      tool('store_put', `Set fields of a record in the factory store, creating it if needed, or of many records at once with records. A field's value is ${STORE_VALUE_WORDS}, replaced whole by a write; a record can have up to ${STORE_FIELDS_MAX} fields and ${STORE_RECORD_BYTES_MAX / 1024} KB. Take fields off a record with remove. Use expect with the last changedAt to refuse a local concurrent write. Write many records in one call rather than one call each.`, storePutToolArgs, (args) => store(() => storePutOperation(args))),
       tool('store_delete', 'Delete a record, or delete the collection by leaving id out.', storeDeleteArgs, (args) => store({ op: 'delete', ...args })),
       tool('factory_list', `The account's factories, one line each: what each is for, its projects (by repository), which projects it is the default factory of, and how many agents, workflows and runs under way it has. ${NEST_NAME} is built in and holds the built-in workflows. Read only.`, {}, () => guarded(() => host.factoryList())),
       tool(

@@ -1,0 +1,31 @@
+/* A coloured text field (components/CodeField.tsx): the textarea and the drawn text behind it share every metric. */
+.kestrel .code-field { display: block; position: relative; margin: 6px 0; }
+.kestrel .code-field textarea, .kestrel .code-field-tokens {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: 400 13px/1.65 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.kestrel .code-field textarea { display: block; position: relative; width: 100%; background: transparent; color: inherit; resize: vertical; min-height: 120px; border-color: var(--s-line); }
+.kestrel .code-field-tokens {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  pointer-events: none;
+  user-select: none;
+}
+/* Its scrollbar is as wide as the field's, so both wrap alike, and unseen: scrollbar-color would bring back a wider one. */
+.kestrel .code-field-tokens::-webkit-scrollbar-thumb { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  .kestrel .code-field-tokens { scrollbar-color: transparent transparent; }
+}
+.kestrel .code-field-coloured textarea { color: transparent; caret-color: var(--s-ink); }
+.kestrel .code-field-coloured textarea::selection { color: transparent; background: color-mix(in srgb, var(--s-ink) 22%, transparent); }
+@media (forced-colors: active) {
+  .kestrel .code-field-tokens { display: none; }
+  .kestrel .code-field-coloured textarea, .kestrel .code-field-coloured textarea::selection { color: revert; }
+}
