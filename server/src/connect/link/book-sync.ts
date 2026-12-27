@@ -9,13 +9,14 @@
 // - A change here is stamped when it is made (field-book.ts), so an edit made offline carries the time it was made and
 //   is sent when the link is up. With no account nothing is read or written.
 // - Reading runs when the link comes up, when the service says `changed`, and when the account's devices change; a
-//   change here schedules a pass after `settleMs`, so a burst of changes is one write.
+//   change here schedules a pass: almost at once after a quiet time, and at most one each `settleMs`, so a burst is few writes.
 // - Only a computer in the keyring this one accepted counts, and only under the record id its own id makes
 //   (account-records.ts). Opening it at all proves the key.
 import { asFields, mergeFields, sameFields, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import type { Background } from '../../background/registry.ts';
 import { Runner, type Timers } from '../../background/runner.ts';
+import { breathe, MANY_FIELDS } from '../../background/breathe.ts';
 import { Passes } from '../../background/passes.ts';
 import type { FieldBook } from '../../field-book.ts';
 import { tagOf } from '../account-key.ts';
@@ -115,7 +116,7 @@ export class BookSync<C> {
       ...(deps.timers ? { timers: deps.timers } : {}),
     });
     // Cheap on purpose: a change here only schedules the pass.
-    this.unsubscribe = part.book.onOwnChange(() => this.runner.later(this.deps.settleMs ?? SETTLE_MS, false));
+    this.unsubscribe = part.book.onOwnChange(() => this.runner.later(this.deps.settleMs ?? this.runner.promptly(SETTLE_MS), false));
   }
 
   /** Reads and writes now: the link came up, the service said something changed, the account's devices changed. */
@@ -125,7 +126,7 @@ export class BookSync<C> {
 
   /** Sends after the settle time: something the part sends changed that is not in the book (a computer's own spend). */
   soon(): void {
-    this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
+    this.runner.later(this.deps.settleMs ?? this.runner.promptly(SETTLE_MS), false);
   }
 
   /** One pass, one at a time; a pass asked for during one runs after it. */
@@ -161,9 +162,14 @@ export class BookSync<C> {
     try {
       const mustRead = read || this.sent?.scope !== scope;
       const { records, mark, complete } = mustRead ? await this.read(api, key, desk, scope, list, tag) : { records: [], mark: null, complete: true };
+      // Each step below goes through the whole book: others get a turn between them when it is a long one (background/breathe.ts).
+      const long = [stored, ...records].reduce((n, fields) => n + Object.keys(fields).length, 0) >= MANY_FIELDS;
+      if (long) await breathe();
       const known = this.deps.headsRead() ? await part.sessions() : null;
       const merged = part.kept(records.length > 0 ? mergeFields([stored, part.incoming(mergeFields(records), context)]) : stored, known, context, this.deps.now?.() ?? Date.now(), mustRead && complete);
+      if (long) await breathe();
       if (!sameFields(merged, stored)) await part.book.saveBook(merged, stored);
+      if (long) await breathe();
       // Only once what was read is saved: a save that failed, or a record not opened yet, is read again.
       if (mark && complete) this.mark = mark;
       await this.write(api, key, desk, scope, list, tag, part.outgoing(merged, context));

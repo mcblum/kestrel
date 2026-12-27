@@ -114,3 +114,26 @@ test('the followup sidebar follows the active session until pinned and restores 
     assert.equal(appStore.get().followupLocked, false);
   }, storage);
 });
+
+test('a workflow cancelled here is not drawn, nor its running review, while a copy still lists it; both are drawn again without the marks', async () => {
+  await withModules(async mod => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { PRWorkflowCards } = await mod('/src/components/PRWorkflowCard.tsx') as { PRWorkflowCards: never };
+    const { workflowCancelledMark, reviewStoppedMark } = await mod('/src/cards/workflowCancel.ts') as Record<string, (...args: unknown[]) => string>;
+    const { appStore } = await mod('/src/store.ts') as { appStore: { get: () => Record<string, unknown> } };
+    // Rendered to a string, a component reads the store's first state: that object is the one laid in.
+    const first = appStore.get();
+    const flow = { id: 'w1', number: 7, title: 'Add the average', reviewerId: 'rev', index: 0, status: 'working', line: 'Adversarial review', choices: { order: 'review', ci: false, merge: false, pipeline: false, complete: false } };
+    const session = { id: 's', title: 'Average', agent: 'claude', state: 'running', note: '', prWorkflow: flow, prWorkflows: [flow] };
+    const base = { workspace: { sessions: [session], links: [], workstreams: [], groups: [], projects: [], machines: [] }, sessionsById: new Map([['s', session]]), live: new Map([['s', { activeReview: { reviewerId: 'rev', round: 1, rounds: 3, phase: 'reviewing' } }]]) };
+    const drawn = (...putAway: string[]) => {
+      Object.assign(first, base, { putAway: new Set(putAway) });
+      return renderToStaticMarkup(createElement(PRWorkflowCards, { sessionId: 's' } as never));
+    };
+    assert.match(drawn(), /Add the average/);
+    assert.match(drawn(workflowCancelledMark!('s', flow)), /Review in progress/, 'its review alone would show as a card of its own');
+    assert.equal(drawn(workflowCancelledMark!('s', flow), reviewStoppedMark!('s', 'rev')), '');
+    assert.match(drawn(), /Add the average/);
+  });
+});

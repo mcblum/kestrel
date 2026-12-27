@@ -3,7 +3,7 @@
 // `claude` command to sign in with, and the desktop app's sign-in is not shared with it. The
 // shipped program can do both itself: `auth status` answers without running a turn, and
 // `auth login` opens the sign-in page in the browser.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -71,10 +71,8 @@ export function signedInFromStatus(stdout: string): boolean | null {
 export type RunStatus = (program: string, env: Env) => Promise<string>;
 
 const runStatus: RunStatus = (program, env) =>
-  new Promise((resolve) => {
-    // A signed-out Claude may answer with a failing exit code: what it printed is read either way.
-    execFile(program, ['auth', 'status', '--json'], { env: env as NodeJS.ProcessEnv, timeout: STATUS_TIMEOUT_MS, windowsHide: true }, (_error, stdout) => resolve(String(stdout)));
-  });
+  // A signed-out Claude may answer with a failing exit code: what it printed is read either way.
+  commandAnswer(program, ['auth', 'status', '--json'], { env: env as NodeJS.ProcessEnv, timeout: STATUS_TIMEOUT_MS, windowsHide: true }).then(({ stdout }) => stdout);
 
 /** Whether Claude is signed in, asked of the program without running a turn. Null when it cannot be told. */
 export async function claudeSignedIn(env: Env = process.env, program: string | null = claudeProgram(env), run: RunStatus = runStatus): Promise<boolean | null> {

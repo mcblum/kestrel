@@ -46,7 +46,7 @@ export interface RowLoad {
   /** Memory in use (not available), 0..100. */
   memUsed: number;
   cores: number;
-  /** Null where the system has none (Windows). */
+  /** Null where the system has none (Windows) or it is not known. */
   load1: number | null;
 }
 

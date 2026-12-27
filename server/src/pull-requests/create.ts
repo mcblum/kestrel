@@ -9,7 +9,7 @@
 import type { PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { PLAIN_DIFF, PLAIN_PATHS } from '../git.ts';
-import type { Agent } from '@kestrel/agent-contract/core';
+import type { Agent, HostKind } from '@kestrel/agent-contract/core';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
 import { assertAllowed, branchHead, pushBranch, type PushOptions } from './push.ts';
@@ -144,13 +144,20 @@ export async function publishPR(cwd: string, branch: string, form: PRForm, optio
   }
   await pushBranch(command, branch, push);
   const [bin, args] = commands.createCommand(branch, form);
-  await assertAllowed(options.allowed);
-  return { url: commands.createdUrl(await command(bin, args)) };
+  const before = () => assertAllowed(options.allowed);
+  await before();
+  return { url: commands.createdUrl(await command(bin, args, before)) };
+}
+
+/** Marks a draft ready for review, if `allowed` still says so as the command starts. */
+export async function markReady(cwd: string, host: HostKind, url: string, allowed: () => Promise<boolean>, run: CommandRunner = execRunner): Promise<void> {
+  const [bin, args] = host === 'gitlab' ? ['glab', ['mr', 'update', '--ready', '--yes', '--', url]] as const : ['gh', ['pr', 'ready', '--', url]] as const;
+  await run(bin, args, { cwd, timeoutMs: PUBLISH_TIMEOUT_MS, before: () => assertAllowed(allowed) });
 }
 
 /** Runs one command in `cwd` with a time limit; its output trimmed. */
 function repoCommand(cwd: string, run: CommandRunner = execRunner, timeoutMs: number): RepoCommand {
-  return async (bin, args) => (await run(bin, args, { cwd, timeoutMs })).stdout.trim();
+  return async (bin, args, before) => (await run(bin, args, { cwd, timeoutMs, ...(before ? { before } : {}) })).stdout.trim();
 }
 
 /** Adds a comment to the checkout's pull request `number`. Throws with the host's own reason when it cannot. */

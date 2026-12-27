@@ -1,4 +1,5 @@
 import { channelsRoute } from './notify-channels/routes.ts';
+import { forPerson } from '@kestrel/agent-host/commands';
 import { asHideMarks } from '@kestrel/navigation';
 import { attachJobs, jobsRoute } from './jobs/routes.ts';
 import { agentsRoute, attachAgents } from './agent-book/routes.ts';
@@ -679,7 +680,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
 
     if (method === 'GET' && parts[1] === 'state' && parts.length === 2) return send(req, res, 200, await currentStateJson());
     // The shell's quit check (app/quit-guard.mjs): what quitting would stop, by the one rule (shared/quit-check.ts).
-    if (method === 'GET' && parts[1] === 'quit-check' && parts.length === 2) return send(req, res, 200, await quitCheckNow(workspace, runtime ? (id) => runtime.overlay(id) : null));
+    if (method === 'GET' && parts[1] === 'quit-check' && parts.length === 2) return send(req, res, 200, await quitCheckNow(workspace, runtime ?? null));
 
     if (cliUpdates && parts[1] === 'cli-updates' && parts.length === 2) {
       if (method === 'GET') return send(req, res, 200, await cliUpdates.view(url.searchParams.has('refresh')));
@@ -703,7 +704,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         const release = releaseCliRestart;
         // Match the shell request deadline. A slow answer cannot reserve the runtime after the shell has refused.
         const settled = await runtime.admittedSettled(1000);
-        const check = await quitCheckNow(workspace, (id) => runtime.overlay(id)).catch(() => null);
+        const check = await quitCheckNow(workspace, runtime).catch(() => null);
         const restart = releaseCliRestart === release && settled && restartWhenIdle(true, check) && !(await cliUpdates?.blockers());
         if (!restart) release();
         return send(req, res, 200, { restart });
@@ -716,7 +717,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       const release = runtime.holdForRestart();
       // A turn or session admitted just before the hold is still starting: waited for, then seen working, never as idle.
       const settled = await runtime.admittedSettled(ADMITTED_WAIT_MS);
-      const restart = settled && restartWhenIdle(true, await quitCheckNow(workspace, (id) => runtime.overlay(id)).catch(() => null)) && !(await cliUpdates?.blockers());
+      const restart = settled && restartWhenIdle(true, await quitCheckNow(workspace, runtime).catch(() => null)) && !(await cliUpdates?.blockers());
       if (!restart) release();
       return send(req, res, 200, { restart });
     }
@@ -1536,7 +1537,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     const access = checkAccess(req, policy);
     if (!access.ok) return send(req, res, access.status, { error: access.reason });
     if (req.method === 'OPTIONS') return send(req, res, 204);
-    route(req, res).catch((error: unknown) => {
+    forPerson(() => route(req, res)).catch((error: unknown) => {
       if (error instanceof LocalWorkRequired) return send(req, res, 200, { localWork: error.question });
       if (error instanceof BadRequest) return send(req, res, 400, { error: error.message });
       if (error instanceof Refused) return send(req, res, 409, { error: error.message, field: error.field });

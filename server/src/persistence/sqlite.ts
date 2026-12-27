@@ -25,6 +25,7 @@ import { asArrival, type ArrivalRecord } from '@kestrel/agent-contract/sessions'
 import { asArtifactRecord, type ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 import { createLocalPersistence } from './local.ts';
 import { foldersByProject, migrateFolders, SETTLE_DEFAULT, SYNC_LEGACY_PATH } from './sqlite-folders.ts';
+import { runOfText } from '../shared/account-runs.ts';
 import { owesWake } from '../shared/wake-owed.ts';
 import type { LocalDriver, Persistence, SessionPatch, StoredDetail, WorkstreamPatch } from './types.ts';
 
@@ -869,7 +870,8 @@ class SqliteDriver implements LocalDriver {
   }
 
   listRuns(): Run[] {
-    return (this.sql('SELECT json FROM runs ORDER BY updated_at DESC, id').all() as { json: string }[]).flatMap((r) => runOfJson(r.json) ?? []);
+    // Shared and frozen (runOfText): one to be changed is read with `getRun`.
+    return (this.sql('SELECT json FROM runs ORDER BY updated_at DESC, id').all() as { json: string }[]).flatMap((r) => runOfText(r.json) ?? []);
   }
   getRun(id: string): Run | null {
     const row = this.sql('SELECT json FROM runs WHERE id = ?').get(id) as { json: string } | undefined;

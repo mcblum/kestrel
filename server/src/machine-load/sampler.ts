@@ -6,7 +6,8 @@
 //   - Linux: the CPU time the root of the cgroup tree in sight has used, over the cores it may use (cgroup.ts). On a
 //     computer of its own that is everything it runs; in a container it is the container's. `os.cpus()` there counts
 //     what every other container and the host do on the same cores. It is used only without cgroup v2.
-//   - In a container the load average is the host's too, so `load1` is null there.
+//   - In a container the load average is the host's too, so `load1` is measured from the container's own processes
+//     (own-load.ts), and null where that cannot be done, or not yet.
 // - Memory available, not free pages:
 //   - macOS: `os.freemem()` counts only free pages and badly overstates use, so `vm_stat` is read (once per sample) and
 //     free + inactive + speculative pages count as available (the reclaimable cache). Falls back to `os.freemem()`
@@ -15,11 +16,12 @@
 //     Under a memory limit (a container, a service) that may be the host's, so total and available are at most what the
 //     cgroups this process is in allow.
 //   - Windows: `os.freemem()`, which is `GlobalMemoryStatusEx`'s available physical memory (free plus standby).
-import { execFile } from 'node:child_process';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { cgroupCpu, cgroupMemory, type CgroupCpu, type CgroupMemory } from './cgroup.ts';
+import { OwnLoad, type OwnLoadSource } from './own-load.ts';
 import type { Platform } from '@kestrel/agent-contract/core';
 import { MACHINE_LOAD_VERSION, asMachineLoad, type MachineLoad } from '@kestrel/agent-contract/connect';
 
@@ -50,6 +52,8 @@ export interface SamplerSystem {
   /** A steady clock, in microseconds. */
   clockUs(): number;
   loadavg(): number[];
+  /** Starts measuring this container's own load average (Linux). */
+  ownLoad(): OwnLoadSource;
   totalmem(): number;
   freemem(): number;
   /** `vm_stat`'s output (macOS). */
@@ -67,12 +71,10 @@ export const realSystem = (): SamplerSystem => ({
   cgroupMemory: () => cgroupMemory(),
   clockUs: () => performance.now() * 1_000,
   loadavg: () => os.loadavg(),
+  ownLoad: () => new OwnLoad().start(),
   totalmem: () => os.totalmem(),
   freemem: () => os.freemem(),
-  vmStat: () =>
-    new Promise((resolve, reject) => {
-      execFile('vm_stat', [], { timeout: VM_STAT_MS, encoding: 'utf8' }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
-    }),
+  vmStat: async () => (await runCommand('vm_stat', [], { timeout: VM_STAT_MS })).stdout,
   meminfo: () => readFile('/proc/meminfo', 'utf8'),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
 });
@@ -121,8 +123,15 @@ export function meminfoAvailable(text: string): number | null {
   return m ? Number(m[1]) * 1024 : null;
 }
 
-export class LoadSampler {
+/** Where a beat's load comes from: the sampler, or a test's own. */
+export interface LoadSource {
+  sample(): Promise<MachineLoad | null>;
+  close?(): void;
+}
+
+export class LoadSampler implements LoadSource {
   private last: Totals | null = null;
+  private own: OwnLoadSource | null = null;
 
   /** Takes the first CPU reading now, so the first beat measures from here rather than since boot. */
   constructor(private readonly system: SamplerSystem = realSystem()) {
@@ -135,7 +144,14 @@ export class LoadSampler {
     const group = this.system.platform === 'linux' ? this.system.cgroup() : null;
     if (!group) return totalsOf(cpus);
     const cores = group.cores ?? cpus.length;
+    if (group.contained) this.own ??= this.system.ownLoad();
     return { busy: group.usedUs, total: this.system.clockUs() * cores, cores, contained: group.contained, source: 'cgroup' };
+  }
+
+  /** Stops measuring between samples. */
+  close(): void {
+    this.own?.close();
+    this.own = null;
   }
 
   private async available(): Promise<number> {
@@ -168,7 +184,7 @@ export class LoadSampler {
     const group = this.system.platform === 'linux' ? this.system.cgroupMemory() : null;
     const memTotal = Math.round(Math.min(this.system.totalmem(), group?.limit ?? Infinity));
     const memAvailable = Math.min(memTotal, Math.max(0, Math.round(Math.min(await this.available(), group?.available ?? Infinity))));
-    const load1 = this.system.platform === 'windows' || now.contained ? null : (this.system.loadavg()[0] ?? null);
+    const load1 = this.system.platform === 'windows' ? null : now.contained ? (this.own?.value() ?? null) : (this.system.loadavg()[0] ?? null);
     return asMachineLoad({ v: MACHINE_LOAD_VERSION, cpu, cores: Math.max(1, Math.ceil(now.cores)), load1, memTotal, memAvailable });
   }
 }

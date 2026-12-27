@@ -56,6 +56,8 @@ export class FakeAgents {
   compactions: string[] = [];
   /** The background tasks stopped through a handle (`AgentHandle.stopBackgroundTask`), by task id. */
   stoppedTasks: string[] = [];
+  /** What a stop waits for before the turn ends: an agent slow to stop. */
+  onStop: (() => Promise<void> | void) | undefined;
   private running = new Set<Promise<void>>();
   private counter = 0;
 
@@ -95,6 +97,7 @@ export class FakeAgents {
       },
       answer: () => undefined,
       stop: async () => {
+        await this.onStop?.();
         if (busy) end({ type: 'done', reason: 'stopped' });
       },
     };

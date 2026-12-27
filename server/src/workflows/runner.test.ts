@@ -1,11 +1,12 @@
 // The runner carries out what the step decides (workflows/runner.ts), here against a fake of the rest of Kestrel: a
 // workflow with a loop, a command, a gate and a verify stage run to its end, the same stopped by its limits, the report
 // held until the turn ends, and a run picked up after a restart.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { WorkflowsBook } from './book.ts';
+import { READ_AGAIN_MS } from './run-lanes.ts';
 import { WorkflowRunner } from './runner.ts';
 import { FakeHost } from './test-host.ts';
 import { WorkflowsService } from './service.ts';
@@ -52,6 +53,178 @@ describe('the workflow runner', () => {
     runner.turnEnded(session, null);
     await settle();
   };
+
+  it('takes a person\'s stop of one run while another\'s stage is still being started, and answers once it is stored', async () => {
+    await save({ stages: 4, minutes: 120 });
+    await runner.start('Fix it', 'lead-1', 'One.');
+    /** A host's call that has begun, and what lets it end. */
+    const gate = () => {
+      let begun!: () => void;
+      let go!: () => void;
+      const entered = new Promise<void>((resolve) => (begun = resolve));
+      const release = new Promise<void>((resolve) => (go = resolve));
+      return { entered, go, pass: () => { begun(); return release; } };
+    };
+    const [starting, telling] = [gate(), gate()];
+    const startStage = host.startStage;
+    // Making a worktree and starting an agent takes as long as it takes.
+    host.startStage = async (...args: Parameters<typeof startStage>) => { await starting.pass(); return startStage(...args); };
+    const second = runner.start('Fix it', 'lead-2', 'Two.');
+    await starting.entered;
+    // Telling the lead is slow too, and is not waited for.
+    host.tellLead = async () => void (await telling.pass());
+    expect((await runner.control('w1', { type: 'stop', reason: 'Not now.' })).state).toBe('stopped');
+    expect((await service.runs.get('w1'))!.state).toBe('stopped');
+    expect(host.started.map((s) => s.lead)).toEqual(['lead-1']);
+    await telling.entered;
+    starting.go();
+    await second;
+    telling.go();
+    await settle();
+    expect(host.started.map((s) => s.lead)).toEqual(['lead-1', 'lead-2']);
+  });
+
+  // The reads of one pass, in order: the time limits, the workspaces kept for Retry, the queue.
+  it.each([1, 2, 3])('when the runs cannot be read (read %i of a pass), who asked is told and it is never done; a turn that ended is taken later', async (nth) => {
+    await save({ stages: 4, minutes: 120 });
+    await runner.start('Fix it', 'lead', 'One.');
+    await settle();
+    const list = service.runs.list.bind(service.runs);
+    /** The next pass's read `nth` fails, and every one after it. */
+    const failing = () => {
+      let reads = 0;
+      return vi.spyOn(service.runs, 'list').mockImplementation(() => (++reads < nth ? list() : Promise.reject(new Error('disk'))));
+    };
+    // From before the first failure, which arms the timer that reads them again.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      let broken = failing();
+      await expect(runner.start('Fix it', 'lead-2', 'Two.')).rejects.toThrow('nothing was done');
+      broken.mockRestore();
+      broken = failing();
+      await expect(runner.control('w1', { type: 'pause' })).rejects.toThrow('nothing was done');
+      broken.mockRestore();
+      await runner.report('s1', { outcome: 'done', to: 'tests', headline: 'Built', summary: 'Built it.' });
+      broken = failing();
+      runner.turnEnded('s1', null);
+      await settle();
+      expect((await current()).at).toBe('build');
+      broken.mockRestore();
+      // Nothing else happens: its own timer takes it up again.
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
+      await settle();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await service.runs.get('w2')).toBeNull();
+    expect((await current()).history.map((h) => h.stage)).toContain('build');
+    expect((await current()).state).not.toBe('paused');
+  });
+
+  it('a turn that ended while the runs could not be read is taken once they can be, though another run’s stage is still being started', async () => {
+    await save({ stages: 4, minutes: 120 });
+    await runner.start('Fix it', 'lead-1', 'One.');
+    await settle();
+    await runner.report('s1', { outcome: 'done', to: 'tests', headline: 'Built', summary: 'Built it.' });
+    let entered!: () => void;
+    let go!: () => void;
+    const starting = new Promise<void>((resolve) => (entered = resolve));
+    const stuck = new Promise<void>((resolve) => (go = resolve));
+    const startStage = host.startStage;
+    host.startStage = async (...args: Parameters<typeof startStage>) => { if (args[0] === 'lead-2') { entered(); await stuck; } return startStage(...args); };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const second = runner.start('Fix it', 'lead-2', 'Two.');
+      await starting;
+      const broken = vi.spyOn(service.runs, 'list').mockRejectedValue(new Error('disk'));
+      runner.turnEnded('s1', null);
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS * 2);
+      expect(broken.mock.calls.length).toBeGreaterThan(1);
+      expect((await current()).at).toBe('build');
+      broken.mockRestore();
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
+      expect((await current()).history.map((h) => h.stage)).toContain('build');
+      go();
+      await second;
+      await settle();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is going on with its work until every run’s step is over, and while a turn that ended waits for the runs to be read again', async () => {
+    await save({ stages: 4, minutes: 120 });
+    const ends = new Map<string, () => void>();
+    const startStage = host.startStage;
+    host.startStage = async (...args: Parameters<typeof startStage>) => { await new Promise<void>((resolve) => ends.set(args[0], resolve)); return startStage(...args); };
+    const starts = [runner.start('Fix it', 'lead-1', 'One.'), runner.start('Fix it', 'lead-2', 'Two.')];
+    await vi.waitFor(() => expect([...ends.keys()].sort()).toEqual(['lead-1', 'lead-2']));
+    ends.get('lead-1')!();
+    await starts[0];
+    expect(await runner.goingOn()).toHaveLength(1);
+    let rested = 0;
+    runner.onStep = () => void rested++;
+    ends.get('lead-2')!();
+    await starts[1];
+    await settle();
+    expect(rested).toBeGreaterThan(0);
+    expect(await runner.goingOn()).toEqual([]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const broken = vi.spyOn(service.runs, 'list').mockRejectedValue(new Error('disk'));
+      runner.turnEnded('s1', null);
+      await settle();
+      broken.mockRestore();
+      // An update now would lose what the turn's end leads to until the next start finds it.
+      expect(await runner.goingOn()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
+      await settle();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await runner.goingOn()).toEqual([]);
+  });
+
+  it('starts a command a restart held back once it did not happen, though another run’s stage is still being started', async () => {
+    await save({ stages: 6, minutes: 120 });
+    let open!: (yes: boolean) => void;
+    Object.assign(host, { mayStart: () => new Promise<boolean>((resolve) => (open = resolve)) });
+    await runner.start('Fix it', 'lead-1', 'One.');
+    await runner.report('s1', { outcome: 'done', to: 'tests', headline: 'Built', summary: 'Built it.' });
+    runner.turnEnded('s1', null);
+    await vi.waitFor(() => expect(open).toBeDefined());
+    expect(host.commands).toEqual([]);
+    let go!: () => void;
+    let starting = false;
+    const stuck = new Promise<void>((resolve) => (go = resolve));
+    const startStage = host.startStage;
+    host.startStage = async (...args: Parameters<typeof startStage>) => { if (args[0] === 'lead-2') { starting = true; await stuck; } return startStage(...args); };
+    const second = runner.start('Fix it', 'lead-2', 'Two.');
+    await vi.waitFor(() => expect(starting).toBe(true));
+    Object.assign(host, { mayStart: () => true });
+    open(true);
+    await vi.waitFor(() => expect(host.commands).toEqual(['pnpm test']));
+    go();
+    await second;
+    await settle();
+    expect(host.commands).toEqual(['pnpm test']);
+  });
+
+  it('steps two runs of one lead one at a time', async () => {
+    await save({ stages: 4, minutes: 120 });
+    let under = 0;
+    let most = 0;
+    const startStage = host.startStage;
+    host.startStage = async (...args) => {
+      most = Math.max(most, ++under);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      under--;
+      return startStage(...args);
+    };
+    await Promise.all([runner.start('Fix it', 'lead', 'One.'), runner.start('Fix it', 'lead', 'Two.')]);
+    await settle();
+    expect([most, host.started.length]).toEqual([1, 2]);
+  });
 
   it('holds the lead\'s worktree through each step: from before the run is stored, and through telling the lead its result', async () => {
     const held: string[] = [];

@@ -159,7 +159,49 @@ describe('a review of one of the caller\'s sessions on another computer, asked f
     await until(() => !!end(), 'the review ends early there');
     await w.mini.runtime.reviewEnds.act(w.away(), end()!.id, 'close');
     await until(() => reviewOver(w.laptop).length === 1, 'the asker hears');
-    expect(reviewOver(w.laptop)[0]!.text).toContain('is over (1 round) and left no findings. Codex X (Codex) failed before it finished, so the review ended there.');
+    expect(reviewOver(w.laptop)[0]!.text).toContain('failed in round 1: Codex X (Codex) failed before it finished, so the review ended there. Nothing was concluded, and it can be started again.');
+    // That computer restarts with the report sent and the session it is about not yet stored as told: it is sent again, and given once.
+    const rec = w.mini.runtime.recordOf(w.away())!;
+    // To the session that started it, whose link stands for good: a request answered once is refused there anyway.
+    const { askedBy: _by, askedFrom: _from, ...review } = rec.review!;
+    rec.review = { ...review, reportOwed: true };
+    await w.mini.runtime.saveRecordNow(w.away());
+    const sent = vi.spyOn(w.mini.runtime.elsewhereReports, 'keep');
+    await w.mini.runtime.delegation.recoverReviews();
+    await until(() => sent.mock.calls.length === 1, 'the report to be sent again');
+    await sent.mock.results[0]!.value;
+    await w.mini.runtime.elsewhereReports.settled();
+    await w.laptop.settle();
+    expect((await w.mini.workspace.elsewhere()).outbox).toEqual([]);
+    expect(w.laptop.fake.turns.filter((t) => t.text.includes('failed in round 1'))).toHaveLength(1);
+  });
+
+  it('a review’s report not yet stored to be sent stays owed, so a restart in between tells the asker here, once', async () => {
+    const w = await world({ reviewer: () => { throw new Error('The model went away.'); } });
+    await w.finish();
+    let fail = () => undefined as void;
+    const cut = new Promise<void>((_, reject) => (fail = () => reject(new Error('disk full'))));
+    const storing = vi.spyOn(w.mini.runtime.elsewhereReports, 'keep').mockImplementationOnce(() => cut);
+    await w.ask({ role: 'review', session: w.away() });
+    await until(() => storing.mock.calls.length === 1, 'the report to be on its way to the outbox');
+    // As a stop here would find it, with everything of the author's written.
+    await w.mini.runtime.saveRecordNow(w.away());
+    expect((await w.mini.workspace.storedDetail(w.away()))!.review).toMatchObject({ status: 'done', reportOwed: true });
+    expect((await w.mini.workspace.elsewhere()).outbox).toEqual([]);
+    // Nobody looks at it a second time meanwhile.
+    await w.mini.runtime.delegation.reviewOver(w.away());
+    expect(storing).toHaveBeenCalledTimes(1);
+    fail();
+    await w.mini.settle();
+    expect(w.mini.runtime.delegation.reviewOf(w.away())!.reportOwed).toBe(true);
+    await w.mini.runtime.delegation.recoverReviews();
+    await until(() => reviewOver(w.laptop).length === 1, 'the asker hears');
+    await w.mini.settle();
+    expect(w.mini.runtime.delegation.reviewOf(w.away())!.reportOwed).toBeUndefined();
+    await w.mini.runtime.delegation.recoverReviews();
+    await w.mini.settle();
+    await w.laptop.settle();
+    expect(reviewOver(w.laptop)).toHaveLength(1);
   });
 
   it('the report held while the asker\'s computer is away is delivered once it is back, and only once', async () => {

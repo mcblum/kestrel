@@ -13,7 +13,7 @@
 //
 // Paths are taken from the session's own folder and refused when they lead outside it. Commands go
 // through `run` as an argument array, never a shell string.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { OutsideFolder, resolveInside } from './files.ts';
@@ -64,13 +64,11 @@ const bad = (error: string): FileOpenAnswer => ({ status: 400, body: { error } }
 
 /** `open` through execFile: no shell, so a path cannot become a command. */
 export const runCommand: RunCommand = (command, args, options) =>
-  new Promise((resolve, reject) =>
-    execFile(command, [...args], { timeout: 15_000, windowsHide: true }, (error, _out, stderr) => {
-      // A program that ran and exited non-zero has a numeric code; one that could not be started has none.
-      const ran = !error || typeof (error as { code?: unknown }).code === 'number';
-      return error && !(options?.anyExit && ran) ? reject(new Error(stderr.trim() || error.message)) : resolve();
-    }),
-  );
+  commandAnswer(command, args, { timeout: 15_000, windowsHide: true }).then(({ error, stderr }) => {
+    // A program that ran and exited non-zero has a numeric code; one that could not be started has none.
+    const ran = !error || typeof error.code === 'number';
+    if (error && !(options?.anyExit && ran)) throw new Error(stderr.trim() || error.message);
+  });
 
 export async function fileOpenRoute(parts: readonly string[], method: string, readBody: ReadBody, deps: FileOpenDeps): Promise<FileOpenAnswer | null> {
   if (parts[1] === 'editors' && parts.length === 2 && method === 'GET') {

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Inflight } from './inflight.ts';
 import { Background, quiesceAll } from './registry.ts';
-import { manualTimers, Runner, type PassContext } from './runner.ts';
+import { manualTimers, Runner, type PassContext, PROMPT_MS } from './runner.ts';
 
 /** A pass a test lets finish when it chooses. */
 function gate() {
@@ -441,5 +441,26 @@ describe('Inflight', () => {
     expect(error).toHaveBeenCalledWith('[kestrel] could not take a frame: boom');
     inflight.close();
     expect(background.all()).toEqual([]);
+  });
+
+  it('lets a change after a quiet time go almost at once, and keeps passes a settle time apart while changes go on', async () => {
+    const timers = manualTimers(10_000);
+    let passes = 0;
+    const runner = new Runner({ name: 'prompt', failure: 'no', pass: async () => void passes++, timers, registry: null });
+    const change = () => runner.later(runner.promptly(1_000), undefined);
+    change();
+    timers.advance(PROMPT_MS);
+    await runner.passEnded();
+    expect(passes).toBe(1);
+    for (let i = 0; i < 9; i++) { change(); timers.advance(100); await runner.passEnded(); }
+    expect(passes).toBe(1);
+    timers.advance(100);
+    await runner.passEnded();
+    expect(passes).toBe(2);
+    timers.advance(5_000);
+    change();
+    timers.advance(PROMPT_MS);
+    await runner.passEnded();
+    expect(passes).toBe(3);
   });
 });

@@ -138,7 +138,7 @@ export class MomentsSync {
     });
     // Moments read here: sent after the settle time, one write a burst.
     this.unsubscribe = source.moments.onChange((_id, _record, from) => {
-      if (from === 'here') this.runner.later(deps.settleMs ?? SETTLE_MS, false);
+      if (from === 'here') this.runner.later(deps.settleMs ?? this.runner.promptly(SETTLE_MS), false);
     });
   }
 
@@ -152,7 +152,7 @@ export class MomentsSync {
 
   /** Writes after the settle time, reading nothing. */
   soon(): void {
-    this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
+    this.runner.later(this.deps.settleMs ?? this.runner.promptly(SETTLE_MS), false);
   }
 
   settled(): Promise<void> {

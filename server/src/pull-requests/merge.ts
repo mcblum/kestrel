@@ -2,6 +2,8 @@ import { execRunner, GH_FIELDS, mapGhItem } from './github.ts';
 import { mapGlabMergeRequest } from './gitlab.ts';
 import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
+import { assertAllowed } from './push.ts';
+import { NotAllowed } from './step-failure.ts';
 import type { CommandRunner } from './types.ts';
 
 export interface MergeContext { cwd: string; host: HostKind; repository: string; hostname: string; branch: string }
@@ -12,7 +14,7 @@ export function assertMergeReady(pr: PullRequest, branch: string) {
   if (!pr.headSha || !/^[a-f0-9]{40,64}$/i.test(pr.headSha) || !pr.baseBranch) throw new Error('The host did not provide the commit and target branch. Refresh and try again.');
 }
 function commands(ctx: MergeContext, run: CommandRunner) {
-  return async (args: string[]) => JSON.parse((await run(ctx.host === 'github' ? 'gh' : 'glab', args, { cwd: ctx.cwd, timeoutMs: 30000 })).stdout);
+  return async (args: string[], before?: () => Promise<void>) => JSON.parse((await run(ctx.host === 'github' ? 'gh' : 'glab', args, { cwd: ctx.cwd, timeoutMs: 30000, ...(before ? { before } : {}) })).stdout);
 }
 /** The request and the methods the host allows, as the host says them now, whether or not it is ready to merge. */
 export async function readMergeOffer(ctx: MergeContext, number: number, run: CommandRunner = execRunner): Promise<MergeOffer> {
@@ -53,14 +55,22 @@ export async function performMerge(ctx: MergeContext, number: number, expected: 
   const offer = await inspectMerge(ctx, number, run);
   if (offer.pr.headSha !== expected.sha || offer.pr.baseBranch !== expected.base) throw new Error('The commit or target branch changed. Close this confirmation and review the latest version.');
   if (!offer.methods.some(m => m.id === expected.method)) throw new Error('That merge method is no longer allowed.');
-  if (stillWanted && !await stillWanted()) return false;
-  const command = commands(ctx, run);
-  if (ctx.host === 'github') {
-    const result = await command(['api', '--method', 'PUT', `repos/${ctx.repository}/pulls/${number}/merge`, '-f', `sha=${expected.sha}`, '-f', `merge_method=${expected.method}`]);
-    if (result.merged !== true) throw new Error(result.message || 'The host did not confirm the merge. Refresh before trying again.');
-  } else {
-    const result = await command(['api', '--hostname', ctx.hostname, '--method', 'PUT', `projects/${encodeURIComponent(ctx.repository)}/merge_requests/${number}/merge`, '-f', `sha=${expected.sha}`, '-F', `squash=${expected.method === 'squash'}`]);
-    if (result.state !== 'merged') throw new Error('The host did not confirm the merge. Refresh before trying again.');
+  const before = () => assertAllowed(stillWanted);
+  try {
+    await before();
+    await merge(ctx, number, expected, commands(ctx, run), before);
+  } catch (error) {
+    if (error instanceof NotAllowed) return false;
+    throw error;
   }
   return { merged: true };
+}
+async function merge(ctx: MergeContext, number: number, expected: { sha: string; method: string }, command: ReturnType<typeof commands>, before: () => Promise<void>): Promise<void> {
+  if (ctx.host === 'github') {
+    const result = await command(['api', '--method', 'PUT', `repos/${ctx.repository}/pulls/${number}/merge`, '-f', `sha=${expected.sha}`, '-f', `merge_method=${expected.method}`], before);
+    if (result.merged !== true) throw new Error(result.message || 'The host did not confirm the merge. Refresh before trying again.');
+  } else {
+    const result = await command(['api', '--hostname', ctx.hostname, '--method', 'PUT', `projects/${encodeURIComponent(ctx.repository)}/merge_requests/${number}/merge`, '-f', `sha=${expected.sha}`, '-F', `squash=${expected.method === 'squash'}`], before);
+    if (result.state !== 'merged') throw new Error('The host did not confirm the merge. Refresh before trying again.');
+  }
 }

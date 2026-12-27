@@ -7,6 +7,7 @@ import { memoryPersistence } from '../persistence/memory.ts';
 import { runScript } from '../project-scripts/run.ts';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { COMMAND_INPUT_ENV as env } from '@kestrel/agent-contract/workflows';
+import { quiesce } from '../test-agent.ts';
 import { testTempDir } from '../test-temp.ts';
 import { WorkflowsBook } from './book.ts';
 import { commandScratch } from './command-files.ts';
@@ -51,6 +52,39 @@ async function setup(command: string, runCommand: WorkflowHost['runCommand'], ga
   service.factoryOf = async () => ({ id: 'factory', name: 'Factory' });
   return { dir, host, fake, delivered, service, background, runner, saved };
 }
+
+describe('a command and a restart', () => {
+  it('waits while a restart is about to happen, runs once when it did not, and is left to the next start when it did', async () => {
+    const opens: ((yes: boolean) => void)[] = [];
+    const wait = () => new Promise<boolean>((resolve) => void opens.push(resolve));
+    let ran = 0;
+    const world = () => setup('check', async () => (ran++, { code: 0, output: '' }));
+    const state = async (w: Awaited<ReturnType<typeof world>>) => (await w.service.runs.list())[0]!.state;
+    // The restart did not happen.
+    const released = await world();
+    released.host.mayStart = wait;
+    await released.runner.start('Process input', 'lead', text, { mode: 'quick' });
+    expect(ran).toBe(0);
+    released.host.mayStart = () => true;
+    opens[0]!(true);
+    await quiesce(released);
+    expect(ran).toBe(1);
+    expect(await state(released)).toBe('ended');
+    // It did: the command never began, its run stands at it, and the next start runs it.
+    const restarted = await world();
+    restarted.host.mayStart = wait;
+    await restarted.runner.start('Process input', 'lead', text, { mode: 'quick' });
+    opens[1]!(false);
+    await quiesce(restarted);
+    expect(ran).toBe(1);
+    expect(await state(restarted)).toBe('running');
+    restarted.host.mayStart = () => true;
+    await restarted.runner.boot();
+    await quiesce(restarted);
+    expect(ran).toBe(2);
+    expect(await state(restarted)).toBe('ended');
+  });
+});
 
 describe('command stage input files', () => {
   it('checks the selected workflow’s computer before starting any arrival stage', async () => {
@@ -168,6 +202,8 @@ describe('command stage input files', () => {
     await background.quiesce();
     expect(delivered).toEqual([{ session: 's1', text: 'Include this ticket.' }]);
     await runner.control('run-1', { ...event, request: { ...event.request, id: 'note-2', note: 'Another ticket.' } });
+    // Answered once it is stored; the session is given it right after.
+    await background.quiesce();
     expect(delivered).toEqual([{ session: 's1', text: 'Include this ticket.' }, { session: 's1', text: 'Another ticket.' }]);
     expect((await service.runs.get('run-1'))?.notes).toMatchObject([{ id: 'note-1', session: 's1' }, { id: 'note-2', session: 's1' }]);
     expect(fake.turns).toEqual([]);

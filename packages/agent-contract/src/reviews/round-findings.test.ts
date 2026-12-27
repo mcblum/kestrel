@@ -136,6 +136,11 @@ describe('the card that stays when the review ends with findings', () => {
 
   it('says how it ended in a line, and asks for several fixes in one message', () => {
     expect(reviewEndLine(end, 2)).toBe('Critic reviewed this work (2 rounds): 2 findings are still open.');
+    // One that was cut short never reads as a review that found nothing.
+    expect(reviewEndLine({ ...end, rounds: 1, problem: 'Kestrel restarted.', early: 'interrupted' }, 0)).toBe('The review by Critic was interrupted in round 1: Kestrel restarted. Nothing was concluded.');
+    expect(reviewEndLine({ ...end, problem: 'The user stopped it.', early: 'stopped' }, 1)).toBe('The review by Critic was stopped in round 2: The user stopped it. 1 finding from the last round it finished is still open.');
+    expect(sanitizeReviewEnd({ ...end, problem: 'x', early: 'failed' })).toMatchObject({ early: 'failed' });
+    expect(sanitizeReviewEnd({ ...end, early: 'other' })).not.toHaveProperty('early');
     expect(reviewEndLine({ ...end, rounds: 1, problem: 'It could not look again.' }, 1)).toBe('Critic reviewed this work (1 round): 1 finding is still open. It could not look again.');
     const text = fixAllMessage([{ finding: round1.findings[0]!, number: 1 }, { finding: round1.findings[1]!, number: 2 }], 'Critic');
     expect(text).toMatch(/^Please fix these 2 findings from Critic's review:/);

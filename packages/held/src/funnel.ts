@@ -76,7 +76,12 @@ export interface HeldPort {
 export interface FunnelOptions {
   /** The account's other computers; null while this one is not connected (read at each call, as it changes). */
   port: () => HeldPort | null;
+  /** What the account calls a computer, or null when it no longer lists it. What people read names it so, never its id. */
+  nameOf?: (machine: string) => string | null;
 }
+
+/** Said when the account no longer lists the computer. */
+const UNNAMED = 'That computer';
 
 export class HeldFunnel {
   private readonly holders = new Map<HeldKind, FindHolder>();
@@ -128,7 +133,7 @@ export class HeldFunnel {
   async performWhere<K extends ConnectOp>(op: K, args: ConnectOpArgs[K], opts?: PerformOptions): Promise<{ result: unknown; machine: string | null }> {
     const answer = await this.attempt(op, args, opts);
     if (answer.ok) return { result: answer.result, machine: answer.machine };
-    if (answer.late && answer.machine) throw new NotAnswered(answerLate(answer.kind, answer.machine), true);
+    if (answer.late && answer.machine) throw new NotAnswered(answerLate(answer.kind, this.nameOf(answer.machine)), true);
     // This computer not connected to the account at all is a plain refusal; a holder the link could not reach (offline,
     // `notSent`) is no answer, and what was sent is kept for later.
     if (!answer.reached && answer.machine && !answer.unconnected) throw new NotAnswered(answer.reason, false);
@@ -165,7 +170,15 @@ export class HeldFunnel {
     const answer = await port.ask(holder.machine, op, checked as Record<string, unknown>, Object.keys(askOpts).length ? askOpts : undefined);
     // A late answer is unknown, never a refusal, whatever the transport says of being reached: what was sent is kept and
     // sent again under the same id. A refusal that does not say whether it was reached was.
-    return answer.ok ? { ...answer, machine: holder.machine } : { ...answer, reached: answer.late ? false : (answer.reached ?? true), kind: held.kind, machine: holder.machine };
+    if (answer.ok) return { ...answer, machine: holder.machine };
+    const reached = answer.late ? false : (answer.reached ?? true);
+    // The link knows a computer it could not reach only as "that computer".
+    const reason = reached ? answer.reason : answer.reason.replace(/^That computer\b/, () => this.nameOf(holder.machine));
+    return { ...answer, reason, reached, kind: held.kind, machine: holder.machine };
+  }
+
+  private nameOf(machine: string): string {
+    return this.options.nameOf?.(machine) || UNNAMED;
   }
 
   /**

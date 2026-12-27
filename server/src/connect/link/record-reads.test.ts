@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { HeldApi, type ServiceCall } from './held-api.ts';
-import { RECORD_READS_WINDOW_MS, RecordReads } from './record-reads.ts';
+import { FIRST_READ_MS, RECORD_READS_WINDOW_MS, RecordReads } from './record-reads.ts';
 import { ServiceRefusal } from './service.ts';
 
 beforeEach(() => vi.useFakeTimers());
@@ -44,13 +44,23 @@ describe('reading the bodies a notice names', () => {
     const reads = new RecordReads(RECORD_READS_WINDOW_MS);
     const api = () => new HeldApi(s.call, undefined, undefined, undefined, undefined, reads);
     const first = api().readRecords([at[0]!]);
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(5);
     const second = api().readRecords([at[1]!, at[2]!]);
     expect(s.reads).toEqual([]);
-    await vi.advanceTimersByTimeAsync(RECORD_READS_WINDOW_MS);
+    // Nothing was read lately: the readers one notice woke are waited for, and no longer.
+    await vi.advanceTimersByTimeAsync(FIRST_READ_MS);
     expect((await first).map((r) => r.body)).toEqual(['a@v1#1']);
     expect((await second).map((r) => r.body)).toEqual(['b@v1#2', 'c@v1#3']);
     expect(s.reads).toEqual([['a', 'b', 'c']]);
+    // While reads go often, at most one goes each window.
+    const later = ['d', 'e'].map((id) => ({ id, seq: s.put(id) }));
+    const third = api().readRecords([later[0]!]);
+    await vi.advanceTimersByTimeAsync(RECORD_READS_WINDOW_MS / 2);
+    const fourth = api().readRecords([later[1]!]);
+    expect(s.reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RECORD_READS_WINDOW_MS / 2);
+    await Promise.all([third, fourth]);
+    expect(s.reads).toEqual([['a', 'b', 'c'], ['d', 'e']]);
   });
 
   test('a record already being read is not asked again: the second asker waits for the read under way', async () => {

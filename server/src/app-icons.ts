@@ -2,7 +2,7 @@
 // menu. Read from the app's own bundle: `Info.plist` names its icon file (`CFBundleIconFile`), and
 // `sips` (part of macOS) scales that to a PNG. Commands run through execFile with argument arrays,
 // never a shell. An app whose icon cannot be read simply has none: the menu shows its name alone.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,10 @@ export const ICON_PX = 64;
 const TIMEOUT_MS = 10_000;
 
 const run = (command: string, args: readonly string[]): Promise<string> =>
-  new Promise((resolve, reject) => execFile(command, [...args], { timeout: TIMEOUT_MS }, (error, out, stderr) => (error ? reject(new Error(stderr.trim() || error.message)) : resolve(out))));
+  commandAnswer(command, args, { timeout: TIMEOUT_MS }).then(({ error, stdout, stderr }) => {
+    if (error) throw new Error(stderr.trim() || error.message);
+    return stdout;
+  });
 
 /** Where `<app>.app` is: /Applications, the user's own Applications, or where macOS keeps its own apps. Null when it is in none. */
 export function appBundle(app: string, home = homedir()): string | null {

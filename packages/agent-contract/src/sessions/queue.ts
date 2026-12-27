@@ -41,6 +41,8 @@ export interface QueuedMessage {
   autopilotRun?: string;
   /** The review that owns this queued response. */
   reviewRun?: string;
+  /** The review round this asks a reviewer for: the session whose work it reads, and which round. It goes only while that round is under way. */
+  roundOf?: { authorId: string; round: number };
   /** Which session sent it, its own words and whether it is work or a note (shared/notes.ts). Absent on the user's messages and on older stored queues. */
   from?: MessageFrom;
   /** Why the user's message is held rather than gone to the agent (shared/mid-turn.ts). Absent on older stored queues. */
@@ -100,6 +102,7 @@ export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue 
     id: item.id, text,
     ...(item.nextStepId ? { nextStepId: item.nextStepId } : {}),
     ...(item.reviewRun ? { reviewRun: item.reviewRun } : {}),
+    ...(item.roundOf ? { roundOf: item.roundOf } : {}),
     ...(item.autopilotRun ? { autopilotRun: item.autopilotRun } : {}),
     ...(change ? { change } : {}),
     ...(hasFiles(item) ? { attachments: item.attachments } : {}),
@@ -107,6 +110,7 @@ export function enqueue(queue: SessionQueue, item: QueuedMessage): SessionQueue 
     ...(item.byKestrel ? { byKestrel: true } : {}),
     ...(item.from ? { from: item.from } : {}),
     ...(item.why ? { why: item.why } : {}),
+    ...(item.startable ? { startable: item.startable } : {}),
   };
   return { items: [...queue.items, queued], held: false };
 }

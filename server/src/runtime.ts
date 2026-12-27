@@ -59,7 +59,7 @@ import { McpStatuses } from './mcp-servers/status.ts';
 import type { VaultSync } from './kestrel-vault/sync.ts';
 import { finishedProposal, pullRequestProposals } from './tickets/moments.ts';
 import { sameTag } from '@kestrel/session-tags';
-import { commentOnPR } from './pull-requests/create.ts';
+import { commentOnPR, markReady } from './pull-requests/create.ts';
 import { hostTerms, type RunAuthority, type RunPolicy } from '@kestrel/agent-contract/core';
 import { reviewRequestKey } from '@kestrel/agent-contract/reviews';
 import { channelSecretOf } from '@kestrel/agent-contract/factories';
@@ -185,7 +185,7 @@ import { StartBase } from './start-base/prefs.ts';
 import { CommandsKept } from './commands-kept/prefs.ts';
 import { CliProbeDeferred, AgentInfo, type AgentAvailability, type ContextShown, type ModelList } from './runtime/agent-info.ts';
 import type { AgentSignIn } from '@kestrel/agent-contract/agent-sign-in';
-import { editVerdict, optionsFor, startOptions } from './runtime/agent-options.ts';
+import { checkFolderFree, editVerdict, optionsFor, startOptions } from './runtime/agent-options.ts';
 import { BackgroundWork } from './runtime/background.ts';
 import { unmergedCommits } from './own-worktree/merge.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
@@ -204,6 +204,8 @@ import { resolveProvider } from './pull-requests/choose.ts';
 import { askGlabAgain, sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from '@kestrel/code-review';
 import type { SessionView } from '@kestrel/agent-contract/core';
+import { assertAllowed } from './pull-requests/push.ts';
+import { forPerson } from '@kestrel/agent-host/commands';
 import { PRWorkflow, type PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { GRANT_TAKEN_BACK, grantedWorkflow } from './pull-requests/run-grant.ts';
 import type { RunGrant } from './pull-requests/pr-runs.ts';
@@ -270,7 +272,7 @@ import { runArchive, type ScriptsHost } from './runtime/project-scripts.ts';
 import { scriptFailure, type ScriptOutcome } from '@kestrel/setup';
 import type { InboxNews, ReportCard } from '@kestrel/agent-contract/delegation';
 import { moreOwed } from './shared/wake-owed.ts';
-import { claimTurn, clock, isWorking, lastAgentTextOf, noteFromText, settleArrival, waitingNews, type ArrivingReport, type Live } from './runtime/record.ts';
+import { claimTurn, clock, isWorking, lastAgentTextOf, lastTurnTextOf, noteFromText, settleArrival, takeReceipt, waitingNews, type ArrivingReport, type Live } from './runtime/record.ts';
 import type { StoredDetail } from './persistence/types.ts';
 import { inReplay, WaitingSteps } from './runtime/steps.ts';
 import { SessionWorktrees } from './runtime/session-worktrees.ts';
@@ -278,7 +280,7 @@ import { assertPlainFolderFree, inSomeoneElsesReview, interruptAfterRestart, see
 import { openCardsOf, reviewCardsOf } from '@kestrel/agent-contract/sessions';
 import { WorkStopper } from './runtime/stop-work.ts';
 import { Titler } from './runtime/titling.ts';
-import { answerCard, compactTurn, dropQueued, flushQueue, isUserReply, moveSettings, note, reply, sendQueued, stopTurn, type ReplyOptions } from './runtime/turns.ts';
+import { answerCard, compactTurn, deliverHeldQueue, dropQueued, flushQueue, isUserReply, moveSettings, note, reply, sendQueued, stopTurn, type ReplyOptions } from './runtime/turns.ts';
 import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/sessions';
 import { Upkeep } from './runtime/upkeep.ts';
 import type { RuntimeOptions } from './runtime/workdir.ts';
@@ -289,7 +291,7 @@ import { parseScope } from '@kestrel/agent-contract/core';
 import { canRetry, retryMessage, type CommandOutput } from '@kestrel/agent-contract';
 import type { ContextUsage } from '@kestrel/agent-contract';
 import { isReadOnlyPurpose, type PermissionLevel } from '@kestrel/agent-contract/core';
-import { removeQueued, type SessionQueue } from '@kestrel/agent-contract/sessions';
+import { afterTurn, removeQueued, type SessionQueue } from '@kestrel/agent-contract/sessions';
 import type { SlashCommand } from '@kestrel/agent-contract';
 import type { BulkRemoval } from '@kestrel/agent-contract/delegation';
 import { SimTools } from './sim-tools.ts';
@@ -301,7 +303,11 @@ import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } fr
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
 import { leadElsewhere, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
-import { RESTART_HOLD_MS, RESTART_HOLD_REFUSAL } from '@kestrel/settings';
+import { ADMITTED_WAIT_MS, RESTART_HOLD_MS, RESTART_HOLD_REFUSAL, type QuitSession } from '@kestrel/settings';
+import { HELD_TURNS_KEY, HeldTurns, type HeldTurn } from './runtime/held-turns.ts';
+import { beginHeldLaunch } from './runtime/bring-up.ts';
+import { cloneStart } from './project-clone/clone-start.ts';
+import type { ProjectCloner } from './project-clone/clone.ts';
 import { MORE_UNDER_IT } from '@kestrel/navigation';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { sessionGitEnvFor } from './runtime/session-git.ts';
@@ -341,6 +347,9 @@ export interface Arrival {
   /** The write is over: the report is the session's news now, or, when it failed, nothing of it is left. */
   settle: (kept: boolean) => void;
 }
+
+/** The id of a report that may be sent again (`queueNews`). */
+export interface Receipt { id: string; again: boolean }
 
 /** A report to keep with a session (`keepReport`, `arrive`). */
 export interface KeptReport {
@@ -387,7 +396,7 @@ export class SessionRuntime implements McpSessions {
    * The one funnel for every operation on an item one computer of the account holds (@kestrel/held): `perform` runs
    * the same handler here or on the holder. Matt, 2026-12-20: no such operation goes any other way.
    */
-  readonly held: HeldFunnel = new HeldFunnel({ port: () => this.elsewhere });
+  readonly held: HeldFunnel = new HeldFunnel({ port: () => this.elsewhere, nameOf: (id) => this.elsewhere?.computers().find((m) => m.id === id)?.name ?? null });
   /**
    * The session page's routes (session-routes.ts), which the funnel's session operations call on this computer for a
    * window or computer anywhere in the account; attached by the server once it has built them.
@@ -442,6 +451,8 @@ export class SessionRuntime implements McpSessions {
   nodeSettings: NodeSettingsOps | null = null;
   /** Kestrel's own steps waiting on a card, stored so they survive a restart (runtime/steps.ts). */
   readonly steps: WaitingSteps;
+  /** What a restart's closed gate keeps to begin afterwards (runtime/held-turns.ts). */
+  readonly heldTurns: HeldTurns;
   /** Fork a session: a copy of its conversation in a new session (fork.ts). */
   readonly forks: Forks;
   /** Sidebars about a finding (asides.ts). */
@@ -700,6 +711,17 @@ export class SessionRuntime implements McpSessions {
     });
     this.stopper = new WorkStopper(this.background, this.commands, opts.processes ?? systemProcesses);
     this.steps = new WaitingSteps(workspace, () => this.now());
+    this.steps.onOver = () => this.rested();
+    this.heldTurns = new HeldTurns({
+      read: () => workspace.readSetting(HELD_TURNS_KEY),
+      write: (text, session) => workspace.writeSetting(HELD_TURNS_KEY, text, session),
+      admit: () => this.admitTurn(),
+      // A person asked for it, before the restart: its commands go before the start's own reading of everything.
+      deliver: (turn) => forPerson(() => this.beginHeld(turn)),
+      stuck: (turn, reason) => void this.heldStuck(turn.sessionId, reason).catch((error: unknown) => console.error('[kestrel] could not say that a held turn waits', turn.sessionId, error)),
+      registry: workspace.background,
+      now: () => this.now(),
+    });
     // What a test waits out with quiesce() (background/registry.ts): the step chains, and each session's bring-up and
     // side effects. Registered, not changed: the serial queues come later.
     workspace.background.register(this.steps);
@@ -1124,6 +1146,7 @@ export class SessionRuntime implements McpSessions {
     this.agentNotes.kick();
     this.workflowHost = kestrelWorkflowHost(this, workspace, () => this.workflows.machine(), dataDir);
     this.workflowRunner = new WorkflowRunner(this.workflows, this.workflowHost, workspace.background);
+    this.workflowRunner.onStep = () => this.rested();
     this.workflowRunner.factoriesOn = () => this.agentBook.switch.on;
     registerComputers(this.held, () => this.localComputerId());
     const hereName = () => this.elsewhere?.here()?.name ?? 'This computer';
@@ -1279,7 +1302,7 @@ export class SessionRuntime implements McpSessions {
       return write ? { ...provider, pullRequestText: (request, model) => this.withAgentActivity(provider.agent, () => write(request, model)) } : provider;
     });
     this.titler = new Titler(workspace, opts.titleProviders, opts.titleWait, undefined, (id, tags) => this.suggestions.fromTitle(id, tags));
-    this.upkeep = new Upkeep(workspace, (id, patch) => this.emitLive(id, patch), (rec, work) => this.queue(rec, work), (id) => this.commands.stored(id), (id) => this.records.get(id));
+    this.upkeep = new Upkeep(workspace, (id, patch) => this.emitLive(id, patch), (rec, work) => this.queue(rec, work, true), (id) => this.commands.stored(id), (id) => this.records.get(id));
     this.forks = this.makeForks();
     this.asides = new Asides({
       workspace: this.workspace,
@@ -1316,6 +1339,7 @@ export class SessionRuntime implements McpSessions {
   private makeHost(): RuntimeHost {
     return {
       admitTurn: (sessionId, agent) => this.admitTurn(sessionId, agent),
+      heldTurns: this.heldTurns,
       workspace: this.workspace,
       adapters: this.adapters,
       dataDir: this.dataDir,
@@ -1478,7 +1502,7 @@ export class SessionRuntime implements McpSessions {
     const signIn = this.info.signIn(agent);
     return {
       start: async () => {
-        const release = this.admitTurn(undefined, agent);
+        const release = this.admitActivity(agent);
         try {
           const started = await signIn.start();
           void signIn.wait().finally(release).catch(() => undefined);
@@ -1670,20 +1694,106 @@ export class SessionRuntime implements McpSessions {
    * A new session: its row at once, then its worktree and agent, in the background in a git project
    * (runtime/bring-up.ts). A failure to start the agent elsewhere is thrown.
    */
-  /** Until when an automatic restart holds new turns back (`holdForRestart`), or 0. */
-  private restartHeldUntil = 0;
+  /**
+   * A restart for an update closes the gate before its last look at whether this computer is idle, so no turn starts
+   * between the answer and the server stopping: what would have started one is kept, and begins once Kestrel is back or
+   * when this is released (runtime/held-turns.ts). Returns the release, for when it is not idle. The desktop's hold ends
+   * by itself after `RESTART_HOLD_MS`, should the shell not restart (app/main.mjs `restartForUpdate`); a worker node's
+   * updater, which knows how its restart ended, holds until it says so (`Infinity`).
+   */
+  holdForRestart(ms = RESTART_HOLD_MS): () => void {
+    return this.heldTurns.close(ms);
+  }
+
+  private async heldStuck(sessionId: string, reason: string): Promise<void> {
+    const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
+    if (session && (await this.recordFor(session))) this.notice(sessionId, `The turn kept for the restart has not begun, because Kestrel could not write that down: ${reason} It is tried again every few seconds.`, 'warning');
+  }
+
+  /** Begins one turn a restart held. What cannot begin is said in its session, and what the user wrote stays in its queue. */
+  private async beginHeld(turn: HeldTurn): Promise<void> {
+    const { sessionId } = turn;
+    const session = (await this.workspace.state()).sessions.find((s) => s.id === sessionId);
+    if (!session) return; // deleted or put away meanwhile
+    // Nothing of this server's has opened the session yet: a report, or a word of why it did not begin, needs its record.
+    const rec = await this.recordFor(session);
+    if (rec && turn.kind === 'start' && (await this.delegation.roundCancelled(sessionId))) {
+      // Its workflow was cancelled meanwhile: the first round does not begin, and the clean-up (cancel-cleanup.ts) ends the
+      // review. A later round is a message that says which it is, and is looked at as it is sent (turns.ts `standing`).
+      rec.unstarted = turn.launch;
+      return stopTurn(this.host, sessionId);
+    }
+    if (turn.kind === 'queue') return deliverHeldQueue(this.host, sessionId, turn.relay === true);
+    if (!rec) throw new Error('its record is gone');
+    if (turn.kind === 'start') {
+      rec.timeoutMinutes ??= turn.launch.settings.dispatchedTimeoutMinutes ?? await this.workspace.sessionTimeoutMinutes();
+      const { clone } = turn.launch;
+      const { cloner } = this;
+      const launch = { ...turn.launch, ...(clone ? { clone: cloner && clone.again ? cloneStart(cloner, clone.again.plan, clone.again.base) : clone } : {}),
+        // Whether it is still wanted is a question, which is not stored: asked again right before the agent starts, of what
+        // is. Not any more, the start is abandoned as by a Stop, and the clean-up ends the review.
+        wanted: async () => {
+          if (!(await this.delegation.roundCancelled(sessionId)) && (await turn.launch.wanted?.()) !== false) return true;
+          rec.launchAbort?.abort();
+          return false;
+        } };
+      try {
+        await checkFolderFree(this.host, session);
+      } catch (error) {
+        // In use after all: it does not begin beside that, and a reply starts it, first prompt and all.
+        rec.unstarted = launch;
+        this.host.onEvent(sessionId, rec, { type: 'failed', reason: error instanceof Error ? error.message : String(error), kind: 'other' });
+        return;
+      }
+      return beginHeldLaunch(this.host, sessionId, rec, launch);
+    }
+    try {
+      if (turn.kind === 'wake') {
+        if (turn.resume) rec.stopped = false;
+        await this.delegation.drainInbox(sessionId, true);
+      } else if (turn.kind === 'compact') await compactTurn(this.host, sessionId);
+      // Not through `answer`: another window's answer, being refused meanwhile, must not turn this one away.
+      else await answerCard(this.host, sessionId, turn.requestId, turn.answer);
+    } catch (error) {
+      const what = turn.kind === 'compact' ? 'The conversation was not compacted' : turn.kind === 'wake' ? 'The reports waiting for this session were not given to its agent' : 'Your answer was not taken';
+      this.notice(sessionId, `${what} after Kestrel restarted: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+    }
+  }
+
+  /** The sessions opened this server run, by id. */
+  liveRecords(): IterableIterator<[string, Live]> {
+    return this.records.entries();
+  }
+
+  /** What clones a held start's project after a restart (start-server.ts); null where this computer clones none. */
+  cloner: Pick<ProjectCloner, 'projectFor'> | null = null;
+
+  /** Side effects of its turns each session still has under way (`queue`), what is only written down apart. */
+  private readonly following = new Map<Live, number>();
+  private readonly restListeners = new Set<() => void>();
+
+  /** Told when nothing Kestrel does by itself is under way any more: what reads `goingOn` looks again. Returns the undo. */
+  onRest(listener: () => void): () => void {
+    this.restListeners.add(listener);
+    return () => void this.restListeners.delete(listener);
+  }
+
+  /** Something `goingOn` counts has ended. */
+  rested(): void {
+    if (this.following.size > 0 || this.admitting > 0) return;
+    for (const listener of this.restListeners) listener();
+  }
 
   /**
-   * An automatic restart for an update reserves the computer before it asks whether it is idle, so no turn starts between
-   * the answer and the server stopping (app/main.mjs `restartForUpdate`). Returns the release, for when it is not idle.
-   * The hold ends by itself after `RESTART_HOLD_MS`, should the shell not restart.
+   * What Kestrel goes on with by itself though no turn is running: the one reading behind the quit check's `goingOn`
+   * (packages/settings, quit-check.ts), which says what counts. `sessions`: by id. `runs`: the workflow steps under way.
    */
-  holdForRestart(): () => void {
-    const until = this.now() + RESTART_HOLD_MS;
-    this.restartHeldUntil = until;
-    return () => {
-      if (this.restartHeldUntil === until) this.restartHeldUntil = 0;
-    };
+  async goingOn(): Promise<{ sessions: ReadonlySet<string>; runs: QuitSession[] }> {
+    const sessions = new Set<string>([...this.reviewsStarting, ...this.heldTurns.sessions(), ...this.steps.carriedOut()]);
+    for (const id of this.reviewsComing.keys()) sessions.add(id);
+    for (const [id, rec] of this.records) if (this.following.has(rec) || rec.claims > 0 || rec.waking || isWorking(rec)) sessions.add(id);
+    for (const id of await this.delegation.reviewsGoingOn()) sessions.add(id);
+    return { sessions, runs: await this.workflowRunner.goingOn() };
   }
 
   /** Turns and sessions admitted and not yet working (`admitTurn`), and who waits for there to be none. */
@@ -1716,7 +1826,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   holdForCliInstall(agent: Agent): (() => void) | null {
-    if (this.installingCli || this.admittingByAgent.has(agent) || this.admittingByAgent.has(undefined) || this.restartHeldUntil > this.now()) return null;
+    if (this.installingCli || this.admittingByAgent.has(agent) || this.admittingByAgent.has(undefined) || this.heldTurns.closed) return null;
     this.installingCli = agent;
     return () => { this.installingCli = undefined; };
   }
@@ -1734,7 +1844,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   private async withAgentActivity<T>(agent: Agent, work: () => Promise<T>): Promise<T> {
-    const release = this.admitTurn(undefined, agent);
+    const release = this.admitActivity(agent);
     try {
       return await work();
     } finally {
@@ -1742,9 +1852,14 @@ export class SessionRuntime implements McpSessions {
     }
   }
 
+  /** An agent run for something other than a session's turn (a title, a sign-in): nothing keeps it, so a restart refuses it. */
+  private admitActivity(agent: Agent): () => void {
+    if (this.heldTurns.closed) throw new Refused(RESTART_HOLD_REFUSAL);
+    return this.admitTurn(undefined, agent);
+  }
+
   private admitTurn(sessionId?: string, agent?: Agent): () => void {
     if (this.installingCli && (!agent || agent === this.installingCli)) throw new Refused('Kestrel is installing an update for this CLI. Try again when it finishes.');
-    if (this.restartHeldUntil > this.now()) throw new Refused(RESTART_HOLD_REFUSAL);
     const owner = sessionId ? this.worktreeOwnerOf(sessionId) : null;
     if (owner && this.beingRemoved.has(owner)) throw new Refused(WORKTREE_BEING_REMOVED);
     this.admitting++;
@@ -1763,7 +1878,9 @@ export class SessionRuntime implements McpSessions {
         if (left > 0) this.admittedInto.set(owner, left);
         else this.admittedInto.delete(owner);
       }
-      if (this.admitting === 0) for (const waiter of [...this.admittedWaiters]) waiter();
+      if (this.admitting > 0) return;
+      for (const waiter of [...this.admittedWaiters]) waiter();
+      this.rested();
     };
   }
 
@@ -2046,10 +2163,12 @@ export class SessionRuntime implements McpSessions {
    * with the conversation, so a restart does not lose it; a session not opened in this server
    * run is loaded for it. `wake`: it should start a turn, which the caller asks for (delegation.ts
    * `wakeIfIdle`), and which the next start of Kestrel asks for again if it could not. Null when the session never got an agent, so there is no one to tell.
+   * `receipt`: its id, when it may be sent again after a restart: stored with the news, and null for one that is here already
+   * (`again`: it says more than the one that is, and is given all the same).
    */
-  async queueNews(session: Session, text: string, fromId?: string, card?: ReportCard, wake = false): Promise<Live | null> {
+  async queueNews(session: Session, text: string, fromId?: string, card?: ReportCard, wake = false, receipt?: Receipt): Promise<Live | null> {
     const rec = await this.recordFor(session);
-    if (!rec) return null;
+    if (!rec || (receipt && !takeReceipt(rec, receipt.id) && !receipt.again)) return null;
     if (wake) rec.wakeOwed = moreOwed(rec.wakeOwed, true);
     rec.inbox = [...rec.inbox, card ? { text } : text];
     if (fromId) rec.newsFrom.push(fromId);
@@ -2210,10 +2329,9 @@ export class SessionRuntime implements McpSessions {
 
   /** A session with no project moves into one, keeping its conversation (runtime/move-project.ts). Between turns only. */
   async moveToProject(sessionId: string, project: Project, source: ProjectFolder): Promise<{ directory: string; branch: string | null }> {
-    const session = await this.host.sessionOrThrow(sessionId);
-    const rec = await this.recordFor(session);
+    const rec = await this.recordFor(await this.host.sessionOrThrow(sessionId));
     if (!rec) throw new Refused('This session has no conversation to move yet.');
-    return claimTurn(this.host, sessionId, rec, async () => {
+    return claimTurn(this.host, sessionId, rec, async (session) => {
       if (isWorking(rec)) throw new Refused('The session is still working; it moves when its turn has ended.');
       const from = (await this.directoryOf(sessionId)) ?? this.host.scratch();
       return moveToProject(this.host, session, rec, project, source, from, await this.assignmentForMove(session, project, undefined, session.agent));
@@ -2240,14 +2358,28 @@ export class SessionRuntime implements McpSessions {
     }
   }
 
-  /** Whether a session is running a turn now (or starting one): what its Stop would stop. */
+  /** Whether a session is running a turn now (or starting one, or has one a restart holds): what its Stop would stop. */
   isRunning(sessionId: string): boolean {
-    return isWorking(this.records.get(sessionId));
+    return isWorking(this.records.get(sessionId)) || this.heldTurns.has(sessionId) || this.heldTurns.begins(sessionId);
   }
 
   /** Stop a running turn, or abandon a start still under way (runtime/turns.ts). */
   async stop(sessionId: string, { preserveAutopilot = false } = {}): Promise<void> {
     if (!preserveAutopilot) await this.userTookOver(sessionId);
+    // A turn a restart held does not begin, and what the user wrote waits for them. One that was just beginning has, by
+    // the time this is answered, and is stopped as any turn is. So does one on its way to the agent with nothing held: it
+    // looks at the stops right before it begins (turns.ts `sendAdmitted`).
+    const asked = this.records.get(sessionId);
+    const onItsWay = !!asked && !isWorking(asked) && (asked.claims > 0 || !!asked.waking);
+    const dropped = await this.heldTurns.drop(sessionId).catch(async (error: unknown) => {
+      if (isWorking(this.records.get(sessionId))) await stopTurn(this.host, sessionId);
+      throw error;
+    });
+    const rec = this.records.get(sessionId);
+    if ((dropped || onItsWay) && !isWorking(rec)) {
+      if (rec) this.setQueue(sessionId, rec, afterTurn(rec.queue, 'stopped'));
+      if ((await this.sessionOrThrow(sessionId)).state === 'done') return;
+    }
     return stopTurn(this.host, sessionId);
   }
 
@@ -2617,8 +2749,18 @@ export class SessionRuntime implements McpSessions {
   /** After a restart no agent process exists: running sessions are interrupted, open prompts abandoned. */
   private readonly openCardsSeed: Runner;
 
+  /** Opens the gate this start kept closed for what the last server held (`recoverAfterRestart`). */
+  private openHeld: () => void = () => undefined;
+
+  /** Agents can reach this server: what a restart held begins, in the order it came. Resolves when all of it has. */
+  async beginHeldTurns(): Promise<void> {
+    this.openHeld();
+    await this.heldTurns.settled();
+  }
+
   async recoverAfterRestart(): Promise<number> {
-    const interrupted = await interruptAfterRestart(this.workspace);
+    this.openHeld = await this.heldTurns.load();
+    const interrupted = await interruptAfterRestart(this.workspace, this.heldTurns.starting());
     void this.openCardsSeed.run(undefined);
     return interrupted;
   }
@@ -2685,12 +2827,12 @@ export class SessionRuntime implements McpSessions {
           const provider = await resolveProvider(await originUrl(cwd), sharedGlabSignIn);
           return provider.kind === 'none' ? null : { number: pr.number, host: provider.kind };
         },
-        ready: async (session, url, host) => {
+        ready: async (session, url, host, wanted) => {
           const cwd = await this.directoryOf(session.id);
           if (!cwd) throw new Refused('The checkout is unavailable.');
+          await assertAllowed(wanted);
           try {
-            if (host === 'gitlab') await execRunner('glab', ['mr', 'update', '--ready', '--yes', '--', url], { cwd, timeoutMs: 60_000 });
-            else await execRunner('gh', ['pr', 'ready', '--', url], { cwd, timeoutMs: 60_000 });
+            await markReady(cwd, host, url, wanted);
           } finally {
             // Asked again whatever came of it: an answer that was lost may have been a yes.
             store.due(session.id);
@@ -2709,7 +2851,7 @@ export class SessionRuntime implements McpSessions {
           return pr && { number: pr.number, host: lookup.value.host };
         },
         signInAgain: askGlabAgain,
-        review: (session, comment, flow) => this.startOwnReview(session.id, { workflow: true, comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge, ...(flow.choices.unattended ? { unattended: true as const } : {}) }),
+        review: (session, comment, flow) => this.startOwnReview(session.id, { workflow: true, wanted: async () => !(await this.workspace.prWorkflowLists())[session.id]?.some((other) => other.cancelled && other.id === flow.id), comment, askBeforeFixing: flow.choices.askBeforeFixing, mergeAfterReview: flow.choices.merge, ...(flow.choices.unattended ? { unattended: true as const } : {}) }),
         reviewState: async (session, savedReviewer) => {
           const record = await this.recordFor(session);
           const review = this.delegation.reviewOf(session.id);
@@ -2737,6 +2879,8 @@ export class SessionRuntime implements McpSessions {
           );
           // Leave active review responses in place for stopReview to identify whether the author is
           // working on this review or is still on the unrelated turn a response is queued behind.
+          // An earlier try may have ended the review and not the turn of whoever was at work on it.
+          if (flow.reviewerId) await this.delegation.stopLeftOver(flow.reviewerId);
           const review = this.delegation.reviewOf(id);
           const activeReview = review?.reviewerId === flow.reviewerId && review?.status !== 'done';
           const withdrawn = queued.filter(item => !item.reviewRun || !activeReview);
@@ -2760,6 +2904,7 @@ export class SessionRuntime implements McpSessions {
             }
           }
         },
+        cleanupFailed: (id, reason) => this.notice(id, `The pull request workflow was cancelled, but not everything it had under way could be stopped: ${reason} Kestrel goes on trying every few minutes. Stop this session or its review yourself if one is still working.`, 'warning'),
         resumeReview: (session, review, number) => this.delegation.resumeReview(session, review, number),
         closeFailedReview: async (session, review) => {
           await this.reviewEnds.settleCard(session.id, reviewEndId(review.reviewerId, review.verification ? review.round : undefined));
@@ -2843,6 +2988,7 @@ export class SessionRuntime implements McpSessions {
       prefs: () => this.gitPrefs.autopilot(),
       save: (id, record) => this.workspace.setAutopilot(id, record),
       replace: (id, record, expected) => this.workspace.replaceAutopilot(id, record, expected),
+      saveFor: (id, record, workflowId) => this.workspace.setAutopilotFor(id, record, workflowId),
       send: (id, text, runId) => this.reply(id, text, {}, { autopilot: true, autopilotRun: runId }),
       cancelConflictCI: async (id, pr, runId) => {
         if (sample) return 0;
@@ -2889,6 +3035,10 @@ export class SessionRuntime implements McpSessions {
   }
 
   async shutdown(): Promise<void> {
+    // From here on nothing starts a turn: what would have is kept for the next start. What is starting is let finish, so
+    // it is either stored or seen as cut off, never half made.
+    this.heldTurns.end();
+    await this.admittedSettled(ADMITTED_WAIT_MS);
     // A report that arrives from here on is stored, and wakes its session at the next start.
     this.delegation.holdWakes(true);
     await this.headless?.shutdown();
@@ -2916,6 +3066,7 @@ export class SessionRuntime implements McpSessions {
     // Agents that keep a process per session (Codex) end it.
     await Promise.all([...this.records.values()].map((r) => r.handle?.close?.().catch(() => undefined)));
     await Promise.all([...this.records.entries()].map(([id, r]) => this.upkeep.flush(id, r)));
+    await this.heldTurns.stored();
   }
 
   // ---- the browser tools' backend ------------------------------------------------------------
@@ -3028,7 +3179,7 @@ export class SessionRuntime implements McpSessions {
 
   /** A plain folder has no worktree, so two editing sessions would trample each other. */
   checkPlainFolderFree(project: Project, folder: ProjectFolder, sessions: readonly Session[], except?: string): void {
-    assertPlainFolderFree(project, folder, sessions, (id) => this.records.get(id), except);
+    assertPlainFolderFree(project, folder, sessions, (id) => this.records.get(id), except, (id) => this.heldTurns.reserves(id, except));
   }
 
   /** The folder a pane's scope opens in (scope-folder.ts); for a project, directory `folderId` or its default. */
@@ -3126,8 +3277,6 @@ export class SessionRuntime implements McpSessions {
 
   /** Throws while this computer takes no starts from another device. */
   private async mayStartFromAfar(): Promise<void> {
-    const updating = this.nodeUpdate?.refusal();
-    if (updating) throw new Refused(updating);
     if (!(await this.remoteStarts.prefs()).allowed) throw new Refused(remoteStartsOff(this.elsewhere?.here()?.name ?? 'this computer'));
   }
 
@@ -3792,11 +3941,22 @@ export class SessionRuntime implements McpSessions {
     return guarded as unknown as KestrelToolHost;
   }
 
-  private queue(rec: Live, work: () => Promise<unknown>): void {
+  /** `kept`: it only writes the session down, so nothing follows from it. */
+  private queue(rec: Live, work: () => Promise<unknown>, kept = false): void {
+    if (!kept) this.following.set(rec, (this.following.get(rec) ?? 0) + 1);
     const effect: Promise<unknown> = rec.chain
       .then(work)
       .catch((error) => console.error('[kestrel] session side effect failed', error))
-      .finally(() => void this.sideEffects.delete(effect));
+      .finally(() => {
+        this.sideEffects.delete(effect);
+        if (kept) return;
+        const left = (this.following.get(rec) ?? 1) - 1;
+        if (left > 0) this.following.set(rec, left);
+        else {
+          this.following.delete(rec);
+          this.rested();
+        }
+      });
     this.sideEffects.add(effect);
     rec.chain = effect;
   }
@@ -4092,7 +4252,7 @@ export class SessionRuntime implements McpSessions {
   }
 
   async stopOwnReview(id: string, reviewerId: unknown): Promise<void> {
-    await this.delegation.stopReview(id, reviewerId);
+    await this.delegation.stopReview(id, reviewerId, true, undefined, (turn) => void turn.catch((error: unknown) => this.notice(id, `The review is over, but its turn could not be stopped: ${error instanceof Error ? error.message : String(error)}`, 'warning')));
   }
 
   async cancelPRWorkflow(id: string, workflowId: unknown): Promise<void> {
@@ -4186,6 +4346,7 @@ export class SessionRuntime implements McpSessions {
     const timer = setTimeout(() => {
       if (this.reviewsComing.get(sessionId)?.timer !== timer) return;
       this.reviewsComing.delete(sessionId);
+      this.rested();
       this.autopilot?.nudge();
       // A turn that ended meanwhile waited for this review to report: it is reported now.
       void this.delegation.reviewDidNotStart(sessionId).catch((error: unknown) => console.error('[kestrel] could not report the turn a review was to follow', error));
@@ -4383,6 +4544,7 @@ export class SessionRuntime implements McpSessions {
   reviewEnded(_sessionId: string): void {
     this.prWorkflow?.nudge();
     this.autopilot?.nudge();
+    this.rested();
   }
 
   /**
@@ -4405,6 +4567,7 @@ export class SessionRuntime implements McpSessions {
     } finally {
       this.reviewsStarting.delete(sessionId);
       this.autopilot?.nudge();
+      this.rested();
     }
   }
 
@@ -4541,6 +4704,11 @@ export class SessionRuntime implements McpSessions {
     return lastAgentTextOf(this.records.get(sessionId)?.messages ?? []);
   }
 
+  /** Text of the agent's latest message in its last turn alone: '' when that turn said nothing. */
+  lastTurnText(sessionId: string): string {
+    return lastTurnTextOf(this.records.get(sessionId)?.messages ?? []);
+  }
+
   /** A line from Kestrel in a session's conversation: a refusal, news from another session. */
   notice(sessionId: string, text: string, level: 'info' | 'warning' | 'error'): void {
     const rec = this.records.get(sessionId);
@@ -4597,7 +4765,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: import('./runtime/bring-up.ts').Hosted, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
     return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion, start);
   }
 }

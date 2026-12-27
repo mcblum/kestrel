@@ -26,6 +26,7 @@ import { DEFAULT_PREFIX } from '@kestrel/settings';
 import type { Agent, Attachment, Project, ProjectFolder, SessionSettings } from '@kestrel/agent-contract/core';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
 import type { Platform } from '@kestrel/agent-contract/core';
+import type { ClonePlan } from '@kestrel/agent-contract/projects';
 import type { BaseChoice } from '@kestrel/settings';
 import type { Simulator } from '../simulator.ts';
 import type { SuggestionOptions } from '../suggestions/index.ts';
@@ -111,6 +112,8 @@ export interface RuntimeOptions {
 
 /** What the runtime needs to bring up a session's agent once its row exists. */
 export interface Launch {
+  /** Whether to start it still, asked as the last thing before the agent starts: whoever asked for it may have cancelled. */
+  wanted?: () => Promise<boolean>;
   agent: Agent;
   project: Project | null;
   /** The project's directory it works in; null with no project, or a project with no directory yet. */
@@ -145,6 +148,13 @@ export interface CloneStart {
   note: string;
   /** Clones the project (or finds it, cloned meanwhile) and answers it; `Refused` with why it could not. */
   project(signal?: AbortSignal): Promise<Project>;
+  /** What names the project, so the clone can be made again by the next server when a restart held this start (runtime/held-turns.ts). */
+  again?: CloneAgain;
+}
+
+export interface CloneAgain {
+  plan: ClonePlan;
+  base?: string;
 }
 
 export interface Workdir {

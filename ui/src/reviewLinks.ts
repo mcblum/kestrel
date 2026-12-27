@@ -5,6 +5,7 @@
 import { isWanted } from '@kestrel/agent-contract/reviews';
 import { fixLeftText, reviewEndMark, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/reviews';
 import { openSession } from './route.ts';
+import { askUntilSettled, openCopies } from './cards/cardLeaving.ts';
 import { act, appStore, bringBackCard, call, messageFocus, putAwayCard } from './store.ts';
 import { toasts } from './toasts.ts';
 
@@ -33,12 +34,21 @@ export const optionalReviewMark = (sessionId: string, cardId: string) => JSON.st
 export async function closeOptionalFindings(sessionId: string, cardId: string): Promise<boolean> {
   const mark = optionalReviewMark(sessionId, cardId);
   putAwayCard(mark);
-  const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, action: 'close' }) }).then(() => true));
+  const closed = () => !openCopies(sessionId).some((cards) => cards.reviews?.some((r) => r.cardId === cardId && !r.endMark));
+  const done = await act(() => askUntilSettled(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, action: 'close' }) }), closed).then(() => true));
   if (done !== true) bringBackCard(mark);
   return done === true;
 }
 
-type EndAction = 'fix' | 'close' | 'cancel' | 'reopen';
+type EndAction = 'fix' | 'reopen';
+
+/** Close and Cancel answer the same when asked twice, so a late answer is asked again; a fix is a message, sent once. */
+async function endClosed(sessionId: string, cardId: string, end: ReviewEnd, action: 'close' | 'cancel'): Promise<boolean> {
+  const mark = reviewEndMark(cardId, end);
+  const closed = () => !openCopies(sessionId).some((cards) => cards.reviews?.some((r) => r.endMark === mark));
+  const done = await act(() => askUntilSettled(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/review-end`, { method: 'POST', body: JSON.stringify({ cardId, action, findingIds: [] }) }), closed).then(() => true));
+  return done === true;
+}
 
 async function endAction(sessionId: string, cardId: string, action: EndAction, findingIds: readonly string[] = []): Promise<boolean> {
   const done = await act(() => call<{ reviewEnd: ReviewEnd }>(`/api/sessions/${encodeURIComponent(sessionId)}/review-end`, { method: 'POST', body: JSON.stringify({ cardId, action, findingIds }) }).then(() => true));
@@ -101,7 +111,7 @@ export const reviewEndActions = {
     const pilot = appStore.get().sessionsById.get(sessionId)?.autopilot;
     const canMerge = isWanted(pilot) && pilot.merge;
     putAwayCard(reviewEndMark(cardId, end));
-    if (!(await endAction(sessionId, cardId, 'close'))) {
+    if (!(await endClosed(sessionId, cardId, end, 'close'))) {
       bringBackCard(reviewEndMark(cardId, end));
       return false;
     }
@@ -113,7 +123,7 @@ export const reviewEndActions = {
   async cancel(sessionId: string, cardId: string, end: ReviewEnd): Promise<boolean> {
     const mark = reviewEndMark(cardId, end);
     putAwayCard(mark);
-    const done = await endAction(sessionId, cardId, 'cancel');
+    const done = await endClosed(sessionId, cardId, end, 'cancel');
     if (done) settleMark(sessionId, cardId, end);
     else bringBackCard(mark);
     return done;

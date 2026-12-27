@@ -3,8 +3,10 @@ import { endedFailed, failedEndStage, failedFinish, quietFinish, startsLikeInput
 import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/factories';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
-// for a run never interleave and a test waits it out with `quiesce()`. Only this computer's own runs are
-// moved here; another computer's are read, never written.
+// for a run never interleave and a test waits it out with `quiesce()`. Events of different runs do not wait for each
+// other, so a person's answer to one is not held up while another run's worktree is made; runs that share a lead, and so
+// its worktree, still go one at a time (workflows/run-lanes.ts). Only this computer's own runs are moved here; another
+// computer's are read, never written.
 //
 // - A role or agent stage is a session started as `delegate` starts one, a delegate child of the run's lead
 //   (`WorkflowHost.startStage`); `same`, and a stage entered again, send a turn to that session instead.
@@ -52,6 +54,8 @@ import { ChainActions } from './chain.ts';
 import { isSuperseded, openWays } from '@kestrel/agent-contract/workflows';
 import { checkAnswers, type Answers } from '@kestrel/agent-contract/workflows';
 import { runIsMine } from '../shared/account-runs.ts';
+import { forPerson } from '@kestrel/agent-host/commands';
+import { READ_AGAIN_MS, RunLanes } from './run-lanes.ts';
 import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type SwitchedInputKind } from '@kestrel/agent-contract/workflows';
 import type { WorkflowsService } from './service.ts';
 import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
@@ -155,6 +159,8 @@ export interface WorkflowHost {
   folderOf(leadId: string): Promise<string | null>;
   commandScratch?: string;
   commandContext?(run: Run): Promise<{ project: string; source: { name: string; at: number } | null }>;
+  /** True when a command may start now; while a restart is about to happen, resolves true once it did not, false when this server is stopping. Absent: always. */
+  mayStart?(): true | Promise<boolean>;
   /** `secrets` (environment variable → value, also in `vars`) are blanked from the output as printed, before it is cut. */
   runCommand(cwd: string, command: string, timeoutMs: number, vars: Record<string, string>, signal: AbortSignal, secrets?: Record<string, string>): Promise<{ code: number; output: string; synthetic?: boolean }>;
   /**
@@ -235,7 +241,17 @@ export interface WorkflowActions {
 }
 
 /** `fresh`: a run not stored yet, which its first event (`started`) stores already stepped, in the one write. */
-type Item = { run: string; event: RunEvent; fresh?: Run; commandSignal?: AbortSignal; answer?: (result: { run: Run; act: RunAct } | Error) => void } | { turn: string; failed: string | null };
+type Item = {
+  run: string;
+  event: RunEvent;
+  fresh?: Run;
+  commandSignal?: AbortSignal;
+  answer?: (result: { run: Run; act: RunAct } | Error) => void;
+  /** Told when it was never taken, and never will be (its start): nothing of it was done. */
+  dropped?: (error: Error) => void;
+  /** A person waits for it: it is taken whatever else is under way, and answered once it is stored, before what it sets going (a worktree, an agent). */
+  person?: true;
+} | { turn: string; failed: string | null; person?: undefined };
 
 /**
  * How long a scheduled run that ended as failed through a stage's failure way keeps its workspace for Retry stage. After
@@ -257,7 +273,9 @@ export class WorkflowRunner {
   private readonly expiredDone = new Set<string>();
   /** Leads whose expired workspace something stopped for now: when to try again. */
   private readonly expiredRetryAt = new Map<string, number>();
+  private finishing: Promise<unknown> = Promise.resolve();
   private readonly queue: Item[] = [];
+  private readonly lanes = new RunLanes<Item>(this.queue, (item, runs) => this.keysOf(item, runs), (item) => this.drop(item));
   private readonly runner: Runner;
   /** Sessions that are stages of a run here: what `turnEnded` answers for at once. */
   private readonly stageSessions = new Set<string>();
@@ -288,7 +306,7 @@ export class WorkflowRunner {
     newId?: () => string,
   ) {
     if (newId) this.newId = newId;
-    this.runner = new Runner({ name: 'factory-workflows', failure: 'a factory workflow could not move on', pass: () => this.drain(), registry });
+    this.runner = new Runner({ name: 'factory-workflows', failure: 'a factory workflow could not move on', pass: () => this.drain().finally(() => this.stepped(this.runner)), registry });
     const commands: Settles = {
       name: 'factory-commands',
       busy: () => this.commands.size > 0,
@@ -304,7 +322,7 @@ export class WorkflowRunner {
         while (this.titling.size > 0) await Promise.allSettled([...this.titling]);
       },
     });
-    this.actions = new Runner({ name: 'factory-actions', failure: 'a workflow action could not be carried out', pass: () => this.actionsPass(), registry });
+    this.actions = new Runner({ name: 'factory-actions', failure: 'a workflow action could not be carried out', pass: () => this.actionsPass().finally(() => this.stepped(this.actions)), registry });
     // A workflow stage, which starts another workflow's run: the engine's own, for every run.
     this.modules.push(new ChainActions({
       startChained: (parent, stage) => this.startChained(parent, stage),
@@ -373,8 +391,28 @@ export class WorkflowRunner {
           else resolve(result.run);
         },
       });
-      void this.runner.run();
+      void this.go();
     });
+  }
+
+  /**
+   * `act` beside the queue, for ending a run of a module that nothing here starts sessions or commands for (the pull
+   * request workflow): the event is one atomic write, so it needs no turn, and it never waits for another run's step
+   * (a worktree being made, an agent being stopped). Whatever step of this run comes after it finds the run over.
+   */
+  async actAtOnce(id: string, event: RunEvent): Promise<Run | null> {
+    const me = this.host.machine();
+    const result = await this.service.runs.change<Run | Refused | null>(id, (run) => {
+      if (!run) return { write: null, answer: null };
+      if (!runIsMine(run, me)) return { write: null, answer: new Refused(notHeldHere('run')) };
+      const { run: next, act } = workflowStep(run, event, this.host.now());
+      if (act.type === 'tell') return { write: null, answer: new Refused(act.words) };
+      if (next === run) return { write: null, answer: run };
+      const written = this.moduleFor(next)?.written?.(run, next) ?? next;
+      return { write: written, answer: written };
+    });
+    if (result instanceof Refused) throw result;
+    return result;
   }
 
   // ---- starting --------------------------------------------------------------------------------------------------
@@ -559,13 +597,14 @@ export class WorkflowRunner {
       this.queue.push({
         run: id,
         event,
+        person: true,
         answer: (result) => {
           if (result instanceof Error) reject(result);
           else if (result.act.type === 'tell') reject(new Refused(result.act.words));
           else resolve(result.run);
         },
       });
-      void this.runner.run();
+      void this.go();
     });
   }
 
@@ -604,7 +643,7 @@ export class WorkflowRunner {
   turnEnded(sessionId: string, failed: string | null): boolean {
     if (!this.stageSessions.has(sessionId)) return false;
     this.queue.push({ turn: sessionId, failed });
-    void this.runner.run();
+    void this.go();
     return true;
   }
 
@@ -680,7 +719,14 @@ export class WorkflowRunner {
   }
 
   /** Releases every scheduled workspace whose runs are all done with it; the leads something stopped for now (`kept`). */
-  private async finishWorkspaces(runs: Run[]): Promise<Set<string>> {
+  private finishWorkspaces(runs: Run[]): Promise<Set<string>> {
+    // One look at a time: two runs that end together would each release the same workspace.
+    const next = this.finishing.then(() => this.finishWorkspacesNow(runs));
+    this.finishing = next.catch(() => undefined);
+    return next;
+  }
+
+  private async finishWorkspacesNow(runs: Run[]): Promise<Set<string>> {
     const kept = new Set<string>();
     if (!this.host.finishScheduledWorkspace) return kept;
     const groups = new Map<string, Run[]>();
@@ -746,7 +792,7 @@ export class WorkflowRunner {
       else if (isSessionStage(stage) && !session) this.queue.push({ run: run.id, event: { type: 'retry' } });
       else if (stageKind(stage.does) === 'command') this.queue.push({ run: run.id, event: { type: 'retry' } });
     }
-    await this.runner.run();
+    await this.go();
   }
 
   /**
@@ -766,8 +812,25 @@ export class WorkflowRunner {
     }
   }
 
+  /** The steps Kestrel is carrying out now, by run: a pass, an action or a command, or an event that waits for the runs to be readable again. A run that waits (for the user, a session, a host) is none. */
+  async goingOn(): Promise<{ id: string; title: string }[]> {
+    const commands = new Set(this.commandInputs.keys());
+    const pass = this.runner.working() || this.actions.working() || this.queue.length > 0;
+    if (!pass && commands.size === 0) return [];
+    const runs = (await this.service.runs.list()).filter((run) => commands.has(run.id));
+    return [...runs.map((run) => ({ id: run.id, title: run.def.name })), ...(pass && runs.length === 0 ? [{ id: 'workflows', title: 'A workflow’s next step' }] : [])];
+  }
+
+  /** Told when a pass, an action or a command has ended. */
+  onStep: () => void = () => undefined;
+
+  private stepped(runner: Runner): void {
+    void runner.idle().then(() => this.onStep());
+  }
+
   async close(): Promise<void> {
     await Promise.all([this.runner.close(), this.actions.close()]);
+    this.lanes.close();
   }
 
   // ---- the pass --------------------------------------------------------------------------------------------------
@@ -786,8 +849,10 @@ export class WorkflowRunner {
     const titling = this.titleRunner(run);
     // Before the run's first step, which may make its lead (`stepHeld`).
     if (titling) this.untitledLeads.set(run.id, null);
-    this.queue.push({ run: run.id, event, fresh: run });
-    const started = this.runner.run();
+    const started = new Promise<void>((resolve, reject) => {
+      this.queue.push({ run: run.id, event, fresh: run, dropped: reject });
+      void this.through(run.id).then(resolve);
+    });
     if (titling) this.titleLater(run, titling, started);
     return started;
   }
@@ -823,45 +888,96 @@ export class WorkflowRunner {
 
   private send(id: string, event: RunEvent): Promise<void> {
     this.queue.push({ run: id, event });
+    return this.through(id);
+  }
+
+  /** Has the queue looked at now: by the pass under way, or by one that starts. */
+  private go(): Promise<void> {
+    this.lanes.look();
     return this.runner.run();
   }
 
-  private async drain(): Promise<void> {
-    await this.queueTimeouts();
-    await this.releaseExpiredWorkspaces();
-    while (this.queue.length > 0) {
-      const item = this.queue.shift()!;
-      if ('turn' in item) {
-        await this.onTurn(item.turn, item.failed);
-        continue;
-      }
-      if (item.commandSignal?.aborted) continue;
-      try {
-        const result = await this.step(item.run, item.event, item.fresh);
-        if (item.event.type === 'session') this.starting.delete(item.event.session);
-        item.answer?.(result);
-      } catch (error) {
-        item.answer?.(error instanceof Error ? error : new Error(String(error)));
-        if (!item.answer) throw error;
-      }
+  /** What was queued for a run is over, and what that led to: never waits for another run's step. */
+  private through(id: string): Promise<void> {
+    const pass = this.go();
+    // A runner that closed takes nothing more.
+    return this.runner.closed ? pass : this.lanes.through(id);
+  }
+
+  /** What an event takes hold of while it is stepped: its run, and the lead whose worktree the run works in. */
+  private keysOf(item: Item, runs: readonly Run[]): string[] {
+    const of = (run: Run): string[] => [run.id, ...(run.lead ? [`lead|${run.lead}`] : [])];
+    if ('turn' in item) {
+      const starting = this.starting.get(item.turn);
+      const me = this.host.machine();
+      const its = runs.filter((run) => run.id === starting?.run || (runIsMine(run, me) && run.state !== 'ended' && Object.values(run.stages).some((st) => st.session === item.turn)));
+      return [`turn|${item.turn}`, ...(starting ? [starting.run] : []), ...its.flatMap(of)];
     }
-    await this.armTimer();
+    const run = runs.find((r) => r.id === item.run) ?? item.fresh;
+    return run ? [item.run, ...of(run)] : [item.run];
+  }
+
+  private async drain(): Promise<void> {
+    try {
+      await this.queueTimeouts();
+      await this.releaseExpiredWorkspaces();
+      await this.lanes.drain(() => this.service.runs.list(), (item) => this.take(item));
+      await this.armTimer();
+    } catch (error) {
+      // The runs could not be read. Who asked for something hears that it was not done; what Kestrel itself has to do (a
+      // turn that ended, a command's exit) stays queued, and is taken when they can be read again.
+      this.lanes.failed(error);
+      this.runner.later(READ_AGAIN_MS, undefined, { retry: true });
+      this.nudgeActionsIn(READ_AGAIN_MS);
+      throw error;
+    }
+  }
+
+  /** Whether an event that cannot be taken now goes, its asker told; false for one that stays queued. */
+  private drop(item: Item): boolean {
+    if ('turn' in item) return false;
+    const tell = item.dropped ?? item.answer;
+    if (!tell) return false;
+    tell(new Refused(RUNS_UNREAD));
+    return true;
+  }
+
+  /** One queued event. A failure is its asker's when someone waits for the answer, else it is said and the rest go on. */
+  private async take(item: Item): Promise<void> {
+    let answer = 'answer' in item ? item.answer : undefined;
+    const answerOnce = (result: { run: Run; act: RunAct } | Error): void => {
+      answer?.(result);
+      answer = undefined;
+    };
+    try {
+      if ('turn' in item) return await this.onTurn(item.turn, item.failed);
+      if (item.commandSignal?.aborted) return;
+      const { event } = item;
+      const step = () => this.step(item.run, event, item.fresh, item.person ? answerOnce : undefined);
+      const result = await (item.person ? forPerson(step) : step());
+      if (event.type === 'session') this.starting.delete(event.session);
+      answerOnce(result);
+    } catch (error) {
+      if (answer) answerOnce(error instanceof Error ? error : new Error(String(error)));
+      else console.error(`[kestrel] a factory workflow could not move on: ${messageOf(error)}`);
+    }
   }
 
   /** One event for one run: stepped and stored in one transaction, and its act carried out. */
-  private async step(id: string, event: RunEvent, fresh?: Run): Promise<{ run: Run; act: RunAct }> {
+  private async step(id: string, event: RunEvent, fresh?: Run, stored?: (result: { run: Run; act: RunAct }) => void): Promise<{ run: Run; act: RunAct }> {
     const current = (await this.service.runs.get(id)) ?? fresh;
     const releases: Array<() => void> = [];
     if (current?.lead && runIsMine(current, this.host.machine()) && this.host.holdWorktree) releases.push(await this.host.holdWorktree(current.lead));
     try {
-      return await this.stepHeld(id, event, releases, fresh);
+      return await this.stepHeld(id, event, releases, fresh, stored);
     } finally {
       for (const release of releases) release();
     }
   }
 
+  /** `told`: given what the step came to once it is stored, before what it sets going. */
   /** `releases` gathers the holds taken during the step (a prepared lead's), let go when the step is over. */
-  private async stepHeld(id: string, event: RunEvent, releases: Array<() => void>, fresh?: Run): Promise<{ run: Run; act: RunAct }> {
+  private async stepHeld(id: string, event: RunEvent, releases: Array<() => void>, fresh?: Run, told?: (result: { run: Run; act: RunAct }) => void): Promise<{ run: Run; act: RunAct }> {
     const me = this.host.machine();
     const now = this.host.now();
     let prepared: string | undefined;
@@ -911,6 +1027,7 @@ export class WorkflowRunner {
     });
     if (stepped instanceof Error) throw stepped;
     const result = stepped;
+    told?.(result);
     // A lead made from the run as it was before this step, while the run got its generated title meanwhile (an answer to
     // its options, say, prepared after `titleLater` had finished): named after the run now that it is published.
     if (prepared && preparedTitle !== undefined && result.run.lead === prepared && result.run.input.title) {
@@ -1067,6 +1184,10 @@ export class WorkflowRunner {
   }
 
   private async runCommand(run: Run, stage: string, command: string, minutes: number): Promise<void> {
+    // A restart is about to happen: the command starts once it did not, or is run by the next start (`boot`). Not waited
+    // for here: the run stands at its stage, and whoever started it has its answer.
+    const may = this.host.mayStart?.() ?? true;
+    if (may !== true) return this.behind(may.then((open) => (open ? this.commandAgain(run.id, stage) : undefined)));
     const cwd = run.lead ? await this.host.folderOf(run.lead) : null;
     if (!cwd) return void this.queue.unshift({ run: run.id, event: { type: 'exit', stage, synthetic: true, code: 127, output: 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.' } });
     await this.removeCommandInput(run.id);
@@ -1133,10 +1254,19 @@ export class WorkflowRunner {
         await files.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
         if (abort.signal.aborted) return;
         this.queue.push({ run: run.id, event: { type: 'exit', stage, code, synthetic, output: output.slice(-OUTPUT_KEPT), ...(written ? { report: written } : {}) }, commandSignal: abort.signal });
-        await this.runner.run();
+        await this.through(run.id);
         if (this.commandInputs.get(run.id)?.abort === abort) this.commandInputs.delete(run.id);
+        this.onStep();
       });
     this.behind(work);
+  }
+
+  /** A command a restart held back, now that the restart did not happen: as `boot` runs it, unless the run has gone on since. */
+  private async commandAgain(id: string, stage: string): Promise<void> {
+    const run = await this.service.runs.get(id);
+    if (run?.state !== 'running' || run.at !== stage || this.commandInputs.has(id)) return;
+    this.queue.push({ run: id, event: { type: 'retry' } });
+    await this.through(id);
   }
 
   private prepareCommandScratch(): Promise<void> {
@@ -1235,7 +1365,7 @@ export class WorkflowRunner {
     let due = false;
     for (const run of await this.service.runs.list()) {
       const at = runIsMine(run, me) ? nextTimeout(run) : null;
-      if (at !== null && at <= now) this.queue.push({ run: run.id, event: { type: 'timeout' } });
+      if (at !== null && at <= now && !this.queue.some((item) => 'event' in item && item.run === run.id && item.event.type === 'timeout')) this.queue.push({ run: run.id, event: { type: 'timeout' } });
       // A wait stage whose time came (shared/workflow-steps.ts): its module passes it.
       if (runIsMine(run, me) && run.state === 'waiting' && run.wait?.until !== undefined && run.wait.until <= now) due = true;
     }
@@ -1278,6 +1408,8 @@ export class WorkflowRunner {
 }
 
 const NO_SUCH = 'There is no such run.';
+/** The store could not be read: nothing was started or changed. */
+const RUNS_UNREAD = 'Kestrel could not read its workflow runs, so nothing was done. Try again.';
 
 /**
  * A done report's card data checked against its stage's template (docs/designs/factory-cards.md): refused naming the

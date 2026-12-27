@@ -74,6 +74,8 @@ export interface DeskOptions {
   beforeJoin?: (name: string, mcp: McpServerStore) => Promise<void>;
   /** At most how often the phone's records are written (held.ts), as the app passes `PHONE_RECORDS_MS`. */
   phoneRecordsMs?: number;
+  /** How long a request to the other desk is waited for (default 400 ms). */
+  callTimeoutMs?: number;
 }
 
 /** A desk of the account: the real Connect module with a dispatcher over a real runtime, every agent a fake. */
@@ -123,7 +125,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
     bearings: bearingsAcrossSource(workspace),
     // Each computer's projects, written and read as the app does: only for the tests that need them (delegate-elsewhere/).
     ...(opts.projects ? { projects: workspace.accountProjects } : {}),
-    callTimeoutMs: 400,
+    callTimeoutMs: opts.callTimeoutMs ?? 400,
     ...(opts.phoneRecordsMs !== undefined ? { phoneRecordsMs: opts.phoneRecordsMs } : {}),
     ...(setup ? { setup } : {}),
   };

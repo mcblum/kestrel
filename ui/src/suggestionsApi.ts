@@ -3,6 +3,7 @@
 import type { RuleRow, RuleValue } from '@kestrel/navigation';
 import type { AnswerSource, StandingAnswer, TicketAnswer, TicketChange } from '@kestrel/factories';
 import { suggestionMark, type Suggestion } from '@kestrel/agent-contract/core';
+import { askUntilSettled, openCopies } from './cards/cardLeaving.ts';
 import { act, bringBackCard, call, putAwayCard, submitCard, suggestionHeld } from './store.ts';
 
 const path = (sessionId: string, suggestionId: string, action: string) => `/api/sessions/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(suggestionId)}/${action}`;
@@ -34,7 +35,8 @@ export const suggestionActions = {
       putAwayCard(mark);
       return submitCard(sessionId, 'suggestion', suggestionId, undefined, async () => {
         try {
-          return await call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' });
+          return await askUntilSettled(() => call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' }),
+            () => !openCopies(sessionId).some((cards) => cards.suggestions?.some((s) => suggestionMark(s) === mark)));
         } catch (error) {
           bringBackCard(mark);
           throw error;

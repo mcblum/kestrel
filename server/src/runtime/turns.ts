@@ -14,10 +14,10 @@ import { awaitsContinuing, chatWentOnRefusal, isClaudeChat, sessionSource } from
 import { randomUUID } from 'node:crypto';
 import type { InputAnswer } from '@kestrel/agent-contract';
 import type { DraftRefs } from '../attachments/store.ts';
-import { AGENT_LABEL, type Agent, type Session, type SessionSettings } from '@kestrel/agent-contract/core';
+import { AGENT_LABEL, type Agent, type InputCard, type Session, type SessionSettings } from '@kestrel/agent-contract/core';
 import { inboxText } from '@kestrel/agent-contract/delegation';
 import { isReadOnlyPurpose, remoteStartPermission } from '@kestrel/agent-contract/core';
-import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart } from '@kestrel/agent-contract/sessions';
+import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart, type QueuedMessage, type SessionQueue } from '@kestrel/agent-contract/sessions';
 import { anyRunning } from '@kestrel/agent-contract';
 import { Refused } from '../workspace.ts';
 import { ALREADY_TAKING, type WaitingStep } from '@kestrel/settings';
@@ -25,6 +25,9 @@ import { reattach, restartUnstarted, type BringUpHost } from './bring-up.ts';
 import { continueChat, wentOnIn } from './continue-chat.ts';
 import { continueImported, continuing } from './continue-import.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
+import { checkFolderFree } from './agent-options.ts';
+import { RESTART_HOLD_REFUSAL } from '@kestrel/settings';
+import { STOPPED_MEANWHILE } from './held-turns.ts';
 import { deliverHeld, deliverNote, sendDuringTurn } from './mid-turn.ts';
 import type { MessageFrom, NoteOutcome } from '@kestrel/agent-contract/sessions';
 import { answersLabel, claimTurn, definedChange, isWorking, sameSettings, type Live } from './record.ts';
@@ -48,6 +51,7 @@ export interface ReplyOptions {
   autopilot?: boolean;
   autopilotRun?: string;
   reviewRun?: string;
+  roundOf?: QueuedMessage['roundOf'];
   reviewTarget?: Live['reviewTarget'];
   /** A user-initiated reply written by Kestrel, such as the fix message from a pull request card. */
   composed?: boolean;
@@ -129,21 +133,57 @@ const repairStands = (flows: readonly PRWorkflowRecord[], runs: readonly Run[], 
   || runs.some(run => run.lead === sessionId && (run.state === 'running' || run.state === 'waiting') && (run.data.request as { repair?: PRWorkflowRecord['repair'] } | undefined)?.repair?.round?.id === runId);
 const isRepairRound = (runId: string): boolean => runId.startsWith(REPAIR_ROUND);
 
-/** Queued repair messages are scoped to their activation, including after a restart. */
-async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: Live): Promise<void> {
-  if (!rec.queue.items.some(item => item.autopilotRun || item.reviewRun)) return;
-  const [pilot, lists] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists()]);
-  const cancelled = (lists[sessionId] ?? []).filter(flow => flow.cancelled);
-  const runs = rec.queue.items.some(item => item.autopilotRun && isRepairRound(item.autopilotRun)) ? await host.workspace.runs.list() : [];
-  const items = rec.queue.items.filter(item => {
+type OfRun = Pick<QueuedMessage, 'autopilotRun' | 'reviewRun' | 'roundOf'>;
+const isOfRun = (item: OfRun): boolean => !!(item.autopilotRun || item.reviewRun || item.roundOf);
+
+/** Which messages still stand: one sent for a repair round, an Autopilot run or a review goes only while that is wanted and not cancelled. */
+async function standing(host: TurnHost, sessionId: string, rec: Live, messages: readonly OfRun[]): Promise<(message: OfRun) => boolean> {
+  if (!messages.some(isOfRun)) return () => true;
+  // A reviewer's round is of the review of another session's work, whose record may not be read yet after a restart.
+  const sessions = messages.some(item => item.roundOf) ? (await host.workspace.state()).sessions : [];
+  const authors = new Map(await Promise.all(sessions.filter(s => messages.some(item => item.roundOf?.authorId === s.id)).map(async s => [s.id, await host.recordFor(s)] as const)));
+  const [pilot, lists, runs] = await Promise.all([
+    host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists(),
+    messages.some(item => item.autopilotRun && isRepairRound(item.autopilotRun)) ? host.workspace.runs.list() : [],
+  ]);
+  const cancelled = (id: string) => (lists[id] ?? []).filter(flow => flow.cancelled);
+  return item => {
     if (item.autopilotRun && isRepairRound(item.autopilotRun)) return repairStands(lists[sessionId] ?? [], runs, sessionId, item.autopilotRun);
     if (item.autopilotRun) return isWanted(pilot) && pilot.runId === item.autopilotRun &&
-      !cancelled.some(flow => (flow.id && flow.id === pilot.workflowId) || (flow.autopilotRun && (flow.autopilotRun === item.autopilotRun || flow.autopilotRun === pilot.repairOf)));
-    if (item.reviewRun) return rec.review?.reviewerId === item.reviewRun && rec.review.status === 'answering' &&
-      !cancelled.some(flow => flow.reviewerId === item.reviewRun);
+      !cancelled(sessionId).some(flow => (flow.id && flow.id === pilot.workflowId) || (flow.autopilotRun && (flow.autopilotRun === item.autopilotRun || flow.autopilotRun === pilot.repairOf)));
+    if (item.reviewRun) return rec.review?.reviewerId === item.reviewRun && rec.review?.status === 'answering' &&
+      !cancelled(sessionId).some(flow => flow.reviewerId === item.reviewRun);
+    if (item.roundOf) {
+      const review = authors.get(item.roundOf.authorId)?.review;
+      return review?.reviewerId === sessionId && review.status === 'reviewing' && review.round === item.roundOf.round &&
+        !cancelled(item.roundOf.authorId).some(flow => flow.reviewerId === sessionId);
+    }
     return true;
-  });
-  if (items.length !== rec.queue.items.length) host.setQueue(sessionId, rec, { ...rec.queue, items });
+  };
+}
+
+/** Queued repair messages are scoped to their activation, including after a restart. */
+async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: Live): Promise<void> {
+  for (;;) {
+    const { queue } = rec;
+    const stands = await standing(host, sessionId, rec, queue.items);
+    // Something was added or removed while that was looked up: look again, at the queue as it is now.
+    if (rec.queue !== queue) continue;
+    const items = queue.items.filter(stands);
+    if (items.length !== queue.items.length) host.setQueue(sessionId, rec, { ...queue, items });
+    return;
+  }
+}
+
+/** Whether this message still goes: one of a round, a run or a review only while that is wanted. */
+async function stillStands(host: TurnHost, sessionId: string, rec: Live, message: OfRun): Promise<boolean> {
+  return (await standing(host, sessionId, rec, [message]))(message);
+}
+
+/** These went with the turn that began. What was queued while it was beginning stays, for the next one. */
+function taken(host: TurnHost, sessionId: string, rec: Live, queued: readonly { id: string }[]): void {
+  const left = queued.reduce((queue, { id }) => removeQueued(queue, id), rec.queue);
+  host.setQueue(sessionId, rec, queued.length > 0 && left.held ? { ...left, held: false } : left);
 }
 
 /**
@@ -154,6 +194,8 @@ async function discardCancelledRepairs(host: TurnHost, sessionId: string, rec: L
  */
 export async function reply(host: TurnHost, sessionId: string, text: string, asked: Partial<SessionSettings>, opts: ReplyOptions): Promise<'sent' | 'delivered' | 'queued'> {
   const typedByUser = !opts.notice && !opts.fromAgent;
+  // It may wait behind what a restart held: a Stop meanwhile is a Stop of this too.
+  const since = host.heldTurns.stopsOf(sessionId);
   // Asked again where the turn begins (`sendTurn`); here first, so nothing is claimed or resumed for a refused message.
   const initial = await host.sessionOrThrow(sessionId);
   const firstGuide = initial.purpose === 'onboarding';
@@ -174,13 +216,13 @@ export async function reply(host: TurnHost, sessionId: string, text: string, ask
   }
   if (!host.records.has(sessionId) && (await chatReply(host, sessionId, message, asked, opts, typedByUser))) return 'sent';
   const live = await liveSession(host, sessionId, typedByUser);
-  const send = () => replyTo(host, live, message, asked, opts, typedByUser);
+  const send = (session: Session, letNext: () => void) => replyTo(host, { ...live, session }, message, asked, opts, typedByUser, since, letNext);
   // A wake for the inbox is the one thing that does not wait for a wake (delegation.ts `wake`).
-  return opts.inbox ? send() : claimTurn(host, sessionId, live.rec, send);
+  return opts.inbox ? send(live.session, () => undefined) : claimTurn(host, sessionId, live.rec, send);
 }
 
 /** `reply`, once the session's record is there and no wake is starting a turn in it. */
-async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<ReturnType<typeof liveSession>>, message: string, asked: Partial<SessionSettings>, opts: ReplyOptions, typedByUser: boolean): Promise<'sent' | 'delivered' | 'queued'> {
+async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<ReturnType<typeof liveSession>>, message: string, asked: Partial<SessionSettings>, opts: ReplyOptions, typedByUser: boolean, since: number, letNext: () => void): Promise<'sent' | 'delivered' | 'queued'> {
   const sessionId = session.id;
   const change = carried ? carriedChange(asked, session) : asked;
   // The card these words may start is the one waiting when the user sent them, whenever they reach the agent.
@@ -191,32 +233,30 @@ async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<Return
   // workstream back to the sidebar, and makes a complete one active (shared/workstreams.ts).
   if (isUserReply(opts)) await host.delegation.resumeWorkstreamOf(sessionId, (text, level) => host.notice(sessionId, text, level));
   if (opts.reviewTarget) {
+    // Autopilot looks at its watched reviews again after the restart: nothing of this one is kept.
+    if (host.heldTurns.holds(sessionId)) throw new Refused(RESTART_HOLD_REFUSAL);
     if (isWorking(rec) || rec.queue.items.length || session.state !== 'done' || session.review?.watch?.id !== opts.reviewTarget.watchId) throw new Refused('The review session is busy or its watch ended.');
     const target = opts.reviewTarget;
     if (!await host.workspace.updateReviewWatch(sessionId, target.watchId, mark => ({ ...mark, sha: target.sha, base: target.base }))) throw new Refused('The review watch ended.');
-    await sendTurn(host, session, rec, [{ text: message, composed: true }], {}, false, false, target);
+    if (!(await sendTurn(host, session, rec, [{ text: message, composed: true }], {}, false, since, false, target))) throw new Refused(STOPPED_MEANWHILE);
     return 'sent';
   }
-  if (opts.autopilotRun && isRepairRound(opts.autopilotRun)) {
-    const [lists, runs] = await Promise.all([host.workspace.prWorkflowLists(), host.workspace.runs.list()]);
-    if (!repairStands(lists[sessionId] ?? [], runs, sessionId, opts.autopilotRun)) return 'sent';
-  } else if (opts.autopilotRun) {
-    const [pilot, lists] = await Promise.all([host.workspace.autopilot(sessionId), host.workspace.prWorkflowLists()]);
-    if ((lists[sessionId] ?? []).some(flow => flow.cancelled && ((flow.id && flow.id === pilot?.workflowId) || (flow.autopilotRun && (flow.autopilotRun === opts.autopilotRun || flow.autopilotRun === pilot?.repairOf))))) return 'sent';
-    if (!isWanted(pilot) || pilot.runId !== opts.autopilotRun) return 'sent';
-  }
+  if (opts.autopilotRun && !(await stillStands(host, sessionId, rec, opts))) return 'sent';
   if (opts.reviewRun && (rec.review?.reviewerId !== opts.reviewRun || rec.review.status !== 'answering')) {
     throw new Refused('This review has ended.');
   }
   if (isWorking(rec)) {
+    // It starts no turn: it goes into the one that runs, or behind it.
+    letNext();
     if (opts.notice) throw new Refused('The agent is still working. Wait for it to finish, or stop it first.');
     const attachments = host.attachments.claim(sessionId, opts.draft);
     // The user's own words go into the running turn; another session's wait for it to end.
-    if (opts.autopilotRun || opts.reviewRun) {
+    if (isOfRun(opts)) {
       host.setQueue(sessionId, rec, enqueue(rec.queue, {
         id: `queued-${randomUUID()}`, text: message, change, attachments, fromAgent: true,
         ...(opts.autopilotRun ? { autopilotRun: opts.autopilotRun } : {}),
         ...(opts.reviewRun ? { reviewRun: opts.reviewRun } : {}),
+        ...(opts.roundOf ? { roundOf: opts.roundOf } : {}),
       }));
       return 'queued';
     }
@@ -234,10 +274,30 @@ async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<Return
   }
   if (opts.notice) {
     if (opts.inbox && rec.inbox.length === 0) return 'sent';
-    await sendTurn(host, session, rec, [{ text: message }], {}, opts.inbox ? 'inbox' : true);
-    return 'sent';
+    if (host.heldTurns.holds(sessionId)) {
+      // Kestrel's own question to the agent (a summary for a move) has no later: who asked goes on without it.
+      if (!opts.inbox) throw new Refused(RESTART_HOLD_REFUSAL);
+      // A stopped session comes this far only by the user's own approval (`Delegation.mayWake`), which still stands after the restart.
+      await host.heldTurns.hold({ kind: 'wake', sessionId, ...(session.stopped ? { resume: true as const } : {}) }, host.upkeep.recordWrite(sessionId, rec));
+      return 'queued';
+    }
+    if (await sendTurn(host, session, rec, [{ text: message }], {}, opts.inbox ? 'inbox' : true, since)) return 'sent';
+    // Stopped on the way: the news is still in its inbox, for its next turn. A question has no later.
+    if (!opts.inbox) throw new Refused(STOPPED_MEANWHILE);
+    return 'queued';
   }
-  await discardCancelledRepairs(host, sessionId, rec);
+  // Looked at and admitted in one step: a restart either sees this turn starting or finds it held.
+  const admitted = host.heldTurns.holds(sessionId) ? null : host.admitTurn(sessionId, session.agent);
+  try {
+    return await beginReply(host, { rec, session }, message, change, opts, startable, admitted === null, since, letNext);
+  } finally {
+    admitted?.();
+  }
+}
+
+/** The message begins a turn, with whatever waited in the queue; or, `held`, waits there for the restart that is about to happen. Stopped after `since`, it waits there for the user. */
+async function beginReply(host: TurnHost, { rec, session }: { rec: Live; session: Session }, message: string, change: Partial<SessionSettings>, opts: ReplyOptions, startable: string | undefined, held: boolean, since: number, letNext: () => void): Promise<'sent' | 'queued'> {
+  const sessionId = session.id;
   // A time limit that comes with the message (a scheduled job going on in its last session, whose limit was changed)
   // is the limit of the turn it starts. Kept here, before the turn reads its limit: the queue carries only what the
   // user can choose, and a time limit is no reason to restart the agent.
@@ -246,11 +306,51 @@ async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<Return
     host.emitLive(sessionId, { settings: rec.settings });
     host.upkeep.schedulePersist(sessionId, rec);
   }
-  const all = takeAll(rec.queue, { text: message, change, attachments: host.attachments.claim(sessionId, opts.draft), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed, startable });
-  const owner = rec.queue.items.every(item => item.autopilotRun === opts.autopilotRun) ? opts.autopilotRun : undefined;
-  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser && !opts.relay, undefined, owner);
-  host.setQueue(sessionId, rec, all.queue);
-  return 'sent';
+  // Not claimed before it is known to go: a refusal leaves the files in the box they were added to.
+  let attachments: ReturnType<typeof host.attachments.claim> | undefined;
+  const claimed = () => (attachments ??= host.attachments.claim(sessionId, opts.draft));
+  for (;;) {
+    await discardCancelledRepairs(host, sessionId, rec);
+    const stopped = host.heldTurns.stopsOf(sessionId) !== since;
+    // One of a round, a run or a review that is over by now is not kept for anybody.
+    if (stopped && !(await stillStands(host, sessionId, rec, opts))) return 'sent';
+    if (held || stopped) {
+      if (!stopped) {
+        // It starts no turn, and may wait for the held one that is beginning.
+        letNext();
+        // Taken now, it would begin beside another session's turn, or be turned away after the restart.
+        await checkFolderFree(host, session);
+      }
+      const item: QueuedMessage = {
+        id: `queued-${randomUUID()}`, text: message, change, attachments: claimed(),
+        ...(opts.fromAgent ? { fromAgent: true as const } : {}), ...(opts.from ? { from: opts.from } : {}),
+        ...(opts.autopilot || opts.composed ? { byKestrel: true as const } : {}), ...(startable ? { startable } : {}),
+        ...(opts.autopilotRun ? { autopilotRun: opts.autopilotRun } : {}), ...(opts.reviewRun ? { reviewRun: opts.reviewRun } : {}),
+        ...(opts.roundOf ? { roundOf: opts.roundOf } : {}),
+      };
+      try {
+        // Said at once, without a place among what a restart holds: the next message would wait behind that.
+        host.heldTurns.refuseStopped(sessionId, since);
+        await holdQueue(host, sessionId, rec, (queue) => enqueue(queue, item), since, opts.relay === true);
+      } catch (error) {
+        // Another session is refused, and its message was never in the queue. The user's own words go there for them to send.
+        if (opts.fromAgent) throw error;
+        host.setQueue(sessionId, rec, enqueue(rec.queue, item));
+        keepQueued(host, sessionId, error);
+      }
+      return 'queued';
+    }
+    const queued = rec.queue.items;
+    const all = takeAll(rec.queue, { text: message, change, attachments: claimed(), fromAgent: opts.fromAgent, from: opts.from, byKestrel: opts.autopilot || opts.composed, startable });
+    const owner = queued.every(item => item.autopilotRun === opts.autopilotRun) ? opts.autopilotRun : undefined;
+    if (await sendTurn(host, session, rec, all.parts, all.change, false, since, all.byUser && !opts.relay, undefined, owner, [...queued, opts])) {
+      taken(host, sessionId, rec, queued);
+      return 'sent';
+    }
+    // Cancelled or stopped on the way: what was queued stays queued. When only a queued round was cancelled, this message
+    // goes without it; after a Stop it joins the queue, for the user.
+    if (!(await stillStands(host, sessionId, rec, opts))) return 'sent';
+  }
 }
 
 /**
@@ -260,6 +360,7 @@ async function replyTo(host: TurnHost, { rec, session, carried }: Awaited<Return
  */
 export async function note(host: TurnHost, sessionId: string, text: string, from: MessageFrom): Promise<NoteOutcome> {
   const { rec } = await liveSession(host, sessionId);
+  await host.heldTurns.begun(sessionId);
   const item = { id: `note-${randomUUID()}`, text, fromAgent: true as const, from };
   if (isWorking(rec)) {
     if (await deliverNote(host.midTurn, sessionId, rec, item)) return 'delivered';
@@ -271,22 +372,62 @@ export async function note(host: TurnHost, sessionId: string, text: string, from
   return 'next-turn';
 }
 
-/** Send what is queued now, as one turn: "Send now" after a stop, a failure or a restart. */
-export async function sendQueued(host: TurnHost, sessionId: string): Promise<void> {
-  const { session, rec } = await liveSession(host, sessionId);
-  await claimTurn(host, sessionId, rec, () => sendQueuedTo(host, session, rec));
+/**
+ * The session's queue goes once Kestrel is back (runtime/held-turns.ts), with `change` made to it. The change is stored
+ * in one write with the held list and is in the queue only after that: one that is not stored was never there, so no
+ * turn that begins meanwhile takes it along.
+ */
+async function holdQueue(host: TurnHost, sessionId: string, rec: Live, change: (queue: SessionQueue) => SessionQueue, since: number, relay = false): Promise<void> {
+  const record = host.upkeep.recordWrite(sessionId, rec, () => ({ queue: change(rec.queue) }));
+  await host.heldTurns.hold({ kind: 'queue', sessionId, ...(relay ? { relay: true as const } : {}) }, record, () => host.setQueue(sessionId, rec, change(rec.queue)), since);
+  // A save asked for while that was being written had the queue without it: written again before anyone is told it is kept.
+  await host.upkeep.flush(sessionId, rec).catch((error: unknown) => {
+    console.error('[kestrel] could not store a session again', sessionId, error);
+    host.upkeep.schedulePersist(sessionId, rec);
+  });
 }
 
-async function sendQueuedTo(host: TurnHost, session: Session, rec: Live): Promise<void> {
+/** What a restart held for this session begins: its queue as one turn, or behind the turn that is already running. */
+export async function deliverHeldQueue(host: TurnHost, sessionId: string, relay: boolean): Promise<void> {
+  const since = host.heldTurns.stopsOf(sessionId);
+  try {
+    const { rec } = await liveSession(host, sessionId);
+    await claimTurn(host, sessionId, rec, async (session, letNext) => {
+      await discardCancelledRepairs(host, sessionId, rec);
+      if (rec.queue.items.length === 0) return; // taken back meanwhile, or cancelled
+      if (isWorking(rec)) return host.setQueue(sessionId, rec, { ...rec.queue, held: false });
+      await sendQueuedTo(host, session, rec, since, letNext, relay);
+    });
+  } catch (error) {
+    keepQueued(host, sessionId, error);
+  }
+}
+
+/** Send what is queued now, as one turn: "Send now" after a stop, a failure or a restart. */
+export async function sendQueued(host: TurnHost, sessionId: string): Promise<void> {
+  const since = host.heldTurns.stopsOf(sessionId);
+  const { rec } = await liveSession(host, sessionId);
+  await claimTurn(host, sessionId, rec, (session, letNext) => sendQueuedTo(host, session, rec, since, letNext));
+}
+
+async function sendQueuedTo(host: TurnHost, session: Session, rec: Live, since: number, letNext: () => void, relay = false): Promise<void> {
   const sessionId = session.id;
   await discardCancelledRepairs(host, sessionId, rec);
+  host.heldTurns.refuseStopped(sessionId, since);
   if (rec.queue.items.length === 0) throw new Refused('Nothing is queued.');
   if (isWorking(rec)) throw new Refused('The agent is still working. Queued messages go when this turn ends.');
+  if (host.heldTurns.holds(sessionId)) {
+    letNext();
+    return holdQueue(host, sessionId, rec, (queue) => ({ ...queue, held: false }), since, relay);
+  }
+  const queued = rec.queue.items;
   const all = takeAll(rec.queue);
   const firstRun = rec.queue.items[0]?.autopilotRun;
   const owner = firstRun && rec.queue.items.every(item => item.autopilotRun === firstRun) ? firstRun : undefined;
-  await sendTurn(host, session, rec, all.parts, all.change, false, all.byUser, undefined, owner);
-  host.setQueue(sessionId, rec, all.queue);
+  if (await sendTurn(host, session, rec, all.parts, all.change, false, since, all.byUser && !relay, undefined, owner, queued)) return taken(host, sessionId, rec, queued);
+  // A round among them was cancelled on the way: the others go without it. After a Stop none goes (`refuseStopped`).
+  await discardCancelledRepairs(host, sessionId, rec);
+  if (rec.queue.items.length > 0) await sendQueuedTo(host, session, rec, since, letNext, relay);
 }
 
 /** Drop one queued message before it is sent. */
@@ -305,24 +446,31 @@ export async function flushQueue(host: TurnHost, id: string): Promise<void> {
   try {
     await sendQueued(host, id);
   } catch (error) {
-    const rec = host.records.get(id);
-    if (rec) host.setQueue(id, rec, afterTurn(rec.queue, 'failed'));
-    host.notice(id, `Your queued messages were not sent: ${error instanceof Error ? error.message : String(error)} They are still queued.`, 'error');
+    keepQueued(host, id, error);
   }
 }
 
+/** The queue could not be sent: it waits for the user, and says why. */
+function keepQueued(host: TurnHost, id: string, error: unknown): void {
+  const rec = host.records.get(id);
+  if (rec) host.setQueue(id, rec, afterTurn(rec.queue, 'failed'));
+  host.notice(id, `Your queued messages were not sent: ${error instanceof Error ? error.message : String(error)} They are still queued.`, 'error');
+}
+
 /** Start a turn on an idle session: the user's message(s), or a notice from Kestrel. `byUser`: the user wrote any of it. */
-/** The one place a turn begins: refused, before anything is changed, while a restart holds the computer (`admitTurn`). */
-async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser = false, reviewTarget?: Live['reviewTarget'], autopilotRun?: string): Promise<void> {
+/** The one place a turn begins. Its callers have asked whether a restart holds it (`heldTurns.holds`): one that came this far goes. `since`: where the session's stops stood when it was asked for. False: it was stopped after that, or a round among `messages` was cancelled, and nothing was sent. */
+async function sendTurn(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', since: number, byUser = false, reviewTarget?: Live['reviewTarget'], autopilotRun?: string, messages: readonly OfRun[] = []): Promise<boolean> {
+  // Stopped before it touched anything: another may have begun since.
+  if (host.heldTurns.stopsOf(session.id) !== since) return false;
   const admitted = host.admitTurn(session.id, session.agent);
   try {
-    await sendAdmitted(host, session, rec, parts, change, notice, byUser, reviewTarget, autopilotRun);
+    return await sendAdmitted(host, session, rec, parts, change, notice, since, byUser, reviewTarget, autopilotRun, messages);
   } finally {
     admitted();
   }
 }
 
-async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', byUser: boolean, reviewTarget: Live['reviewTarget'], autopilotRun?: string): Promise<void> {
+async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: OutgoingPart[], change: Partial<SessionSettings>, notice: boolean | 'inbox', since: number, byUser: boolean, reviewTarget: Live['reviewTarget'], autopilotRun?: string, messages: readonly OfRun[] = []): Promise<boolean> {
   const sessionId = session.id;
   rec.timeoutMinutes = rec.settings.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();
   rec.reviewTarget = reviewTarget;
@@ -344,6 +492,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   if (!freshThread && !restarting && !rec.handle) rec.handle = await reattach(host, session, rec);
   // Register only work that starts in this turn. Queued work is reported when its own turn ends.
   let asked = false;
+  const before = { askers: [...rec.askers], recordAskers: [...rec.recordAskers], asks: rec.asks ?? [] };
   for (const { from } of parts) {
     if (from?.kind !== 'work') continue;
     asked = true;
@@ -360,9 +509,36 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   // crash from here on must still be able to tell them the turn was cut off (`interruptAfterRestart`), and whoever
   // sent a request is answered only after this (delegation.ts `workFor`).
   if (asked) await host.workspace.setDetail(sessionId, { askers: rec.askers, recordAskers: rec.recordAskers, asks: rec.asks ?? [] });
-  if (restarting) return restartUnstarted(host, session, rec, parts);
+  // The one place a round is asked about right before it begins.
+  const cancelled = async () => !messages.every(await standing(host, sessionId, rec, messages));
+  // Read in the same step as what it lets begin: a Stop is counted at once, whatever else it still has to do.
+  const stopped = () => host.heldTurns.stopsOf(sessionId) !== since;
+  // Not sent after all: the queued requests among them have not started.
+  const takeBack = async () => {
+    Object.assign(rec, before);
+    if (asked) await host.workspace.setDetail(sessionId, before);
+    if (stopped()) {
+      rec.stopped = true;
+      await host.workspace.setState(sessionId, 'done', await host.delegation.doneNote(sessionId, true), { ...ACTIVITY, stopped: true });
+    }
+    return false;
+  };
+  if (restarting) {
+    // From here the messages are part of the first prompt, which goes once the agent has started.
+    if ((await cancelled()) || stopped()) return takeBack();
+    return (await restartUnstarted(host, session, rec, parts, stopped)) || takeBack();
+  }
   await host.delegation.beforePrompt(sessionId);
+  if (stopped()) return takeBack();
   await host.workspace.setState(sessionId, 'running', 'Working…', { ...ACTIVITY, byUser: rec.turnByUser });
+  // The last thing awaited: from here to the agent nothing else waits, so nothing can be cancelled in between.
+  if ((await cancelled()) || stopped()) {
+    await takeBack();
+    if (stopped()) return false;
+    const idle = session.state !== 'running';
+    await host.workspace.setState(sessionId, idle ? session.state : 'done', idle ? session.note : await host.delegation.doneNote(sessionId, rec.stopped === true), { stopped: idle ? session.stopped : rec.stopped === true });
+    return false;
+  }
   // Recorded completions ride along with a turn that would happen anyway.
   const recordedReports = rec.recordedReports.splice(0);
   const recorded = recordedReports.join('\n');
@@ -399,6 +575,7 @@ async function sendAdmitted(host: TurnHost, session: Session, rec: Live, parts: 
   } else {
     rec.handle!.send(prompt, attachments);
   }
+  return true;
 }
 
 /** The words a compaction starts with: the line in the conversation and the session's status. */
@@ -420,16 +597,25 @@ export async function compactTurn(host: TurnHost, sessionId: string): Promise<vo
 }
 
 async function compactAdmitted(host: TurnHost, sessionId: string): Promise<void> {
-  const { session, rec } = await liveSession(host, sessionId);
-  await claimTurn(host, sessionId, rec, () => compactNow(host, session, rec));
+  const since = host.heldTurns.stopsOf(sessionId);
+  const { rec } = await liveSession(host, sessionId);
+  await claimTurn(host, sessionId, rec, (session) => {
+    host.heldTurns.refuseStopped(sessionId, since);
+    return compactNow(host, session, rec, since);
+  });
 }
 
-async function compactNow(host: TurnHost, session: Session, rec: Live): Promise<void> {
+async function compactNow(host: TurnHost, session: Session, rec: Live, since: number): Promise<void> {
   const sessionId = session.id;
   // A card first: a turn waiting on one is also working, and the card is what the user can act on.
   if (rec.pendingInput.size > 0) throw new Refused('This session is waiting on your answer to a card. Answer it first, then compact.');
   if (isWorking(rec)) throw new Refused('The agent is working. Compact once this turn ends, or stop it first.');
   if (!rec.agentSessionId) throw new Refused('This conversation has not started yet, so there is nothing to compact.');
+  if (host.heldTurns.holds(sessionId)) {
+    // A turn held here comes first and is under way when this would begin: the same answer as behind a running one.
+    if (host.heldTurns.hasTurn(sessionId)) throw new Refused('A message is waiting to go to the agent. Compact once this turn ends, or stop it first.');
+    return host.heldTurns.hold({ kind: 'compact', sessionId });
+  }
   rec.timeoutMinutes = rec.settings.dispatchedTimeoutMinutes ?? await host.workspace.sessionTimeoutMinutes();
   // Settings Kestrel changed while the last turn ran take effect now, as for any turn.
   if (rec.rebuild) rebuild(host, session, rec);
@@ -437,6 +623,11 @@ async function compactNow(host: TurnHost, session: Session, rec: Live): Promise<
   const handle = rec.handle;
   if (!handle.compact) throw new Refused(`${AGENT_LABEL[session.agent]} cannot compact a conversation from Kestrel.`);
   await host.workspace.setState(sessionId, 'running', `${COMPACTING}…`, ACTIVITY);
+  if (host.heldTurns.stopsOf(sessionId) !== since) {
+    rec.stopped = true;
+    await host.workspace.setState(sessionId, 'done', await host.delegation.doneNote(sessionId, true), { ...ACTIVITY, stopped: true });
+    throw new Refused(STOPPED_MEANWHILE);
+  }
   rec.stopped = false;
   rec.turnByUser = true;
   rec.endedForUser = false;
@@ -565,6 +756,19 @@ export async function answerCard(host: TurnHost, sessionId: string, requestId: s
     // A cancellation never carries the choices or text of a concurrent affirmative submission.
     answer = { optionId: decline?.id, text: 'Cancelled', cancelled: true };
   }
+  // The turn is over and a restart is about to happen: what was approved is carried out once, after it, not cut off part way.
+  const own = !!rec && openCard?.kestrel === true && !isWorking(rec);
+  if (own && host.heldTurns.holds(sessionId)) return host.heldTurns.hold({ kind: 'answer', sessionId, requestId, answer });
+  // Admitted in the same step, and until it is carried out: the restart's last look waits for it, or finds it under way (`WaitingSteps.carriedOut`).
+  const admitted = own ? host.admitTurn() : null;
+  try {
+    await answerNow(host, sessionId, rec, requestId, answer, waiting, openCard);
+  } finally {
+    admitted?.();
+  }
+}
+
+async function answerNow(host: TurnHost, sessionId: string, rec: Live | undefined, requestId: string, answer: InputAnswer, waiting: ((choice: string | null) => void) | undefined, openCard: InputCard | undefined): Promise<void> {
   const stored = rec && !waiting && openCard?.kestrel ? await host.steps.find(sessionId, requestId) : null;
   const choice = openCard?.options.find((option) => option.id === answer.optionId)?.id ?? null;
   if (rec && stored?.status === 'waiting') {

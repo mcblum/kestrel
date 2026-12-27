@@ -71,6 +71,8 @@ export interface NodeUpdateFacts {
   busy: NodeBusy;
   /** The version that last failed, or null. */
   failed: FailedUpdate | null;
+  /** The version fetched, checked and unpacked beside the one that runs, so that moving to it is only the restart; null while there is none. */
+  prepared: string | null;
   /** It runs under its systemd user unit: the only way an update restarts it. */
   service: boolean;
   /** An update to this version was started and has not ended. */
@@ -82,13 +84,17 @@ export type NodeStayWhy = 'not-a-node' | 'no-desktop' | 'current' | 'updating' |
 
 export type NodeUpdateStep =
   | { do: 'stay'; why: NodeStayWhy; to?: string; reason?: string }
+  /** Get it ready while the node works on; `busy` is what holds the restart back now. */
+  | { do: 'prepare'; to: string; busy: NodeBusy }
   | { do: 'wait'; to: string; busy: NodeBusy }
+  /** Restart into it, once a last look behind the closed gate still finds the node idle (node-update/updater.ts). */
   | { do: 'update'; to: string };
 
-const isBusy = (b: NodeBusy): boolean => b.sessions.length > 0 || b.clones > 0 || b.pushes > 0;
+export const isBusy = (b: NodeBusy): boolean => b.sessions.length > 0 || b.clones > 0 || b.pushes > 0;
 
 /**
- * What the node does now: stay (and why), wait for its work (naming it), or update to a version. Never on a desktop,
+ * What the node does now: stay (and why), get the version ready beside the one that runs (whatever is under way), wait
+ * for its work (naming it), or update to it. Never on a desktop,
  * never to a version no desktop runs, never down. A version that failed is not tried again until Update now; one with
  * no build for a node is not a target until then either. Update now waits only for running turns.
  */
@@ -103,6 +109,7 @@ export function nodeUpdateStep(f: NodeUpdateFacts): NodeUpdateStep {
   if (!f.on && !f.asked) return { do: 'stay', why: 'off', to };
   if (!f.service) return { do: 'stay', why: 'no-service', to };
   const busy = f.asked ? { sessions: f.busy.sessions, clones: 0, pushes: 0 } : f.busy;
+  if (f.prepared !== to) return { do: 'prepare', to, busy };
   if (isBusy(busy)) return { do: 'wait', to, busy };
   return { do: 'update', to };
 }
@@ -117,6 +124,8 @@ export interface NodeUpdateNote {
   reason?: string;
   /** Waiting: what it waits for. */
   busy?: NodeBusy;
+  /** Waiting: the version is still being fetched and unpacked. An older reader leaves it out and says only what it waits for. */
+  preparing?: true;
 }
 
 /** Why a node that is behind its desktops moves only by hand, in words for every screen. */
@@ -126,6 +135,7 @@ export const HELD_NO_SERVICE = 'It runs without its service, so it moves only by
 /** The note the node publishes for a step, or null when there is nothing to say (it is on its desktops' version). */
 export function noteOfStep(step: NodeUpdateStep): NodeUpdateNote | null {
   if (step.do === 'update') return { to: step.to, state: 'updating' };
+  if (step.do === 'prepare') return { to: step.to, state: 'waiting', busy: step.busy, preparing: true };
   if (step.do === 'wait') return { to: step.to, state: 'waiting', busy: step.busy };
   if (!step.to) return null;
   switch (step.why) {
@@ -153,7 +163,7 @@ export const INSTALL_NO_BUNDLE_EXIT = 4;
 /** "0.0.35 has no build for worker nodes." */
 export const noBuildText = (version: string): string => `${version} has no build for worker nodes.`;
 
-/** What a start is refused with while a node updates. */
+/** Why another computer does not send a start to a node that is restarting into its update: it would not be answered. The node itself refuses none. */
 export const updatingRefusal = (name: string, to: string): string => `${name} is updating to ${to}. Try again in a minute.`;
 
 /** "its sessions", "its clones and pushes": what a waiting node waits for, in a few words. */
@@ -172,6 +182,7 @@ export function nodeUpdateLine(name: string, version: string | null, note: NodeU
   const on = version ? `${name} is on ${version}` : name;
   switch (note.state) {
     case 'waiting':
+      if (note.preparing) return `${on}; it is getting ${note.to} ready${note.busy && isBusy(note.busy) ? `, and updates when ${waitedFor(note.busy)} finish.` : '.'}`;
       return `${on}; it updates to ${note.to} when ${waitedFor(note.busy)} finish.`;
     case 'updating':
       return `${name} is updating to ${note.to}.`;
@@ -187,7 +198,7 @@ export function nodeUpdateLine(name: string, version: string | null, note: NodeU
 /** Whether Update now has something to do: a node behind its desktops that is not updating already. */
 export const canUpdateNow = (note: NodeUpdateNote | null | undefined): boolean => note !== null && note !== undefined && note.state !== 'updating';
 
-/** What `node.update` answers: the version it moves to, whether it started, and the turns it waits for. */
+/** What `node.update` answers: the version it moves to, whether it started (getting it ready, or restarting into it, with nothing to wait for), and the turns it waits for. */
 export interface UpdateNowAnswer {
   to: string | null;
   started: boolean;
@@ -206,5 +217,5 @@ export function asNodeUpdateNote(raw: unknown): NodeUpdateNote | null {
   const b = typeof r.busy === 'object' && r.busy !== null ? (r.busy as Record<string, unknown>) : null;
   const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
   const busy = b ? { sessions: Array.isArray(b.sessions) ? b.sessions.filter((s): s is string => typeof s === 'string').slice(0, 20).map((s) => s.slice(0, 200)) : [], clones: count(b.clones), pushes: count(b.pushes) } : undefined;
-  return { to: r.to, state: r.state as NodeUpdateState, ...(reason !== undefined ? { reason } : {}), ...(busy ? { busy } : {}) };
+  return { to: r.to, state: r.state as NodeUpdateState, ...(reason !== undefined ? { reason } : {}), ...(busy ? { busy } : {}), ...(r.state === 'waiting' && r.preparing === true ? { preparing: true as const } : {}) };
 }

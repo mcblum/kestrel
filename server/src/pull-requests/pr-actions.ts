@@ -33,7 +33,8 @@ import type { HostKind } from '@kestrel/agent-contract/core';
 export interface PRActionDeps {
   workspace: Workspace;
   publish(session: SessionView, form: PRForm, branch?: string, how?: PublishHow): Promise<{ number: number; host: HostKind }>;
-  ready(session: SessionView, url: string, host: HostKind): Promise<void>;
+  /** `wanted` is asked right before the host is written to; it throws `NotAllowed` when that says no. */
+  ready(session: SessionView, url: string, host: HostKind, wanted: () => Promise<boolean>): Promise<void>;
   /** Start the session's review for `flow`, with its choices (ask before fixing, merge after). */
   review(session: SessionView, comment: boolean, flow: PRWorkflowRecord): Promise<Review>;
   reviewState(session: SessionView, savedReviewer?: string): Promise<{ review: Review | null; held: boolean; savedFindings?: boolean; problem?: string }>;
@@ -44,6 +45,8 @@ export interface PRActionDeps {
   /** What the user lets the run behind `flow.grant` do now; asked right before each step that rests on it. */
   granted?(grant: RunGrant): Promise<Pick<RunPolicy, 'open' | 'autopilot' | 'merge'>>;
   cancelOwned?(id: string, flow: PRWorkflowRecord): Promise<void>;
+  /** A cancelled workflow still has something under way: stopped in a lane of its own (cancel-cleanup.ts), never waited for here. */
+  cleanUp?(runId: string): void;
   /** A person's Stop of the run from Factories: the card's cancel (workflow.ts, `stopRun`). */
   stopRun?(run: Run, reason: string): Promise<void>;
   /** `connectGuard`: the workflow was started or resumed over Kestrel Connect, so the device's rule applies. */
@@ -105,10 +108,18 @@ export function eventOf(flow: PRWorkflowRecord, next: PRWorkflowRecord, stage: s
 }
 
 export class PRActions implements WorkflowActions {
+  /** The step of each workflow being looked at or carried out now. */
+  private readonly underWay = new Map<string, Promise<void>>();
+
   constructor(private readonly deps: PRActionDeps) {}
 
   handles(run: Run): boolean {
     return isPRRun(run);
+  }
+
+  /** The look at this workflow under way now; it settles, never rejects, when the look is over. */
+  stepUnderWay(id: string): Promise<void> | undefined {
+    return this.underWay.get(id);
   }
 
   controlRefusal(): string {
@@ -133,7 +144,15 @@ export class PRActions implements WorkflowActions {
     for (const run of runs) if (run.lead) byLead.set(run.lead, [...(byLead.get(run.lead) ?? []), run]);
     for (const session of state.sessions) {
       const ids = (byLead.get(session.id) ?? []).sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1)).map((run) => run.id);
-      for (const id of ids) await this.look(session, id, send);
+      for (const id of ids) {
+        const look = this.look(session, id, send);
+        this.underWay.set(id, look.catch(() => undefined));
+        try {
+          await look;
+        } finally {
+          this.underWay.delete(id);
+        }
+      }
     }
   }
 
@@ -155,8 +174,9 @@ export class PRActions implements WorkflowActions {
     const note = (data: RunData) => send(id, { type: 'note', data }).catch(() => null);
     if (flow.cancelled) {
       if (!flow.cancellationPending && !flow.reviewerId && !flow.autopilotRun) return;
-      await this.deps.cancelOwned?.(session.id, flow);
-      await note({ reviewerId: undefined, autopilotRun: undefined, cancellationPending: undefined, repair: undefined });
+      // This look carries out no step, so the clean-up has nothing of it to wait for.
+      this.underWay.delete(id);
+      this.deps.cleanUp?.(id);
       return;
     }
     // A merge is noted once, whatever step the workflow is on and after it has finished or stopped: the card above the
@@ -355,7 +375,9 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
       if (step === 'ci' && isWanted(ap) && ap.number === number && ap.workflowId !== flow.id) return save({ autopilotRun: ap.runId, retry: undefined, status: 'working', line: PR_STEPS.ci });
       return needs(GRANT_TAKEN_BACK);
     }
-    const started = await deps.autopilot(session.id, merge && (await allows('merge')), watch, number, flow.id);
+    const merges = merge && (await allows('merge'));
+    if (!(await still())) return;
+    const started = await deps.autopilot(session.id, merges, watch, number, flow.id);
     const runId = started ?? (await workspace.autopilot(session.id))?.runId;
     if (!runId) throw new Error('Autopilot did not start.');
     await save({ autopilotRun: runId, retry: undefined });
@@ -380,11 +402,14 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
       ...(repair || flow.retry ? { again: repair ? { since: repair.since } : {} } : {}),
       ...(repair?.check?.hook ? { guard: repair.check.hook } : {}),
       ...(skip ? { skip: { commit: skip.commit, hook: skip.hook } } : {}),
-      ...(flow.grant ? { allowed: () => allows('open') } : {}),
+      // Asked again right before each write to the host: cancelled between the push and the request, none is opened.
+      // Whether it was cancelled is read last: nothing is awaited between that and the write.
+      allowed: async () => (await allows('open')) && (await still()),
     }).catch((error: unknown) => {
       if (error instanceof NotAllowed) return null;
       throw error;
     });
+    if (!opened && !(await still())) return;
     if (!opened) return void (await needs(OPENING_TAKEN_BACK));
     await next({ ...opened, branch: prepared.branch, title: prepared.form.title, form: undefined }, skip);
   } else if (step === 'review') {
@@ -432,7 +457,14 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
     }
   } else if (step === 'ready' && flow.number !== undefined && flow.host) {
     if (!pr) return;
-    if (pr.state === 'draft') await deps.ready(session, pr.url, flow.host);
+    if (!(await still())) return;
+    if (pr.state === 'draft') {
+      const cancelled = await deps.ready(session, pr.url, flow.host, still).then(() => false, (error: unknown) => {
+        if (error instanceof NotAllowed) return true;
+        throw error;
+      });
+      if (cancelled) return;
+    }
     await next();
   } else if (flow.retry && (step === 'ci' || step === 'merge' || step === 'pipeline') && flow.number !== undefined) {
     if (!pr) return;
@@ -484,6 +516,7 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
     else if (ap.stopped) await blocked(ap.stopped);
     else await save({ status: 'working', line: PR_STEPS.pipeline });
   } else if (step === 'complete' && session.state !== 'running' && session.state !== 'attention') {
+    if (!(await still())) return;
     await next({ completion: await deps.complete(session.id, flow.connectGuard === true) });
   }
 }

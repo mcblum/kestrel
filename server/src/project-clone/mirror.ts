@@ -16,7 +16,7 @@
 //   names such a project clones it first through `cloneNamed`.
 //
 // The log never names a project or a path (9.1): counts only.
-import { execFile } from 'node:child_process';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
@@ -31,6 +31,7 @@ import type { WorktreeWork } from '../shared/node-uninstall.ts';
 import { CLONE_DISK_MIN_BYTES, cloneRefusal, isKeptOff, lowDiskRefusal, notClonedRows, type NotClonedRow } from '@kestrel/agent-contract/projects';
 import { fetchDue, keptReason, leavingClone, MIRROR_CLONES_AT_ONCE, mirrorOrder } from '../shared/project-mirror.ts';
 import type { Workspace } from '../workspace.ts';
+import { RESTART_HOLD_REFUSAL } from '@kestrel/settings';
 import { checkClone } from './checks.ts';
 import type { NodeProjectPrefsStore } from './prefs.ts';
 import type { Background } from '../background/registry.ts';
@@ -42,10 +43,9 @@ export const MIRROR_FETCH_TIMEOUT_MS = 60_000;
 export type MirrorFetch = (folder: string) => Promise<void>;
 
 /** `git fetch` of everything `origin` has, with Kestrel's git environment (the node's key), never a prompt. */
-export const fetchOrigin: MirrorFetch = (folder) =>
-  new Promise((resolve, reject) => {
-    execFile('git', ['fetch', '--quiet', '--prune', 'origin'], { cwd: folder, env: gitEnv(), timeout: MIRROR_FETCH_TIMEOUT_MS, encoding: 'utf8' }, (error) => (error ? reject(error) : resolve()));
-  });
+export const fetchOrigin: MirrorFetch = async (folder) => {
+  await runCommand('git', ['fetch', '--quiet', '--prune', 'origin'], { cwd: folder, env: gitEnv(), timeout: MIRROR_FETCH_TIMEOUT_MS });
+};
 
 export interface MirrorDeps {
   /** The server's background registry (workspace.background); absent in a test of this alone. */
@@ -59,6 +59,11 @@ export interface MirrorDeps {
   here(): string;
   keptOff(): readonly string[];
   prefs: Pick<NodeProjectPrefsStore, 'current'>;
+  /**
+   * The gate a restart closes behind its last look (runtime/held-turns.ts): no clone begins while it is closed. `whenOpen`:
+   * false when this server is stopping. Absent, nothing closes.
+   */
+  gate?: { readonly closed: boolean; whenOpen(): Promise<boolean> };
   /** The worktrees' work, as `uninstall` counts it. */
   work?(sessions: readonly Session[]): Promise<WorktreeWork[]>;
   fetch?: MirrorFetch;
@@ -183,10 +188,24 @@ export class ProjectMirror {
     if (cloned > 0 || missing > 0 || this.lowDisk) this.log(`cloned ${cloned} project${cloned === 1 ? '' : 's'} of the account${missing > 0 ? `; ${missing} not cloned` : ''}${this.lowDisk ? '; stopped for lack of disk' : ''}`);
   }
 
+  /** One check and clone of a project at a time, by its id in the view: whoever asks meanwhile gets the same answer. */
+  private readonly under = new Map<string, Promise<Project>>();
+
+  private cloneOne(target: Project): Promise<Project> {
+    const same = this.under.get(target.id);
+    if (same) return same;
+    const work = this.checkAndClone(target).finally(() => this.under.delete(target.id));
+    this.under.set(target.id, work);
+    return work;
+  }
+
   /** Checks and clones one account project; remembers why when it cannot be. */
-  private async cloneOne(target: Project): Promise<Project> {
+  private async checkAndClone(target: Project): Promise<Project> {
     try {
       const plan = await checkClone(target, { node: this.deps.here(), keptOff: this.deps.keptOff(), probe: this.deps.clones.probe });
+      // The check above may take long. A restart that began meanwhile saw no clone, so none begins until it is over.
+      const { gate } = this.deps;
+      while (gate?.closed) if (!(await gate.whenOpen())) throw new Refused(RESTART_HOLD_REFUSAL);
       this.cloning.set(target.id, plan.repos.map((r) => r.key));
       const project = await this.deps.clones.cloner.projectFor(plan);
       this.why.delete(target.id);

@@ -175,6 +175,9 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(supports-color@7.2.0)(tsx@4.23.16)(yaml@2.9.0)
 
   packages/artifacts:
     dependencies:

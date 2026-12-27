@@ -4,7 +4,7 @@
 // host refuses is a line in the session ("Could not push …") and, held in memory until that session's next push, a
 // notification through `notificationsOf` (the push sender reads `failures`). It is tried again at the next turn's
 // end, not before. Never forced; with the node's own git environment (`gitEnv()`, section 7).
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { git, gitEnv } from '../git.ts';
 import type { Session } from '@kestrel/agent-contract/core';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
@@ -38,12 +38,9 @@ export const realPushGit: PushGit = {
     return Number.isInteger(count) ? count : 1;
   },
   push: (worktree, refspec) =>
-    new Promise((resolve) => {
-      execFile('git', ['push', '--quiet', 'origin', refspec], { cwd: worktree, env: gitEnv(), timeout: PUSH_TIMEOUT_MS, encoding: 'utf8' }, (error, stdout, stderr) => {
-        if (!error) return resolve({ ok: true });
-        const killed = (error as { killed?: boolean }).killed;
-        resolve({ ok: false, said: killed ? `git did not finish in ${PUSH_TIMEOUT_MS / 1000} seconds` : pushSaid(`${stderr}\n${stdout}`) });
-      });
+    commandAnswer('git', ['push', '--quiet', 'origin', refspec], { cwd: worktree, env: gitEnv(), timeout: PUSH_TIMEOUT_MS }).then(({ error, stdout, stderr }) => {
+      if (!error) return { ok: true };
+      return { ok: false, said: error.killed ? `git did not finish in ${PUSH_TIMEOUT_MS / 1000} seconds` : pushSaid(`${stderr}\n${stdout}`) };
     }),
 };
 

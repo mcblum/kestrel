@@ -11,7 +11,8 @@
 // that generation's configuration and arguments, and what it started says which one it is (`major`):
 // client.ts picks the client by it.
 import { killAgentProcess, ownProcessGroup } from '@kestrel/agent-host/agents/process-group';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { hostPlatform } from '@kestrel/agent-host/host';
 import { binaryStamp, spawnTarget } from '@kestrel/agent-host/agents/find-program';
 import { randomBytes } from 'node:crypto';
@@ -131,15 +132,14 @@ export function opencodeMajor(binary: string, env: Env, temp: TempFolders | null
   if (known) return known;
   const target = spawnTarget(binary, hostPlatform());
   const lease = temp?.lease();
-  const asked = new Promise<OpencodeMajor>((resolve, reject) => {
-    execFile(target.command, ['--version'], { env: { ...programEnv(env, binary), ...lease?.env } as NodeJS.ProcessEnv, timeout: VERSION_TIMEOUT_MS, shell: target.shell, windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
-      lease?.release();
-      const major = majorOf(String(stdout)) ?? majorOf(String(stderr));
-      if (major) return resolve(major);
-      const said = `${String(stdout)}${String(stderr)}`.trim();
-      const how = error && 'signal' in error && error.signal ? ` (${String(error.signal)})` : '';
-      reject(new Error(`OpenCode stopped while starting${how}: \`opencode --version\` did not say which version it is.${said ? `\n\nIts output:\n${said}` : ''}`));
-    });
+  const options = { env: { ...programEnv(env, binary), ...lease?.env } as NodeJS.ProcessEnv, timeout: VERSION_TIMEOUT_MS, shell: target.shell, windowsHide: true, maxBuffer: 64 * 1024 };
+  const asked = commandAnswer(target.command, ['--version'], options).then(({ error, stdout, stderr }): OpencodeMajor => {
+    lease?.release();
+    const major = majorOf(stdout) ?? majorOf(stderr);
+    if (major) return major;
+    const said = `${stdout}${stderr}`.trim();
+    const how = error?.signal ? ` (${error.signal})` : '';
+    throw new Error(`OpenCode stopped while starting${how}: \`opencode --version\` did not say which version it is.${said ? `\n\nIts output:\n${said}` : ''}`);
   });
   majors.set(key, asked);
   asked.catch(() => majors.delete(key));

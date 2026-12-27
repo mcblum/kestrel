@@ -4,6 +4,8 @@ import type { PullRequest } from '@kestrel/agent-contract/core';
 import { execRunner } from './github.ts';
 import { gitlabReadiness, pipelineChecks } from './gitlab.ts';
 import type { MergeContext } from './merge.ts';
+import { assertAllowed } from './push.ts';
+import { NotAllowed } from './step-failure.ts';
 import type { CommandRunner } from './types.ts';
 
 const active = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
@@ -19,7 +21,7 @@ export async function cancelConflictCI(ctx: MergeContext, pr: PullRequest, still
     const timeoutMs = deadline - Date.now();
     if (timeoutMs <= 0) throw new Error('CI cancellation timed out.');
     return run(host === 'github' ? 'gh' : 'glab',
-      ['api', '--hostname', hostname, ...(post ? ['--method', 'POST'] : []), path], { cwd, timeoutMs });
+      ['api', '--hostname', hostname, ...(post ? ['--method', 'POST'] : []), path], { cwd, timeoutMs, ...(post ? { before: () => assertAllowed(stillWanted) } : {}) });
   };
   const get = async (path: string) => JSON.parse((await api(path)).stdout);
 
@@ -33,8 +35,10 @@ export async function cancelConflictCI(ctx: MergeContext, pr: PullRequest, still
         pipelineChecks(pipeline.status) !== 'running' || pipeline.status === 'manual' ||
         (pipeline.project_id !== undefined && pipeline.project_id !== mr.project_id)) return 0;
     if (!await stillWanted()) return 0;
-    await api(project + '/pipelines/' + pipeline.id + '/cancel', true);
-    return 1;
+    return api(project + '/pipelines/' + pipeline.id + '/cancel', true).then(() => 1, (error: unknown) => {
+      if (error instanceof NotAllowed) return 0;
+      throw error;
+    });
   }
 
   const repo = 'repos/' + repository;
@@ -56,7 +60,7 @@ export async function cancelConflictCI(ctx: MergeContext, pr: PullRequest, still
     const results = await Promise.allSettled(pending.splice(0, 4).map(id => api(repo + '/actions/runs/' + id + '/cancel', true)));
     for (const result of results) {
       if (result.status === 'fulfilled') count++;
-      else failed = true;
+      else if (!(result.reason instanceof NotAllowed)) failed = true;
     }
   }
   if (failed) throw new Error('Some workflow runs could not be cancelled.');

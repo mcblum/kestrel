@@ -1,8 +1,10 @@
 // How a worker node updates itself (worker-nodes.md 4.2): `kestrel upgrade <version>`'s own path, with no terminal.
 // The bundle's install script (found and planned by `upgradePlan`, node-control/upgrade.ts) is copied out of the bundle
 // it is about to replace and run for exactly the target version, checksum before anything is unpacked, data and the
-// version before kept. It is run by a small runner started apart from the node's unit (`systemd-run --user`, a
-// transient unit of its own), because the install restarts the node's unit and that ends everything in it.
+// version before kept. It runs in two steps (`KESTREL_NODE_STEP`): `prepare` fetches, checks and unpacks the version
+// beside the one that runs, as a plain child of the node, while the node works on; `switch` moves `current` to it and
+// restarts the unit, and fetches nothing. The switch is run by a small runner started apart from the node's unit
+// (`systemd-run --user`, a transient unit of its own), because that restart ends everything in the unit.
 //
 // The runner adds only what the install script does not do: it waits for the new version to answer (`kestrel node
 // status --json` names it), and when it does not, or the install failed after it moved `current`, it points `current`
@@ -10,7 +12,7 @@
 // (`outcome.json`, with the install's output beside it in `install.log`) into Kestrel's folder, where the node reads it
 // (at start, and when the runner ends while it is still running) and remembers a failure through the Persistence facade.
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NODE_UNIT_NAME } from '@kestrel/agent-contract/computers';
 import { INSTALL_NO_BUNDLE_EXIT, isVersion, noBuildText, type FailedUpdate } from '@kestrel/agent-contract/computers';
@@ -61,6 +63,7 @@ export function updateRunnerScript(r: RunnerInput): string {
 set -u
 export HOME=${shq(r.home)}
 export KESTREL_NODE_CHANNEL=${shq(r.channel)}
+export KESTREL_NODE_STEP=switch
 BUNDLES=${shq(r.bundles)}
 TARGET=${shq(r.target)}
 FROM=${shq(r.from)}
@@ -168,7 +171,35 @@ export interface PrepareInput {
   target: string;
 }
 
-/** Copies the bundle's install script out and writes the runner; the plan's refusal when there is nothing to run it with. */
+/** How the prepare step's install script is run, its output into `log`: its exit code, or why it could not be. A test stands in for it. */
+export type RunInstaller = (installer: string, target: string, env: Record<string, string>, log: string) => Promise<number | { reason: string }>;
+
+const runInstaller: RunInstaller = (installer, target, env, log) =>
+  new Promise((resolve) => {
+    const out = openSync(log, 'w', 0o600);
+    const child = spawn('/bin/sh', [installer, target], { stdio: ['ignore', out, out], env: { ...process.env, ...env } });
+    closeSync(out);
+    child.once('error', (error) => resolve({ reason: `Could not get ${target} ready: ${error.message}` }));
+    child.once('close', (code) => resolve(code ?? { reason: `Getting ${target} ready was stopped.` }));
+  });
+
+/** Gets `target` ready beside the version that runs, which is not touched: fetched, checked and unpacked. Null once it is, else why not. */
+export async function prepareVersion(p: PrepareInput, run: RunInstaller = runInstaller): Promise<FailedUpdate | null> {
+  const plan = upgradePlan(p.installed, p.target);
+  if (!plan.ok) return { version: p.target, reason: plan.reason };
+  const files = updateFiles(p.dataDir);
+  const log = join(files.folder, 'prepare.log');
+  mkdirSync(files.folder, { recursive: true, mode: 0o700 });
+  copyFileSync(plan.script, files.installer);
+  const code = await run(files.installer, p.target, { HOME: p.home, KESTREL_NODE_CHANNEL: plan.channel, KESTREL_NODE_STEP: 'prepare' }, log);
+  if (code === 0) return null;
+  if (code === INSTALL_NO_BUNDLE_EXIT) return { version: p.target, reason: noBuildText(p.target), noBuild: true };
+  if (typeof code !== 'number') return { version: p.target, reason: code.reason };
+  const said = existsSync(log) ? lastWords(readFileSync(log, 'utf8')) : '';
+  return { version: p.target, reason: (said || `Getting it ready stopped (exit ${code}).`).replace(/\.?$/, '.') };
+}
+
+/** Copies the bundle's install script out and writes the runner of the switch; the plan's refusal when there is nothing to run it with. */
 export function prepareUpdate(p: PrepareInput): { ok: true; runner: string } | { ok: false; reason: string } {
   const plan = upgradePlan(p.installed, p.target);
   if (!plan.ok) return plan;

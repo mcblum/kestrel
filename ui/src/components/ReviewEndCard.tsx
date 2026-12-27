@@ -3,7 +3,7 @@ import { CardAttentionContext, CardSourceContext, InteractionCard } from './Inte
 import { useBehindRetry } from '../behindRetry.ts';
 import { useBlockingCard } from '../blockingCards.tsx';
 import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { Eye, Terminal as TerminalIcon } from 'lucide-react';
 import { commandRunning } from '../reviewCommand.ts';
 import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/core';
@@ -14,7 +14,8 @@ import { openSession, wantsNewTab } from '../route.ts';
 import { useSessionMessages } from './MirroredCards.tsx';
 import { closeOptionalFindings, optionalReviewMark, reviewEndActions, roundMinimizedKey } from '../reviewLinks.ts';
 import { ReviewLightboxContext, useReviewLightbox } from '../reviewLightbox.ts';
-import { act, actions, call, useApp } from '../store.ts';
+import { actions, useApp } from '../store.ts';
+import { reviewStoppedMark, stopReview } from '../cards/workflowCancel.ts';
 import { FinalRound, OpenReviewButton } from './RoundFindingsCard.tsx';
 import { findingsShown, findingsSubmitted } from '../workflowFindings.ts';
 
@@ -64,7 +65,8 @@ export function WorkflowReviewActivity({ sessionId, reviewerId, compact, measuri
     <div className="review-running-status interaction-context"><span>{review?.reviewerId === reviewerId ? reviewLabel(review) : 'Reviewing'}</span></div>
     <div className="review-running-output review-running-inline" />
   </div>;
-  if (review?.reviewerId !== reviewerId) return null;
+  const stopped = useApp(s => s.putAway.has(reviewStoppedMark(sessionId, reviewerId)));
+  if (review?.reviewerId !== reviewerId || stopped) return null;
   return <RunningReview key={reviewerId} sessionId={sessionId} review={review} inline compact={compact} />;
 }
 
@@ -79,13 +81,7 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
   });
   // Inline, on the workflow's step: the command running now, else whether none runs or nothing is known.
   const running = useApp(s => commandRunning(s.live.get(speaker)?.messages));
-  const [stopping, setStopping] = useState(false);
-  const stop = async () => {
-    setStopping(true);
-    try {
-      await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/review/stop`, { method: 'POST', body: JSON.stringify({ reviewerId: review.reviewerId }) }));
-    } finally { setStopping(false); }
-  };
+  const stop = () => void stopReview(sessionId, review.reviewerId);
   const label = reviewLabel(review);
   const status = <div className="review-running-status interaction-context" role="status">
     {!inline && <span className="working-pulse" aria-hidden />}<span>{label}</span>
@@ -99,13 +95,13 @@ function RunningReview({ sessionId, review, inline, compact }: { sessionId: stri
   if (inline) return <div className="pr-wf-review-activity">
     {status}{command}
     {!compact && <div className="interaction-card-actions"><OpenReviewButton reviewerId={review.reviewerId} />
-      <button type="button" className="secondary-button" disabled={stopping} onClick={stop}>{stopping ? 'Stopping review…' : 'Stop review'}</button>
+      <button type="button" className="secondary-button" onClick={stop}>Stop review</button>
     </div>}
   </div>;
-  return <InteractionCard title={stopping ? 'Stopping review…' : 'Review in progress'} compact
+  return <InteractionCard title="Review in progress" compact
     cancel={{ label: 'Cancel review', effect: 'Stops the active reviewer and cancels the remaining rounds.' }}
     minimized={minimized} onMinimize={setMinimized}
-    busy={stopping} onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
+    onExit={stop} minimizeLabel="Minimize review" restoreLabel="Restore review"
     minimizedStatus={{
       marker: <span className="working-pulse" />,
       title: 'Review in progress',
@@ -182,7 +178,7 @@ function ReviewResultDock({ sessionId, messages, reviewerId, inWorkflow, workflo
   const hidden = !!active && (!reviewerId || active.reviewerId === reviewerId);
   // An open review-end card is the user's to decide: it is what its session waits on.
   const attention = useBlockingCard('review', owner, !!shown && !hidden);
-  if (active && !reviewerId) return !includes(active.reviewerId) || inWorkflow?.has(active.reviewerId) ? null : <RunningReview key={active.reviewerId} sessionId={sessionId} review={active} />;
+  if (active && !reviewerId) return putAway.has(reviewStoppedMark(sessionId, active.reviewerId)) || inWorkflow?.has(active.reviewerId) ? null : <RunningReview key={active.reviewerId} sessionId={sessionId} review={active} />;
   if (active && active.reviewerId === reviewerId) return null;
   const cardId = shown ? shown.end.card : latest?.id;
   const round = shown ? messages?.find((m) => m.id === cardId)?.roundFindings : latest?.roundFindings;

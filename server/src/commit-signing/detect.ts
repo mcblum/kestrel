@@ -2,7 +2,7 @@
 // gpgconf. Only reads: `git config --get` and `gpgconf --list-dirs` change nothing. A socket is
 // offered only if it exists. Anything that fails means no signing access (the outside-the-sandbox
 // card still works), never an error.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { signingAccess, type GpgDirs, type SigningAccess, type SigningConfig } from '@kestrel/agent-contract/connect';
@@ -14,7 +14,7 @@ export type Run = (file: string, args: readonly string[], cwd?: string) => Promi
 export const DETECT_TIMEOUT_MS = 3000;
 
 export const runProgram: Run = (file, args, cwd) =>
-  new Promise((resolve) => execFile(file, [...args], { cwd, timeout: DETECT_TIMEOUT_MS }, (error, stdout) => resolve(error ? null : stdout)));
+  commandAnswer(file, args, { ...(cwd ? { cwd } : {}), timeout: DETECT_TIMEOUT_MS }).then(({ error, stdout }) => (error ? null : stdout));
 
 const gitValue = async (run: Run, directory: string, args: readonly string[]): Promise<string | null> => (await run('git', ['-C', directory, 'config', ...args], directory))?.trim() || null;
 

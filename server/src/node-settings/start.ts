@@ -5,7 +5,7 @@ import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { KestrelConnect } from '../connect/link/connect.ts';
 import { hostPlatform } from '@kestrel/agent-host/host';
-import { hostFacts, hostProbe } from '../node-control/host-facts.ts';
+import { hostFacts, hostProbe, type RunForOutput } from '../node-control/host-facts.ts';
 import { systemctl } from '../node-control/service.ts';
 import { nodeStatusInputs } from '../node-control/status-inputs.ts';
 import { NodeUpdateStore } from '../node-update/store.ts';
@@ -45,6 +45,22 @@ export interface NodeSettingsWiring {
 
 const STARTING = 'Kestrel Connect is still starting on this node. Try again in a moment.';
 
+const UNIT_REMEMBERED_MS = 5 * 60_000;
+
+/** `run`, its answers reused for `ms`; one that failed is asked again. */
+export function rememberedRun(run: RunForOutput, ms: number, now: () => number = Date.now): RunForOutput {
+  const answers = new Map<string, { at: number; answer: Promise<string | null> }>();
+  return (file, args) => {
+    const key = JSON.stringify([file, ...args]);
+    const known = answers.get(key);
+    if (known && now() - known.at < ms) return known.answer;
+    const entry = { at: now(), answer: run(file, args) };
+    answers.set(key, entry);
+    void entry.answer.then((said) => said === null && answers.get(key) === entry && answers.delete(key), () => answers.delete(key));
+    return entry.answer;
+  };
+}
+
 /** Whether a path is a file this user may run: what the Browser setting may name. */
 function isProgram(path: string): boolean {
   try {
@@ -60,6 +76,10 @@ function isProgram(path: string): boolean {
 export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
   const updateStore = w.update?.store ?? new NodeUpdateStore(w.settings);
   const probe = hostProbe(hostPlatform(), homedir(), w.dataDir);
+  // What is published is worked out at every change of a setting, a project or a session: the agents are not asked again
+  // for it within a minute, nor systemd about the unit this process runs in within five.
+  const publishing = { ...probe, run: rememberedRun(probe.run, UNIT_REMEMBERED_MS) };
+  const published = { availableAgents: () => w.runtime.availableAgents(), agentAvailability: () => w.runtime.recentAgentAvailability(), nodeBrowser: () => w.runtime.nodeBrowser(), get nodeProjects() { return w.runtime.nodeProjects; }, get nodeUpdate() { return w.runtime.nodeUpdate; } };
   const connectNow = (): KestrelConnect => {
     const connect = w.connect();
     if (!connect) throw new Error(STARTING);
@@ -84,8 +104,8 @@ export function nodeSettings(w: NodeSettingsWiring): NodeSettings {
     ...((setting) => (setting ? { browser: { current: () => setting.current(), set: (path: string) => setting.set(path), isProgram } } : {}))(w.runtime.nodeBrowserSetting),
     agents: () => w.runtime.availableAgents(),
     models: async (agent) => (await w.runtime.knownModels(agent).catch(() => ({ models: [] }))).models,
-    facts: async () => nodeFactsOf(nodeStatusOf(await nodeStatusInputs({ version: w.version, kind: w.kind, dataDir: w.dataDir, runtime: w.runtime, connect: connectNow() }, probe))),
-    running: async () => (await quitCheckNow(w.workspace, (id) => w.runtime.overlay(id))).working.map((s) => s.title),
+    facts: async () => nodeFactsOf(nodeStatusOf(await nodeStatusInputs({ version: w.version, kind: w.kind, dataDir: w.dataDir, runtime: published, connect: connectNow() }, publishing))),
+    running: async () => (await quitCheckNow(w.workspace, w.runtime)).working.map((s) => s.title),
     // As the updater asks it: the unit is there and this process is its main one.
     service: async () => {
       const { service } = await hostFacts(probe);

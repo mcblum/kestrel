@@ -8,8 +8,7 @@
 // (`reviewDetailsLookup`): the reviews (for each one's link) and the request's review comments. While
 // Autopilot watches the target branch after a merge, the commit the merge made (`mergeCommit`) is asked
 // about too: its check runs and its statuses (`pipelineOn`), two calls each time the PR store asks.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { clipReviewText, REVIEW_COMMENTS_KEPT, type BasePipeline, type ChangesRequest, type ChecksState, type FailedCheck, type MergeReadiness, type PullRequest, type PullRequestState, type ReviewComment, type ReviewState } from '@kestrel/agent-contract/core';
 import { ready, reasonOf, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import type { CommandRunner, HostCommands, PipelineProvider, PullRequestProvider } from './types.ts';
@@ -20,9 +19,8 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 /** Keeps git, gh and glab from asking anything or checking for updates while Kestrel waits on them, and git's words in English (push.ts reads them). */
 const QUIET_CLI_ENV = { GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'en', GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GLAB_NO_PROMPT: 'true', GLAB_CHECK_UPDATE: 'false' };
 
-const exec = promisify(execFile);
-export const execRunner: CommandRunner = (command, args, { cwd, timeoutMs }) =>
-  exec(command, [...args], { cwd, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, ...QUIET_CLI_ENV } });
+export const execRunner: CommandRunner = (command, args, { cwd, timeoutMs, before }) =>
+  runCommand(command, args, { ...(before ? { before } : {}), cwd, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, ...QUIET_CLI_ENV } });
 
 const FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
 const PENDING = new Set(['PENDING', 'EXPECTED', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED']);

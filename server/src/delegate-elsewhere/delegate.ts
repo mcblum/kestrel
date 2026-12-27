@@ -41,6 +41,9 @@ import { REPORT_MAX } from '@kestrel/agent-contract/delegation';
 import type { UserSaid } from '@kestrel/agent-contract/sessions';
 
 /** The operations the agent tools carry to a session on another computer through the funnel (delegate-elsewhere/held-ops.ts). */
+/** How long `stop_session` waits for a turn elsewhere to have ended: an agent has 10 seconds to stop (runtime/turn-watch.ts), and the way there and back. */
+const STOP_TIMEOUT_MS = 20_000;
+
 type HeldSessionOp = 'session.ask' | 'session.note' | 'session.wait' | 'session.reviewBy' | 'session.stop' | 'design.approved';
 
 /** A task as the agent gave it (delegation.ts's `Brief`), with the computer it names. */
@@ -617,7 +620,7 @@ export class ElsewhereDelegation {
    * told of the stop it made, so what it expected to hear about that session (its ask, its wait) ends here now.
    */
   async stop(caller: Pick<Session, 'id' | 'title'>, target: { id: string; title: string; machine: Machine }, reason: string): Promise<void> {
-    await this.askThere('stop_session', target, 'session.stop', { sessionId: target.id, by: { sessionId: caller.id, title: caller.title }, reason });
+    await this.askThere('stop_session', target, 'session.stop', { sessionId: target.id, by: { sessionId: caller.id, title: caller.title }, reason }, { timeoutMs: STOP_TIMEOUT_MS });
     // A review it asked for there still ends with one report (a stop cuts it short there, and says so).
     const stopsNews = (e: { whoId: string; targetId: string; as: string }) => e.whoId === caller.id && e.targetId === target.id && e.as !== 'review';
     await this.ws.updateElsewhere((r) => (r.expects.some(stopsNews) ? { ...r, expects: r.expects.filter((e) => !stopsNews(e)) } : null));
@@ -774,24 +777,25 @@ export class ElsewhereDelegation {
    * On the reporting session's computer: the report for a session on another computer when a turn ended. When that
    * computer started this session, its branch is pushed first if it has commits `origin` lacks, whichever session there
    * is told and as what, so a round asked for later comes back as the first one did. A line names the branch and commit
-   * for the parent; any other session is told only of a push that failed. Not awaited by the turn: it is held until
-   * delivered.
+   * for the parent; any other session is told only of a push that failed. Resolves once it is held here, not when it is
+   * delivered, and rejects when it could not be; no turn waits for it. `id`: the report's own, when it may be told again after a restart: that computer delivers each once.
    */
-  reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
-    const report = this.report(session, to, text, design, record, reportBody, asks);
+  reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = [], id?: string): Promise<void> {
+    const report = this.report(session, to, text, design, record, reportBody, asks, id);
     this.reporting.add(report);
     const over = () => void this.reporting.delete(report);
     report.then(over, over);
     return report;
   }
 
-  private async report(session: Session, to: ReportTo, text: string, design: readonly DesignResult[], record: boolean, reportBody: ReportBody | undefined, asks: readonly string[]): Promise<void> {
+  private async report(session: Session, to: ReportTo, text: string, design: readonly DesignResult[], record: boolean, reportBody: ReportBody | undefined, asks: readonly string[], id: string | undefined): Promise<void> {
     const parent = (await this.ws.elsewhere()).parents.find((p) => p.childId === session.id && !p.foldId && p.machine.id === to.machine.id);
     const branch = parent && !to.folded ? await this.pushedBranch(session) : null;
     const line = branch && (parent!.parentId === to.sessionId || branch.failed) ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
     // The branch and head go with it as data too: a part's parent fetches exactly that commit with merge_part (shared/own-worktree.ts).
     const reported = branch && isBranchName(branch.branch) ? { name: branch.branch, sha: branch.sha, pushed: !branch.failed } : undefined;
-    await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody, asks, reported);
+    await this.rt.elsewhereReports.keep(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody, asks, reported, id);
+    void this.rt.elsewhereReports.flush();
   }
 
   /** One push of a session at a time: a turn may be told to several sessions, and the next turn may end during a push. */

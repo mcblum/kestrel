@@ -12,6 +12,7 @@ import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { preflightAgent, preflightCommand, preflightDisk, preflightNeed, preflightProject, preflightStarts } from '@kestrel/factories';
 import type { NodeClones } from '../connect/dispatcher.ts';
 import { checkClone } from '../project-clone/checks.ts';
+import { cloneStart } from '../project-clone/clone-start.ts';
 import { CLONE_DISK_MIN_BYTES, cloneTargetOf, cloningNote } from '@kestrel/agent-contract/projects';
 import { doesNotHave } from '@kestrel/agent-contract/delegation';
 
@@ -67,13 +68,12 @@ export async function preflight(workspace: Workspace, runtime: SessionRuntime, j
   const { computer, hostKind, hostPlatform, clones, name, keptOff } = options;
   const allowed = (!options.remote && (!computer || job.head.by === computer || job.head.by === LOCAL_JOB_MACHINE)) ||
     (await runtime.remoteStarts.prefs()).allowed;
-  const updating = runtime.nodeUpdate?.refusal();
   const lines = [preflightStarts(allowed)];
   const model = job.def.preset ? (await runtime.whoDoesWhat.current()).presets.find((preset) => preset.id === job.def.preset) : job.def;
   const agents = await runtime.agentAvailability();
   const agent = model?.agent;
-  const agentOk = !updating && !!agent && agents.available.includes(agent);
-  lines.push(preflightAgent(agentOk, updating ?? (agent ? agents.notes[agent] : 'The job’s model preset is unavailable on this computer.')));
+  const agentOk = !!agent && agents.available.includes(agent);
+  lines.push(preflightAgent(agentOk, agent ? agents.notes[agent] : 'The job’s model preset is unavailable on this computer.'));
   const { project, folder } = await findProject(workspace, job);
   let clone;
   let projectDetail = folder ? undefined : doesNotHave(name, job.def.project);
@@ -84,7 +84,7 @@ export async function preflight(workspace: Workspace, runtime: SessionRuntime, j
       try {
         const plan = await checkClone(target, { node: name, keptOff, probe: clones.probe });
         projectDetail = cloningNote(plan.repos.map(({ key }) => key));
-        clone = { note: projectDetail, project: (signal?: AbortSignal) => clones.cloner.projectFor(plan, { signal }) };
+        clone = cloneStart(clones.cloner, plan);
       } catch (error) {
         projectDetail = error instanceof Error ? error.message : projectDetail;
       }

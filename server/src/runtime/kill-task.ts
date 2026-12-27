@@ -5,7 +5,7 @@
 // it started holds that file open, so the processes holding it (and their descendants) are the
 // command. Never ended: Kestrel itself and its ancestors, and any agent CLI process (`claude`),
 // which may hold the file to read it. Asked with the system's own `lsof` and `ps`.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { basename } from 'node:path';
 import { isTaskOutputPath } from './task-output-file.ts';
 
@@ -93,7 +93,10 @@ export async function killTaskProcesses(outputFile: string, sys: ProcessSystem):
 
 function run(file: string, args: readonly string[]): Promise<string> {
   // lsof exits 1 when nothing holds the file: that is an empty answer, not a failure.
-  return new Promise((resolve, reject) => execFile(file, [...args], (error, stdout) => (error && !stdout && (error as { code?: unknown }).code !== 1 ? reject(error) : resolve(stdout))));
+  return commandAnswer(file, args, { atOnce: true }).then(({ error, stdout }) => {
+    if (error && !stdout && error.code !== 1) throw error;
+    return stdout;
+  });
 }
 
 const numbers = (text: string): number[] => text.split(/\s+/).filter(Boolean).map(Number).filter(Number.isInteger);

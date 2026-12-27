@@ -2,7 +2,7 @@
 // is read"). Nothing here looks at the checkout's files: the manifest, the index and every entry
 // come from the commit the default branch is at, so a branch somebody has checked out, an
 // unmerged proposal or an uncommitted edit never reaches an agent.
-import { spawn } from 'node:child_process';
+import { commandBytes } from '@kestrel/agent-host/commands';
 import { git } from '../git.ts';
 import {
   entryIdOf, entryPath, KNOWLEDGE_ENTRIES_DIR, KNOWLEDGE_MANIFEST, parseEntry, parseManifest,
@@ -46,31 +46,23 @@ async function fileAt(repo: string, ref: string, path: string): Promise<string |
 }
 
 /** Many blobs in one git process: `cat-file --batch`, each answer `<sha> <type> <size>\n<bytes>\n`. */
-function blobsAt(repo: string, ref: string, paths: readonly string[]): Promise<Map<string, string>> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('git', ['cat-file', '--batch'], { cwd: repo, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
-    const chunks: Buffer[] = [];
-    child.stdout.on('data', (c: Buffer) => chunks.push(c));
-    child.on('error', reject);
-    child.on('close', () => {
-      const all = Buffer.concat(chunks);
-      const out = new Map<string, string>();
-      let at = 0;
-      for (const path of paths) {
-        const eol = all.indexOf(0x0a, at);
-        if (eol < 0) break;
-        const head = all.toString('utf8', at, eol).split(' ');
-        at = eol + 1;
-        if (head[1] !== 'blob') continue; // "<name> missing": no bytes follow
-        const size = Number(head[2]);
-        out.set(path, all.toString('utf8', at, at + size));
-        at += size + 1;
-      }
-      resolve(out);
-    });
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(paths.map((p) => `${ref}:${p}\n`).join(''));
-  });
+async function blobsAt(repo: string, ref: string, paths: readonly string[]): Promise<Map<string, string>> {
+  const { error, stdout: all } = await commandBytes('git', ['cat-file', '--batch'], { cwd: repo, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: Infinity, input: paths.map((p) => `${ref}:${p}\n`).join('') });
+  // One that ran and exited non-zero said what it could; any other failure is not an answer.
+  if (error && typeof error.code !== 'number') throw error;
+  const out = new Map<string, string>();
+  let at = 0;
+  for (const path of paths) {
+    const eol = all.indexOf(0x0a, at);
+    if (eol < 0) break;
+    const head = all.toString('utf8', at, eol).split(' ');
+    at = eol + 1;
+    if (head[1] !== 'blob') continue; // "<name> missing": no bytes follow
+    const size = Number(head[2]);
+    out.set(path, all.toString('utf8', at, at + size));
+    at += size + 1;
+  }
+  return out;
 }
 
 /** Whether the repository at `repo` is a knowledge base at `ref`: its manifest, why it is not valid, or null for none. */

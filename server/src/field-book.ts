@@ -7,6 +7,7 @@
 // - Writes go one at a time, each in a transaction, so a change made here never interleaves with a pass keeping what it
 //   read from the account; and `saveBook` lays what was set here meanwhile over what the pass worked out.
 import { asStoredFields, keepFields, mergeFields, NO_FIELDS, sameFields, sameStamped, stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
+import { deepFrozen } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 
 export type FieldBookDb = Pick<Persistence, 'getSetting' | 'putSetting' | 'transaction'>;
@@ -28,8 +29,13 @@ export class FieldBook {
   /** `key`: the setting the book is kept under. */
   constructor(protected readonly db: FieldBookDb, private readonly key: string, protected readonly clock: () => number = Date.now) {}
 
+  /** The book as last read, with the text it was read from: every view and every pass asks for it, and few change it. */
+  private last: { raw: string | null; fields: Fields } | null = null;
+
   async book(source: Pick<Persistence, 'getSetting'> = this.db): Promise<Fields> {
-    return parseBook(await source.getSetting(this.key));
+    const raw = await source.getSetting(this.key);
+    if (this.last?.raw !== raw || !this.last) this.last = { raw, fields: deepFrozen(parseBook(raw)) };
+    return this.last.fields;
   }
 
   /** One write at a time. */

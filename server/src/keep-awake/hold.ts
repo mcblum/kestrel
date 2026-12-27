@@ -8,7 +8,8 @@
 // lives; the battery is read from /sys/class/power_supply. Without systemd-inhibit there is nothing
 // to hold with, and the setting says so. Windows needs a call into the system that a child process
 // cannot make for Kestrel (SetThreadExecutionState), so it is unavailable there, with the reason.
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { awakeState, DEFAULT_KEEP_AWAKE, ON_MAINS, parseLinuxPower, parsePower, sanitizeKeepAwake, UNAVAILABLE_ON_LINUX, UNAVAILABLE_ON_WINDOWS, type AwakeState, type KeepAwakePrefs, type KeepAwakeView, type Power } from '@kestrel/settings';
@@ -76,7 +77,7 @@ export function awakeMeans(platform: Platform, has: (program: string) => boolean
 
 const onPath = (program: string): boolean => (process.env.PATH ?? '').split(delimiter).filter(Boolean).some((dir) => existsSync(join(dir, program)));
 
-const pmset = (): Promise<Power> => new Promise((resolve) => execFile('pmset', ['-g', 'batt'], { timeout: 3000 }, (error, stdout) => resolve(error ? ON_MAINS : parsePower(stdout))));
+const pmset = (): Promise<Power> => commandAnswer('pmset', ['-g', 'batt'], { timeout: 3000 }).then(({ error, stdout }) => (error ? ON_MAINS : parsePower(stdout)));
 
 export class KeepAwake {
   private writes: Promise<unknown> = Promise.resolve();

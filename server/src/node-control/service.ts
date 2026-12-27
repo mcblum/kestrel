@@ -1,7 +1,7 @@
 // The terminal's `kestrel node start` and `kestrel node stop`, through `systemctl --user` when the node is installed
 // as a service, and over the socket when it was started by hand. What to do is decided purely (`startPlan`,
 // `stopPlan`) from the unit's state and whether a node answers; carrying it out is the only part that runs programs.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { NODE_UNIT_NAME, type ServiceState } from '@kestrel/agent-contract/computers';
 
 export type StartPlan = { do: 'systemctl' } | { do: 'nothing'; text: string } | { do: 'refuse'; reason: string };
@@ -28,10 +28,8 @@ export function stopPlan(service: ServiceState, nodeAnswers: boolean): StopPlan 
 export type Systemctl = (args: readonly string[]) => Promise<{ ok: boolean; error: string }>;
 
 export const systemctl: Systemctl = (args) =>
-  new Promise((resolve) =>
-    // Stopping waits for the node's own shutdown (TimeoutStopSec), so this is given longer than that.
-    execFile('systemctl', ['--user', ...args], { timeout: 120_000, encoding: 'utf8' }, (error, _stdout, stderr) => resolve({ ok: !error, error: (stderr || (error ? error.message : '')).trim() })),
-  );
+  // Stopping waits for the node's own shutdown (TimeoutStopSec), so this is given longer than that.
+  commandAnswer('systemctl', ['--user', ...args], { timeout: 120_000 }).then(({ error, stderr }) => ({ ok: !error, error: (stderr || (error ? error.message : '')).trim() }));
 
 /** `systemctl --user start|stop|restart` on the unit, worded for the terminal. */
 export async function unitAction(action: 'start' | 'stop' | 'restart', run: Systemctl = systemctl): Promise<{ ok: boolean; line: string }> {

@@ -97,6 +97,7 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     startStage: (leadId, stage, started) => rt.delegation.startStage(leadId, stage, started),
     chained: (parent, stage, child) => rt.foreman.fromWorkflow(parent, stage, child),
     startLead: (project, stage, started) => rt.delegation.startInputLead(project, stage, started),
+    mayStart: () => (rt.heldTurns.closed ? rt.heldTurns.whenOpen() : true),
     archiveRunSessions: async run => {
       // Stage IDs come from startStage/startLead. A caller, foreman or inherited lead is never
       // selected just for leading the run. Other delegated work stays open, even under a stage.

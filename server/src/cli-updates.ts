@@ -153,7 +153,7 @@ export class CliUpdates {
   private async activity() {
     const state = await this.workspace.state();
     const sessions = [...state.sessions, ...state.archived.sessions].filter(runsHere);
-    const quit = await quitCheckNow({ state: async () => state, storedDetail: (id) => this.workspace.storedDetail(id) }, (id) => this.runtime.overlay(id));
+    const quit = await quitCheckNow({ state: async () => state, storedDetail: (id) => this.workspace.storedDetail(id) }, this.runtime);
     const working = new Set(quit.working.map(({ id }) => id));
     const waiting = new Set(quit.waiting.map(({ id }) => id));
     const busy = sessions.filter((session) => working.has(session.id) || this.runtime.hasCliBackgroundWork(session.id));

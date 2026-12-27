@@ -40,6 +40,7 @@ function fixture() {
     hasCliBackgroundWork: () => false,
     titler: { working: false },
     overlay: () => null,
+    goingOn: async () => ({ sessions: new Set<string>(), runs: [] }),
     holdForCliInstall: () => {
       held = true;
       return () => { held = false; };

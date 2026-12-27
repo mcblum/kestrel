@@ -2,7 +2,7 @@
 // lingering, free disk where Kestrel keeps its data, and the installed bundle. Used by the running node and by the
 // terminal when no node answers. Every way to learn a fact is passed in, so tests cover a Linux box from anywhere;
 // nothing here throws: a fact that cannot be learnt is said to be unknown.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, readFileSync, realpathSync, statfsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import type { HostFacts } from '@kestrel/agent-contract/computers';
@@ -13,7 +13,7 @@ import type { Platform } from '@kestrel/agent-contract/core';
 export type RunForOutput = (file: string, args: readonly string[]) => Promise<string | null>;
 
 export const runForOutput: RunForOutput = (file, args) =>
-  new Promise((resolve) => execFile(file, [...args], { timeout: 10_000, encoding: 'utf8' }, (error, stdout) => resolve(error ? null : stdout)));
+  commandAnswer(file, args, { timeout: 10_000 }).then(({ error, stdout }) => (error ? null : stdout));
 
 export interface HostProbe {
   platform: Platform;

@@ -13,6 +13,7 @@ import { PR_ORDERS, childWorkflows, dockAttention, dockGroups, dockSelected, doc
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { finishedText } from '@kestrel/agent-contract/core';
 import { useMinuteNow } from '../useNow.ts';
+import { cancelWorkflow, skipWorkflow, workflowCancelledMark } from '../cards/workflowCancel.ts';
 import { act, actions, appStore, bringBackCard, call, putAwayCard, setApp, useApp } from '../store.ts';
 import { useDockChoice, useWorkflowHeight } from '../workflowDock.ts';
 import { actionClick, openSession, wantsNewTab } from '../route.ts';
@@ -21,7 +22,6 @@ import { workflowChoicesFrom } from '@kestrel/settings';
 import { draftAfterChange, draftedWorkflow, NO_WORKFLOW_DRAFT, type WorkflowDraft, PR_WORKFLOW_PARTS, PR_WORKFLOW_PART_NAMES, partsShown, type PRAfterSteps, type PRWorkflowPart, type SavedPRWorkflow, type WorkflowRemember } from '@kestrel/agent-contract/reviews';
 import { SettingSection } from './SettingHelp.tsx';
 import { ProjectChoicePicker } from './ProjectPicker.tsx';
-import { toasts } from '../toasts.ts';
 import { TwoLineMenu } from './controls/TwoLineMenu.tsx';
 import { ReviewEndDock, WorkflowReviewActivity } from './ReviewEndCard.tsx';
 import { useReview } from '../review.ts';
@@ -319,22 +319,15 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
     const timer = setTimeout(() => { setBusy(false); setAnsweredAt(0); }, ANSWER_HOLD_MS);
     return () => clearTimeout(timer);
   }, [answeredAt]);
-  const submit = async (skip: boolean) => {
+  const start = async () => {
     setBusy(true);
-    if (!skip) showWorkflowCard(session.id);
+    showWorkflowCard(session.id);
     let answered = false;
     try {
       const path = `/api/sessions/${encodeURIComponent(session.id)}/pr-workflow`;
       await act(async () => {
-        if (skip) {
-          const { workflowId } = await call<{ workflowId: string }>(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, skip: true }) });
-          toasts.show(progress.existing ? 'Skipped PR workflow' : 'Cancelled pull request creation', () => {
-            void act(() => call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId, skip: false }) }));
-          });
-        } else {
-          const sent = Object.fromEntries(shown.map(part => [part, !!remember[part]]));
-          await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, remember: sent }) });
-        }
+        const sent = Object.fromEntries(shown.map(part => [part, !!remember[part]]));
+        await call(path, { method: 'POST', body: JSON.stringify({ number: progress.number, workflowId: progress.id, workflow: choices, remember: sent }) });
         answered = true;
       });
     } finally {
@@ -343,8 +336,8 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
     }
   };
   // Before Start, Cancel workflow skips it (with Undo on the toast), as Skip PR workflow did: nothing was started to stop.
-  return <WorkflowCard {...shell} busy={busy} onExit={() => void submit(true)} cancel={{ label: 'Cancel workflow', effect: CANCEL_PLAN }}
-    footer={<PlanActions progress={progress} busy={busy} loading={loading} submit={submit} />}>
+  return <WorkflowCard {...shell} busy={busy} onExit={() => void skipWorkflow(session.id, progress)} cancel={{ label: 'Cancel workflow', effect: CANCEL_PLAN }}
+    footer={<PlanActions progress={progress} busy={busy} loading={loading} start={() => void start()} />}>
     {layout(<fieldset disabled={busy} className="pr-wfd-plan">
       <WorkflowChoices value={choices} change={setChoices} canReview={!!reviewer} reviewReason={reason} existing={progress.existing} headed
         asked={asked} remember={remember} setRemember={setRemember} />
@@ -352,22 +345,16 @@ function ExistingPlan({ session, progress, draft, change, shell, layout }: { she
   </WorkflowCard>;
 }
 
-function PlanActions({ busy, loading, submit }: {
-  progress: PRWorkflowProgress; busy?: boolean; loading?: boolean; submit?: (skip: boolean) => void;
+function PlanActions({ busy, loading, start }: {
+  progress: PRWorkflowProgress; busy?: boolean; loading?: boolean; start?: () => void;
 }) {
   return (
     <fieldset disabled={busy} className="pr-wf-footer-row">
       <span className="pr-wf-actions interaction-card-actions">
-        <button type="button" className="primary-button" disabled={loading} onClick={() => submit?.(false)}>Start workflow</button>
+        <button type="button" className="primary-button" disabled={loading} onClick={start}>Start workflow</button>
       </span>
     </fieldset>
   );
-}
-
-function cancelWorkflow(sessionId: string, workflowId: string | undefined) {
-  return act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/pr-workflow`, {
-    method: 'POST', body: JSON.stringify({ action: 'cancel', workflowId }),
-  }));
 }
 
 /** The request a workflow is about, from the PR store: its title and branches, when the store has it. */
@@ -447,6 +434,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
     const present = new Set(workspace.sessions.map(session => session.id));
     const home = (id: string) => requestCardHome(id, workspace.links, workspace.workstreams, x => present.has(x)) === sessionId;
     const listed = (session: SessionView): DockWorkflow[] => sessionWorkflows(session)
+      .filter(flow => !putAway.has(workflowCancelledMark(session.id, flow)))
       .filter(flow => workflowCardShown(flow, workflowCardClosed(putAway, workflowCardKey(session.id, flow), viewed, workflowRef(session.id, flow))))
       .map(flow => ({ ref: workflowRef(session.id, flow), sessionId: session.id, sessionTitle: session.title, progress: flow }));
     const family = new Set(subtreeIds(sessionId, workspace.links));
@@ -501,7 +489,7 @@ export function PRWorkflowCards({ sessionId, messages }: { sessionId: string; me
   const key = workflowCardKey(session.id, progress);
   const finished = workflowFinished(progress);
   const request = requestOf(pullRequests.get(session.id), progress.number);
-  const close = () => finished ? putAwayFinished(key, session.id, selected.ref) : void cancelWorkflow(session.id, progress.id);
+  const close = () => finished ? putAwayFinished(key, session.id, selected.ref) : void cancelWorkflow(session.id, progress);
   const backToDetail = () => {
     setChoosing(false);
     requestAnimationFrame(() => chooser.current?.focus());

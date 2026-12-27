@@ -15,6 +15,7 @@ export * from './answers.ts';
 export * from './shutdown.ts';
 export * from './session-timeout.ts';
 export * from './held.ts';
+export * from './text-memo.ts';
 export * from './details.ts';
 export * from './status.ts';
 export * from './unread.ts';

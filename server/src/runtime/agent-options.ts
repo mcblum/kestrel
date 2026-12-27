@@ -46,6 +46,14 @@ function cannotContinue(session: Session, guest: boolean): string {
   return `The worktree ${session.worktreePath} is gone, so this session cannot resume.`;
 }
 
+/** Refuses a turn in a plain folder that another session is editing, or is held to edit (`checkPlainFolderFree`). */
+export async function checkFolderFree(host: Pick<OptionsHost, 'workspace' | 'checkPlainFolderFree'>, session: Pick<Session, 'id' | 'startedIn'>): Promise<void> {
+  const state = await host.workspace.state();
+  const project = state.projects.find((p) => p.id === session.startedIn);
+  const source = project ? folderOf(project, state.sessions.find((s) => s.id === session.id)?.folderId) : null;
+  if (project && source && !source.isGit) host.checkPlainFolderFree(project, source, state.sessions, session.id);
+}
+
 /**
  * The options an existing session's agent runs with: where it works, its project, its settings.
  * `forTurn`: a turn will run, so a plain folder must not be in use by another session.
@@ -59,7 +67,7 @@ export async function optionsFor(host: OptionsHost, session: Session, rec: Live,
   const where = workingTreeIn(state, { ...session, hostId: session.hostId ?? rec.guest?.hostId });
   if (!where.tree && where.reason !== MAIN_CHECKOUT) throw new Refused(cannotContinue(session, where.host !== null || rec.guest !== null));
   const directory = where.tree?.path ?? source?.path ?? join(host.dataDir, 'scratch');
-  if (forTurn && project && source && !source.isGit) host.checkPlainFolderFree(project, source, state.sessions, session.id);
+  if (forTurn) await checkFolderFree(host, session);
   // A spawned session has no link to say another session started it: its record does.
   const settings = rec.reviewTarget && rec.settings.permission === 'bypass'
     ? { ...rec.settings, permission: 'auto' as const } : rec.settings;

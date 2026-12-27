@@ -2,7 +2,7 @@
 // a question. Nothing here writes. A reader never opens a credential store: not the Keychain, not
 // `~/.codex/auth.json`, not `gh`'s or `glab`'s token, not an SSH private key, not a `.env` file. The
 // leak test (setup-record.test.ts) swaps these for ones that note every path read.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -54,10 +54,6 @@ export type RunAnswer = { stdout: string; stderr: string; code: number | null } 
 export type Run = (file: string, args: readonly string[], cwd?: string) => Promise<RunAnswer>;
 
 export const nodeRun: Run = (file, args, cwd) =>
-  new Promise((resolve) =>
-    execFile(file, [...args], { cwd, timeout: RUN_TIMEOUT_MS, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      if (code === 'ENOENT') return resolve(null);
-      resolve({ stdout: String(stdout), stderr: String(stderr), code: error ? (typeof (error as { code?: unknown }).code === 'number' ? ((error as unknown as { code: number }).code) : 1) : 0 });
-    }),
+  commandAnswer(file, args, { ...(cwd ? { cwd } : {}), timeout: RUN_TIMEOUT_MS, windowsHide: true, maxBuffer: 1024 * 1024 }).then(({ error, stdout, stderr }) =>
+    error?.code === 'ENOENT' ? null : { stdout, stderr, code: error ? (typeof error.code === 'number' ? error.code : 1) : 0 },
   );

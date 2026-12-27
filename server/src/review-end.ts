@@ -6,7 +6,7 @@
 // it are a finding's own actions on its round's card (finding-actions.ts, asides.ts): the card reads
 // its findings from there, so there is one copy. Nothing here blocks: findings warn, never block.
 import type { ChatMessage, SessionState } from '@kestrel/agent-contract/core';
-import { fixAllMessage, openFindings, REVIEW_END_NOTE, reviewEndDecided, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/reviews';
+import { fixAllMessage, isReviewEndNote, openFindings, reviewEndDecided, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
 import { Refused } from './workspace.ts';
 
@@ -94,7 +94,7 @@ export class ReviewEndActions {
     }
     // Carrying on is the user acting on what they were told to look at: the session no longer needs them for it.
     const now = await this.host.stateOf(sessionId);
-    if (now?.state === 'attention' && now.note === REVIEW_END_NOTE &&
+    if (now?.state === 'attention' && isReviewEndNote(now.note) &&
         !this.host.messages(sessionId).some(m => m.reviewEnd?.state === 'open')) await this.host.settle(sessionId);
     await this.host.closed?.(sessionId);
     return next;

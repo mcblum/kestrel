@@ -2,6 +2,7 @@
 // fake agent per provider: a turn is held encrypted, only what changed is sent again, a kept-off
 // project and a deleted session leave the service, attachments only when switched on, the queue
 // survives a restart, and a message a phone left while the desk was away is delivered once.
+import { PROMPT_MS } from '../../background/runner.ts';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -570,7 +571,7 @@ describe('what is sent, and when', () => {
     for (const n of [1, 2, 3]) expect(opened(service, keys, `head|s${n}`)).toMatchObject({ kind: 'head' });
   });
 
-  it('uploads one second after a change settles and at most once per interval while one streams; never in the listener', async () => {
+  it('uploads almost at once after a quiet time, a second apart while changes go on, and at most once per interval while one streams; never in the listener', async () => {
     vi.useFakeTimers();
     const service = new FakeHeldService();
     const keys = await openKeys(service);
@@ -580,7 +581,7 @@ describe('what is sent, and when', () => {
     closing.push(() => held.close());
     s.set([{ id: 's1', project: 'p1', messages: msgs(3) }]);
     expect(service.calls).toEqual([]); // nothing ran inside the change
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(PROMPT_MS - 1);
     expect(service.calls).toEqual([]);
     await vi.advanceTimersByTimeAsync(10);
     expect(puts(service)).toBe(4); // the chunk and the three lists

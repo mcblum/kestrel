@@ -3,6 +3,7 @@
 // computer of the keyring, and is held under the id its own words make (`isRecordAsSaid`). The service's `writer` is
 // never asked: after the account key changed it names the computer that re-sealed the record, not the one it is about.
 import { isRecordAsSaid, type RecordSays } from '@kestrel/agent-contract/connect';
+import { slices } from '../../background/breathe.ts';
 import { openRecord, tagOf } from '../account-key.ts';
 import type { ReadyKey } from './account-keys.ts';
 import type { HeldApi, HeldChange, HeldRecord } from './held-api.ts';
@@ -71,7 +72,11 @@ export async function readAccountRecords<T>(api: HeldApi, wants: readonly (strin
     else out.refused.push(id);
   };
   const keyless: string[] = [];
+  // Opening one can take tens of milliseconds (a book is up to a few megabytes), so others get a turn between them.
+  const turn = slices();
   for (const record of await api.readRecords(wants)) {
+    const wait = turn(record.body?.length ?? 0);
+    if (wait) await wait;
     const key = keyOf(record.generation);
     if (key) take(record, key);
     else keyless.push(record.id);

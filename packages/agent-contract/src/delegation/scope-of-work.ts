@@ -196,7 +196,17 @@ export function scopeOf(book: Fields, session: string): ScopeData {
   return { sessionId: session, queued, problems, roles, outOfScope: Array.isArray(out) ? out.filter((x): x is string => typeof x === 'string') : [], ...(typeof changedAt === 'number' ? { changedAt } : {}) };
 }
 
-export const scopesOf = (book: Fields): ScopesView => ({ scopes: scopeSessions(book).map((s) => scopeOf(book, s)) });
+/** Every scope of the book. Its fields are parted by scope once, so many scopes in a large book cost one look at it. */
+export function scopesOf(book: Fields): ScopesView {
+  const own = new Map<string, Record<string, Fields[string]>>();
+  for (const [key, stamped] of Object.entries(book)) {
+    const s = scopeOfField(key);
+    if (!s) continue;
+    if (!own.has(s)) own.set(s, {});
+    own.get(s)![key] = stamped;
+  }
+  return { scopes: scopeSessions(book).map((s) => scopeOf(own.get(s)!, s)) };
+}
 
 /** A part the book holds as removed, for Undo. */
 export const removedPart = (book: Fields, session: string, id: string): QueuedPart | null => {

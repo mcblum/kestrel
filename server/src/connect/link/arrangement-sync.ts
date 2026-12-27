@@ -169,7 +169,7 @@ export class ArrangementSync {
       ...(deps.timers ? { timers: deps.timers } : {}),
     });
     // Cheap on purpose: a change here only schedules the comparison. One taken from the account is not stamped again.
-    const schedule = () => this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
+    const schedule = () => this.runner.later(this.deps.settleMs ?? this.runner.promptly(SETTLE_MS), false);
     this.offs = [deps.source.onChange(schedule), deps.source.home.onOwnChange(schedule), deps.source.pins.onPinsChange((own) => own && schedule())];
   }
 

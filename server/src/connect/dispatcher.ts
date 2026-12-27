@@ -1,4 +1,5 @@
 import { scopeAction } from '../scope-of-work/routes.ts';
+import { forPerson } from '@kestrel/agent-host/commands';
 import { readAlong } from '@kestrel/conversation';
 import { StartReceiver } from '../remote-starts/receive.ts';
 import { originUrl } from '../git.ts';
@@ -289,7 +290,7 @@ export class ConnectDispatcher {
       return null;
     }
     if (frame.kind !== 'request') return this.reply(frame.from, frame.id, { ok: false, reason: `${this.deps.here} takes requests here, not a ${frame.kind}.` });
-    return this.reply(frame.from, frame.id, await this.answer(frame.from, frame.body));
+    return this.reply(frame.from, frame.id, await forPerson(() => this.answer(frame.from, frame.body)));
   }
 
   /** Carries out one decrypted request body for a device. Never throws: a refusal is the answer. */
@@ -706,10 +707,8 @@ export class ConnectDispatcher {
     return answer.body;
   }
 
-  /** A8: another device starts a session here only while this computer's switch allows it, and not while a worker node updates (worker-nodes.md 4.2). */
+  /** A8: another device starts a session here only while this computer's switch allows it. While a worker node restarts for its update, the start is kept (runtime/held-turns.ts). */
   private async mayStart(): Promise<Set<string>> {
-    const updating = this.deps.runtime.nodeUpdate?.refusal();
-    if (updating) throw new Refused(updating);
     if (!(await this.deps.runtime.remoteStarts.prefs()).allowed) throw new Refused(remoteStartsOff(this.deps.here));
     return new Set((await this.deps.workspace.state()).sessions.map((s) => s.id));
   }

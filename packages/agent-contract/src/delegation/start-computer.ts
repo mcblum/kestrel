@@ -44,7 +44,7 @@ export const statusOf = (answer: StartComputerAnswer | null): ComputerStatus => 
 export function cannotStartOn(name: string, status: ComputerStatus): string | null {
   if (status.state === 'asking') return null;
   if (status.state === 'unreachable') return status.reason;
-  // A worker node updating to its desktops' version refuses starts until the new version answers.
+  // A worker node restarting into its update does not answer until the new version does.
   if (status.choices.update?.state === 'updating') return updatingRefusal(name, status.choices.update.to);
   if (!status.choices.allowed) return status.choices.refusal ?? `Starting sessions on ${name} from other devices is off in its Settings.`;
   // No provider and none missing: an older computer that lists none; it starts what its own box would.

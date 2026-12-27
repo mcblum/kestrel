@@ -84,7 +84,7 @@ export class OffersSync {
     // Cheap on purpose: a change only schedules the pass, a write after it settles, with no read of the feed.
     this.unwatch = deps.watch((agents) => {
       if (agents) this.agents = null;
-      this.runner.later(this.deps.settleMs ?? SETTLE_MS, false);
+      this.runner.later(this.deps.settleMs ?? this.runner.promptly(SETTLE_MS), false);
     });
   }
 

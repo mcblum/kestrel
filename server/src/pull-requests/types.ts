@@ -19,11 +19,14 @@ export interface PipelineProvider {
   pipelineOn(repoPath: string, sha: string, ref: string): Promise<Sourced<BasePipeline>>;
 }
 
-/** Runs a command (never through a shell) and resolves with its output; rejects as `execFile` does. */
-export type CommandRunner = (command: string, args: readonly string[], options: { cwd: string; timeoutMs: number }) => Promise<{ stdout: string }>;
+/**
+ * Runs a command (never through a shell) and resolves with its output; rejects as `execFile` does. `before`: asked once it
+ * is the command's turn to start, which may be a while after it was asked for; when it throws, nothing is started.
+ */
+export type CommandRunner = (command: string, args: readonly string[], options: { cwd: string; timeoutMs: number; before?: () => Promise<void> }) => Promise<{ stdout: string }>;
 
-/** One command in the repository, its output trimmed. */
-export type RepoCommand = (bin: string, args: string[]) => Promise<string>;
+/** One command in the repository, its output trimmed. `before`: as `CommandRunner`'s. */
+export type RepoCommand = (bin: string, args: string[], before?: () => Promise<void>) => Promise<string>;
 
 /** A host's own commands for creating a pull request; git itself is the same for every host. */
 /** One pull request from a branch, as `HostCommands.requestsOf` lists it. */

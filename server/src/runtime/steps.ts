@@ -58,6 +58,10 @@ export class WaitingSteps {
   private readonly chains = new Map<string, Promise<unknown>>();
   /** Steps being carried out now, so a second answer is refused before the first is written. */
   private readonly taking = new Set<string>();
+  /** Of those, the ones a restart would cut off for good (their stored step says `taking`), by session. */
+  private readonly carried = new Map<string, string>();
+  /** One of them is over. */
+  onOver: () => void = () => undefined;
 
   readonly name = 'waiting-steps';
 
@@ -74,6 +78,16 @@ export class WaitingSteps {
   /** Resolves when no write of steps is under way. */
   async settled(): Promise<void> {
     while (this.chains.size > 0) await Promise.all([...this.chains.values()]);
+  }
+
+  /** The sessions in which something the user approved is being carried out, whether or not a turn runs there. */
+  carriedOut(): string[] {
+    return [...this.carried.values()];
+  }
+
+  private over(key: string): void {
+    this.taking.delete(key);
+    if (this.carried.delete(key)) this.onOver();
   }
 
   /** The stored steps of a session. */
@@ -120,6 +134,8 @@ export class WaitingSteps {
     if (!ctx.call) return null;
     const step: WaitingStep = { requestId: card.requestId, call: ctx.call, card: { tool: card.tool, title: card.title, detail: card.detail }, raisedAt: this.now(), status: 'waiting' };
     await this.change(sessionId, (steps) => [...steps.filter((s) => s.requestId !== step.requestId), step]);
+    // It waits for the user again: nothing of the call is being carried out until they answer this one.
+    for (const earlier of ctx.raised) if (this.carried.delete(`${earlier.sessionId}/${earlier.requestId}`)) this.onOver();
     ctx.raised.push({ sessionId, requestId: card.requestId });
     return null;
   }
@@ -135,22 +151,27 @@ export class WaitingSteps {
     try {
       const step = await this.find(sessionId, requestId);
       if (step?.status === 'taking') throw new Refused(ALREADY_TAKING);
-      if (step) await this.change(sessionId, (steps) => withStatus(steps, requestId, 'taking'));
+      if (!step) return;
+      this.carried.set(key, sessionId);
+      await this.change(sessionId, (steps) => withStatus(steps, requestId, 'taking'));
     } catch (error) {
-      this.taking.delete(key);
+      this.over(key);
       throw error;
     }
   }
 
   /** The step is over (done, declined, refused): it is removed. */
   async remove(sessionId: string, requestId: string): Promise<void> {
-    this.taking.delete(`${sessionId}/${requestId}`);
-    await this.change(sessionId, (steps) => (steps.some((s) => s.requestId === requestId) ? steps.filter((s) => s.requestId !== requestId) : steps));
+    try {
+      await this.change(sessionId, (steps) => (steps.some((s) => s.requestId === requestId) ? steps.filter((s) => s.requestId !== requestId) : steps));
+    } finally {
+      this.over(`${sessionId}/${requestId}`);
+    }
   }
 
   /** Every step of the session is over (Stop). */
   async clear(sessionId: string): Promise<void> {
-    for (const key of [...this.taking]) if (key.startsWith(`${sessionId}/`)) this.taking.delete(key);
+    for (const key of [...this.taking]) if (key.startsWith(`${sessionId}/`)) this.over(key);
     await this.change(sessionId, (steps) => (steps.length ? [] : steps));
   }
 }

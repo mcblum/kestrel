@@ -9,6 +9,7 @@
 // The runner holds no domain logic: what a pass does, how two requests merge and how a failure is said are the
 // caller's. Time comes from `Timers`, real by default, so a test drives it. Every runner registers itself with the
 // server's `Background` (registry.ts), which is how `quiesce()` finds them.
+import { inBackground } from '@kestrel/agent-host/commands';
 import type { Background } from './registry.ts';
 
 /** Where time comes from: the clock, and timers that can be cancelled. A test hands in its own (`manualTimers`). */
@@ -38,6 +39,9 @@ export interface PassContext {
    */
   readonly superseded: boolean;
 }
+
+/** How long a change after a quiet time waits for the others of its burst (`Runner.promptly`). */
+export const PROMPT_MS = 50;
 
 export interface RunnerOptions<A> {
   /** Short and stable: what `quiesce()` names when this is still busy. */
@@ -101,6 +105,7 @@ export class Runner<A = void> {
   private timer: Pending<A> | null = null;
   private idleWaiters: (() => void)[] = [];
   private isClosed = false;
+  private endedAt = -Infinity;
   private readonly timers: Timers;
   private readonly unregister: () => void;
 
@@ -159,6 +164,15 @@ export class Runner<A = void> {
       return;
     }
     this.arm(delay, at, arg, owed);
+  }
+
+  /**
+   * How long a change made now waits (for `later`), when passes are to be at least `ms` apart: hardly at all after a
+   * quiet time, so what a person just did is not held back for a burst that never comes; the rest of the time otherwise.
+   */
+  promptly(ms: number): number {
+    if (this.current) return ms;
+    return Math.max(Math.min(ms, PROMPT_MS), this.endedAt + ms - this.timers.now());
   }
 
   /** Runs a pass a debounce waits for now, instead of when its time comes. A retry's timer is left alone. */
@@ -238,7 +252,8 @@ export class Runner<A = void> {
     this.current = running;
     let body: Promise<void>;
     try {
-      body = this.options.pass(request.arg, { get superseded() { return ctx.superseded; } });
+      // Its commands, and those of whatever it sets going, go after a person's (agent-host commands/queue.ts).
+      body = inBackground(() => this.options.pass(request.arg, { get superseded() { return ctx.superseded; } }));
     } catch (error) {
       body = Promise.reject(error);
     }
@@ -246,6 +261,8 @@ export class Runner<A = void> {
       .catch((error: unknown) => this.fail(error))
       .finally(() => {
         this.current = null;
+        this.endedAt = this.timers.now();
+        this.options.registry?.passEnded(this.options.name);
         this.next();
         finish();
         for (const resolve of request.waiters) resolve();

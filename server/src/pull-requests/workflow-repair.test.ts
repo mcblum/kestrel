@@ -75,7 +75,7 @@ describe('a temporary problem', () => {
     await t.look(1_000);
     expect(t.publish).toHaveBeenCalledTimes(2);
     // The second try is told what the first may have done already.
-    expect(t.publish.mock.calls[1]![3]).toEqual({ again: { since: 1_000_000 } });
+    expect(t.publish.mock.calls[1]![3]).toMatchObject({ again: { since: 1_000_000 } });
     expect(await t.record()).toMatchObject({ number: 17, index: 1, tried: [{ step: 'open', text: 'Fixed: glab did not answer in time.' }] });
     expect((await t.record()).repair).toBeUndefined();
     expect(t.send).not.toHaveBeenCalled();

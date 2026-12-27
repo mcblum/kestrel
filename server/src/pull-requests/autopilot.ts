@@ -38,6 +38,8 @@ export interface AutopilotDeps {
   prefs(): Promise<AutopilotPrefs>;
   replace?(sessionId: string, record: AutopilotRecord, expected: AutopilotRecord): Promise<boolean>;
   save(sessionId: string, record: AutopilotRecord | null): Promise<void>;
+  /** `save` for a pull request workflow, in one step with reading it: false, and nothing saved, once it was cancelled. */
+  saveFor?(sessionId: string, record: AutopilotRecord, workflowId: string): Promise<boolean>;
   /** Sends the session a message as a turn (queued behind one that runs). */
   send(sessionId: string, text: string, runId?: string): Promise<unknown>;
   cancelConflictCI?(sessionId: string, pr: PullRequest, runId: string): Promise<number>;
@@ -152,6 +154,9 @@ export class Autopilot {
     const record = { ...carriedOver(was, recordFor(pr, known, choice, await this.deps.prefs(), this.now()), attached), runId: randomUUID(), ...(workflowId ? { workflowId } : {}) };
     if (expected) {
       if (!await this.saveCurrent(session.id, record, expected)) throw new Refused('Autopilot changed.');
+    } else if (workflowId && this.deps.saveFor) {
+      // Cancelled during the reads above: what the user has done with Autopilot since is theirs, and stays.
+      if (!await this.deps.saveFor(session.id, record, workflowId)) throw new Refused('The pull request workflow was cancelled.');
     } else await this.deps.save(session.id, record);
     this.on.add(session.id);
     this.armed.delete(session.id);

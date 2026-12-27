@@ -4,7 +4,7 @@
 // and registered as a project, so a clone that fails part-way leaves nothing behind. Registered by its folders, the
 // project's repository keys make it the same account project every computer lists (account-view.ts), never its name.
 // Two starts in one project at once clone it once: the second waits and gets the same project.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { mkdtemp, mkdir, realpath, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,11 +24,11 @@ const gitSaid = (stderr: unknown): string => {
   return lines.find((l) => l.startsWith('fatal:')) ?? lines.at(-1) ?? '';
 };
 
-export const gitClone: CloneRun = (url, dest, { branch, signal }) =>
-  new Promise((resolve, reject) => {
-    const args = ['clone', '--quiet', ...(branch ? ['--branch', branch] : []), '--', url, dest];
-    execFile('git', args, { env: gitEnv(), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) }, (error, _stdout, stderr) => (error ? reject(new Error(gitSaid(stderr) || error.message)) : resolve()));
-  });
+export const gitClone: CloneRun = async (url, dest, { branch, signal }) => {
+  const args = ['clone', '--quiet', ...(branch ? ['--branch', branch] : []), '--', url, dest];
+  const { error, stderr } = await commandAnswer('git', args, { env: gitEnv(), maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) });
+  if (error) throw new Error(gitSaid(stderr) || error.message);
+};
 
 export interface ClonerDeps {
   /** Where the clones are kept (`<data>/projects`). */

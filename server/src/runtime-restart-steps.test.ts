@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentAdapter, InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import type { Agent, ChatMessage } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
+import { quitCheckNow } from './quit-check-now.ts';
 import { SessionRuntime } from './runtime.ts';
 import { quitCheck } from '@kestrel/settings';
 import { CUT_OFF_STEP, withStatus } from '@kestrel/settings';
@@ -244,6 +245,68 @@ describe.each(AGENTS)('Kestrel’s own cards over a restart, for %s', (agent) =>
     const before = (await w.sessions()).length;
     await w.runtime.answer(session.id, card.id, { optionId: 'allow' });
     await until(async () => (await w.sessions()).length === before + 1, 'the spawned session');
+  });
+
+  it('approved while a restart is held, then cancelled: the cancel is refused, saying how to stop it; Stop then keeps it from happening', async () => {
+    const w = await world(agent);
+    const session = await w.ask(w.home.id, (t) => t.delegate({ tasks: [{ project: 'app', brief: 'Fix the cache' }] }));
+    const card = w.openCard(session.id)!;
+    const before = (await w.sessions()).length;
+    w.runtime.holdForRestart(Infinity);
+    await w.runtime.answer(session.id, card.id, { optionId: card.options[0]!.id });
+    await expect(w.runtime.answer(session.id, card.id, { cancelled: true } as never)).rejects.toThrow(/answered already.*stop the session/);
+    await w.runtime.stop(session.id);
+    await w.restart();
+    await w.runtime.beginHeldTurns();
+    expect((await w.sessions()).length).toBe(before);
+  });
+
+  it.each([true, false])('what was approved is work until it is carried out, though no turn runs (approved after a restart: %s)', async (restarted) => {
+    const w = await world(agent);
+    const session = await w.ask(w.home.id, (t) => t.delegate({ tasks: [{ project: 'app', brief: 'Fix the cache' }] }));
+    const card = w.openCard(session.id)!;
+    if (restarted) await w.restart();
+    let go = () => undefined as void;
+    let reached = false;
+    const slow = new Promise<void>((resolve) => (go = resolve));
+    const real = w.runtime.launchChild.bind(w.runtime);
+    const spy = vi.spyOn(w.runtime, 'launchChild').mockImplementation(async (...args) => {
+      reached = true;
+      await slow;
+      return real(...args);
+    });
+    let rests = 0;
+    w.runtime.onRest(() => rests++);
+    const answered = w.runtime.answer(session.id, card.id, { optionId: card.options[0]!.id });
+    await until(async () => reached && (await w.row(session.id))!.state === 'done', 'the approved step to be under way');
+    // The updater's own look: behind the closed gate, once what was admitted has settled.
+    const open = w.runtime.holdForRestart(Infinity);
+    const settled = await w.runtime.admittedSettled(20);
+    expect(settled && (await quitCheckNow(w.workspace, w.runtime)).working.length === 0).toBe(false);
+    expect((await quitCheckNow(w.workspace, w.runtime)).working.map((s) => s.id)).toContain(session.id);
+    open();
+    rests = 0;
+    spy.mockRestore();
+    go();
+    await answered;
+    await until(async () => (await quitCheckNow(w.workspace, w.runtime)).working.length === 0, 'the computer to be idle');
+    expect(rests).toBeGreaterThan(0);
+  });
+
+  it('approved while a restart is held: carried out after it, once', async () => {
+    const w = await world(agent);
+    const session = await w.ask(w.home.id, (t) => t.delegate({ tasks: [{ project: 'app', brief: 'Fix the cache' }] }));
+    const card = w.openCard(session.id)!;
+    const before = (await w.sessions()).length;
+    w.runtime.holdForRestart(Infinity);
+    await w.runtime.answer(session.id, card.id, { optionId: card.options[0]!.id });
+    expect((await w.sessions()).length).toBe(before);
+    await w.restart();
+    await w.runtime.beginHeldTurns();
+    await until(async () => (await w.sessions()).length === before + 1, 'the delegate');
+    await w.restart();
+    await w.runtime.beginHeldTurns();
+    expect((await w.sessions()).length).toBe(before + 1);
   });
 
   it('Stop after the restart declines it and closes the card', async () => {

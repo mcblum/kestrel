@@ -94,7 +94,8 @@ it('a cancel during a round stops its turn, and the round’s message is not del
   await whenHeld(() => w.rounds().length === 1);
   const { id, repair } = await w.record();
   await w.runtime.cancelPRWorkflow(w.id, id);
-  expect(w.runtime.isRunning(w.id)).toBe(false);
+  // Answered before the turn has ended; it is stopped right after.
+  await whenHeld(() => !w.runtime.isRunning(w.id));
   for (const done of w.release) done();
   await quiet(() => !w.runtime.isRunning(w.id), 'the turn to end');
   const turns = w.agents.turns.length;

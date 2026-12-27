@@ -59,10 +59,15 @@ export class ElsewhereReports {
   }
 
   /** Holds a report about `fromId` for a session on another computer, then tries to send every held report. */
-  async send(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = [], branch?: ReportedBranch): Promise<void> {
-    const report: HeldReport = { id: randomUUID(), fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), ...(to.waitId ? { waitId: to.waitId } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
-    await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
+  async send(...report: Parameters<ElsewhereReports['keep']>): Promise<void> {
+    await this.keep(...report);
     await this.flush();
+  }
+
+  /** Holds it alone: stored when this resolves, from where it is sent until that computer answers, a restart between or not. */
+  async keep(fromId: string, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = [], branch?: ReportedBranch, id: string = randomUUID()): Promise<void> {
+    const report: HeldReport = { id, fromId, toId: to.sessionId, machine: to.machine, as: to.as, text, ...(branch ? { branch } : {}), ...(reportBody ? { reportBody } : {}), ...(record ? { completion: 'record' } : {}), ...(asks.length ? { asks: [...asks] } : {}), ...(to.waitId ? { waitId: to.waitId } : {}), at: (this.deps.now ?? Date.now)(), ...(design.length ? { design: [...design] } : {}) };
+    await this.deps.workspace.updateElsewhere((r) => withHeld(r, report));
   }
 
   /** Holds the user's feedback for the session on another computer that started `fromId`; written down when this resolves, sent behind it. */

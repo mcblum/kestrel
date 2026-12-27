@@ -38,7 +38,7 @@ import { NOTE_MAX, RUN_NOTES_MAX, type RunNote, type RunNoteRequest } from '../s
 //   or verify card is kept there too, as `outcome`, `sentBack` and `failures`. The red × of a gate pauses the run there.
 // Pure and browser-safe.
 import { whatCameInText, ARRIVAL_DATA_MAX, isSwitchedKind, type ArrivalValue, type SwitchedInputKind } from './workflow-input.ts';
-import { END, exitTo, workflowText, isSessionStage, parseWorkflow, picksOwnWay, fieldScopeOf, stageKind, isCarriedOut, STORED, type Workflow, type WorkflowStage, type StageTo } from './workflow.ts';
+import { END, exitTo, workflowText, isSessionStage, parseStoredWorkflow, parseWorkflow, picksOwnWay, fieldScopeOf, stageKind, isCarriedOut, STORED, type Workflow, type WorkflowStage, type StageTo } from './workflow.ts';
 import { answersLines, checkAnswers, keptAnswers, STAGE_OUTCOME_FIELDS, unanswered, type Answers, type AnswerValue, type Field, type StageOutcome } from './workflow-fields.ts';
 import { stageRequestLine } from '../factories/factory-requests.ts';
 import { NEST_ID } from '../factories/factory-ids.ts';
@@ -1355,7 +1355,7 @@ export function asRun(raw: unknown): Run | null {
   const f = o(r?.workflow) ?? o(r?.factory);
   const input = o(r?.input);
   if (!r || !f || !input || typeof r.id !== 'string' || typeof r.machine !== 'string' || typeof f.id !== 'string' || typeof f.name !== 'string' || !Number.isInteger(f.version)) return null;
-  const def = parseWorkflow(typeof r.def === 'string' ? r.def : r.def ?? null, STORED);
+  const def = typeof r.def === 'string' ? parseStoredWorkflow(r.def) : parseWorkflow(r.def ?? null, STORED);
   if (!def.ok || !STATES.includes(r.state as RunState)) return null;
   const at = strOrNull(r.at);
   if (at !== null && !(at in def.workflow.stages)) return null;

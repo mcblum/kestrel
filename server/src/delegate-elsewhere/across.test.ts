@@ -1869,6 +1869,30 @@ describe('ask_session, send_note, wait_for and stop_session reach a session on a
     expect(newsFor(w.laptop, 'was stopped')).toEqual([]);
   });
 
+  it('stop_session says stopped only once the turn there has ended, and keeps expecting its report when it could not be', async () => {
+    const w = await world();
+    const s = await split(w);
+    await s.tools().waitFor({ session: s.away, reason: 'the screenshots' });
+    w.mini.fake.onStop = () => { throw new Error('The agent did not take it.'); };
+    const expects = (await w.laptop.workspace.elsewhere()).expects;
+    expect(expects).not.toEqual([]);
+    const failed = await s.tools().stopSession({ session: s.away, reason: 'the theme changed' });
+    expect(failed.text).not.toMatch(/^Stopped/);
+    expect((await w.laptop.workspace.elsewhere()).expects).toEqual(expects);
+    let stopped!: () => void;
+    w.mini.fake.onStop = () => new Promise<void>((resolve) => { stopped = resolve; });
+    let told = '';
+    const asked = s.tools().stopSession({ session: s.away, reason: 'the theme changed' }).then((r) => (told = r.text));
+    // Not `quiet`: that waits for the held stop itself, past the agent's grace.
+    await vi.waitFor(() => expect(stopped).toBeDefined(), 5_000);
+    // Longer than a person's Stop from another device waits (BEGUN_ANSWER_MS).
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
+    expect(told).toBe('');
+    stopped();
+    expect(await asked).toMatch(/its turn ended/);
+    expect(w.mini.runtime.isRunning(s.away)).toBe(false);
+  });
+
   it('work asked of it there is a turn of its own, and the asker hears when it ends', async () => {
     const w = await world();
     const s = await split(w, async (turn) => {

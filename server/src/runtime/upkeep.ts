@@ -10,7 +10,7 @@ import { MAIN_CHECKOUT, worktreeSharers } from '@kestrel/code-review';
 import { baseOf, readChanges } from '../git.ts';
 import type { ChangedFile, LivePatch } from '@kestrel/agent-contract/core';
 import { reasonOf } from '@kestrel/agent-contract/core';
-import type { Workspace } from '../workspace.ts';
+import type { SessionWrite, Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
 import { waitingNews } from './record.ts';
 
@@ -165,6 +165,11 @@ export class Upkeep {
   // News handed to an agent that has not taken it yet is still stored as waiting: a crash from here gives it again.
   persist(id: string, rec: Live, reviewPostedAt?: number): Promise<void> {
     return this.workspace.setDetail(id, this.detailOf(id, rec), reviewPostedAt, (stored) => waitingNews(rec, stored.receipts));
+  }
+
+  /** The same record for a write that stores something else in one step with it. `over`: what is to be so once that is done. */
+  recordWrite(id: string, rec: Live, over?: () => Partial<StoredDetail>): SessionWrite {
+    return { id, detail: (stored) => ({ ...this.detailOf(id, rec), ...waitingNews(rec, stored.receipts), ...over?.() }) };
   }
 
   /** All of a session's record that is stored, as it is now, without what is arriving (`waitingNews`). */

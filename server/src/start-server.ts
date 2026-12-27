@@ -43,6 +43,8 @@ import { NodePusher } from './runtime/node-push.ts';
 import { nodeUpdater } from './node-update/start.ts';
 import { nodeSettings } from './node-settings/start.ts';
 import { CLONES_FOLDER } from '@kestrel/agent-contract/projects';
+import { commands, startCommandHelper } from '@kestrel/agent-host/commands';
+import { StallWatch } from './background/stall-watch.ts';
 import { startCrashReporter } from './crash-reports/start.ts';
 import { crashReportSetup } from '@kestrel/settings';
 import { detailsSources, watchBasePipeline } from './details-api.ts';
@@ -152,6 +154,8 @@ export const kestrelVersion = (env: NodeJS.ProcessEnv = process.env): string => 
 export async function startKestrel(options: StartOptions): Promise<KestrelHandle> {
   const { kind, dataDir, port, uiOrigins } = options;
   const env = options.env ?? process.env;
+  // Before the server has grown: git and every other short command is started by a small process from here on.
+  startCommandHelper();
   // KESTREL_DEMO=1 (`pnpm demo`) is the demo workspace: fake data with the rest of the app filled in
   // and the scripted agent, in a store of its own (seed-demo.ts).
   const demo = env.KESTREL_DEMO === '1';
@@ -419,8 +423,10 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const clones = nodeClones(kind, dataDir, workspace);
   const keptOffNow = (): readonly string[] => connectNow?.keptOff() ?? [];
   const nodePrefs = new NodeProjectPrefsStore(db);
-  const mirror = clones ? new ProjectMirror({ workspace, registry: workspace.background, clones, root: join(dataDir, CLONES_FOLDER), here: () => connectNow?.view().computerName || here, keptOff: keptOffNow, prefs: nodePrefs }) : null;
+  const stopStallWatch = new StallWatch({ background: workspace.background, commands: () => commands.underWay() }).start();
+  const mirror = clones ? new ProjectMirror({ workspace, registry: workspace.background, clones, root: join(dataDir, CLONES_FOLDER), here: () => connectNow?.view().computerName || here, keptOff: keptOffNow, prefs: nodePrefs, gate: runtime.heldTurns }) : null;
   runtime.useNodeProjects(mirror);
+  runtime.cloner = clones?.cloner ?? null;
   const pusher = kind === 'node' ? new NodePusher({ kind, sessions: async () => (await workspace.state()).sessions, prefs: nodePrefs, keptOff: keptOffNow, notice: (id, text, level) => runtime.notice(id, text, level) }) : null;
   if (pusher) workspace.background.register(pusher);
   runtime.useNodePush(pusher);
@@ -521,7 +527,12 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   // Autopilot, which also has the store keep the target branch's pipeline current while it watches one.
   runtime.watchRequestAttention(details.store, fake, (sessionId, base, sha) => watchBasePipeline(workspace, details, sessionId, base, sha));
   // A review of a session's own work that the last run left in its rounds, or closing: ended, or its card raised. Not waited for.
-  void runtime.delegation.recoverReviews().catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error));
+  // Then what the restart held begins, in the order it came (runtime/held-turns.ts): a review goes on with the step held for it.
+  void runtime.delegation
+    .recoverReviews()
+    .catch((error: unknown) => console.error('[kestrel] could not recover the reviews under way', error))
+    .then(() => runtime.beginHeldTurns())
+    .catch((error: unknown) => console.error('[kestrel] could not begin what the restart held', error));
   // This computer's workflows picked up where they were (workflows/runner.ts).
   void runtime.workflowRunner.boot().catch((error: unknown) => console.error('[kestrel] could not pick up the workflows under way', error));
   // Reports queued before this start, or while it was starting, wake the sessions they are for. Not waited for.
@@ -616,6 +627,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
         ['followups', async () => followups.close()],
         ['connect', () => { unwatchAdopt(); unwatchWorkspaceAdopt(); return connect.close(); }],
         ['http', () => { unpublishStore?.(); return app.close(); }],
+        ['stall watch', async () => stopStallWatch()],
         ['store', () => db.close()],
       ]);
       console.log(`[kestrel] stopped (${took})`);

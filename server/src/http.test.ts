@@ -10,7 +10,6 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ReviewRequestStore } from './review-requests/store.ts';
 import { SessionRuntime } from './runtime.ts';
-import { RESTART_HOLD_REFUSAL } from '@kestrel/settings';
 import { turnFactoriesOn } from './test-factories.ts';
 import { FACTORIES_OFF } from '@kestrel/factories';
 import { BODY_TOO_LARGE, createKestrelServer, type KestrelServer } from './http.ts';
@@ -20,7 +19,7 @@ import { Workspace } from './workspace.ts';
 import { Terminals } from './terminals/terminals.ts';
 import { sessionToken } from './security.ts';
 import { fakePty } from './terminals/terminal-test-support.ts';
-import { FakeAgents, until } from './test-agent.ts';
+import { FakeAgents, quiesce, until } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 
 // Builds real git repositories: room under a loaded machine (test-timeouts.ts).
@@ -843,31 +842,34 @@ describe('this computer’s update switch (Settings → General)', () => {
     }
   });
 
-  test('an automatic restart reserves the computer: a turn asked for after the yes is refused, and a no reserves nothing', async () => {
+  test('an automatic restart reserves the computer: a turn asked for after the yes is kept and begins on release, and a no reserves nothing', async () => {
     const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-restart-hold-')));
     const w = new Workspace(memoryPersistence());
-    await w.addSession({ id: 'idle', title: 'Idle', agent: 'claude', startedIn: null, state: 'done' });
     const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
-    const runtime = new SessionRuntime(w, {}, data);
+    const agents = new FakeAgents();
+    const runtime = new SessionRuntime(w, { claude: agents.adapter() }, data);
     let restartWhenIdle = true;
     runtime.useNodeSettings({ published: async () => null, desktopUpdate: async () => ({ restartWhenIdle }), set: async () => ({ restartWhenIdle }), restart: async () => undefined, onChange: () => () => undefined } as never);
     const server = createKestrelServer(w, policy, runtime);
     await server.listen();
     policy.port = (server.server.address() as AddressInfo).port;
     const check = async () => (await (await fetch(`http://127.0.0.1:${policy.port}/api/update-restart-check`, { headers: auth })).json()).restart;
-    // Whether the hold refused it; any other answer (taken, or failing for its own reason) is not the hold.
-    const held = (work: Promise<unknown>) => work.then(() => false, (error: unknown) => error instanceof Error && error.message === RESTART_HOLD_REFUSAL);
     try {
       restartWhenIdle = false;
       expect(await check()).toBe(false);
-      expect(await held(runtime.reply('idle', 'still here?'))).toBe(false);
+      const { id } = await runtime.start({ agent: 'claude', projectId: null, prompt: 'still here?' });
+      await quiesce(w, agents);
+      expect(agents.turns).toHaveLength(1);
       restartWhenIdle = true;
       expect(await check()).toBe(true);
-      expect(await held(runtime.reply('idle', 'one more thing'))).toBe(true);
-      expect(await held(runtime.start({ agent: 'claude', projectId: null, prompt: 'Start something' }))).toBe(true);
-      // Released (the check found work), new turns are taken again.
-      runtime.holdForRestart()();
-      expect(await held(runtime.reply('idle', 'and now'))).toBe(false);
+      // Nobody is told no: both are taken, and wait for the restart.
+      const hold = runtime.holdForRestart();
+      expect(await runtime.reply(id, 'one more thing')).toBe('queued');
+      await runtime.start({ agent: 'claude', projectId: null, prompt: 'Start something' });
+      await quiesce(w, agents);
+      expect(agents.turns).toHaveLength(1);
+      hold();
+      expect(runtime.heldTurns.closed).toBe(true);
     } finally {
       await server.close();
     }
@@ -893,11 +895,12 @@ describe('this computer’s update switch (Settings → General)', () => {
     }
   });
 
-  test('a CLI relaunch reservation blocks new turns until the shell releases it', async () => {
+  test('a CLI relaunch reservation keeps new turns until the shell releases it', async () => {
     const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-cli-relaunch-')));
     const w = new Workspace(memoryPersistence());
     const policy = { token: TOKEN, allowedOrigins: [ORIGIN], port: 0 };
-    const runtime = new SessionRuntime(w, {}, data);
+    const agents = new FakeAgents();
+    const runtime = new SessionRuntime(w, { codex: agents.adapter() }, data);
     const server = createKestrelServer(w, policy, runtime);
     await server.listen();
     policy.port = (server.server.address() as AddressInfo).port;
@@ -907,9 +910,12 @@ describe('this computer’s update switch (Settings → General)', () => {
     const start = () => runtime.start({ agent: 'codex', projectId: null, prompt: 'Start' });
     try {
       expect(await check('GET')).toBe(true);
-      await expect(start()).rejects.toThrow(RESTART_HOLD_REFUSAL);
+      await start();
+      await quiesce(w, agents);
+      expect(agents.turns).toHaveLength(0);
       expect(await check('DELETE')).toBe(false);
-      await expect(start()).rejects.not.toThrow(RESTART_HOLD_REFUSAL);
+      await quiesce(w, agents);
+      expect(agents.turns.map((t) => t.text)).toEqual([expect.stringContaining('Start')]);
     } finally {
       await server.close();
     }

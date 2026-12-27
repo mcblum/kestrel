@@ -29,6 +29,7 @@ import type { Workspace } from '../workspace.ts';
 import type { BackgroundWork } from './background.ts';
 import type { Commands } from './commands.ts';
 import type { MidTurnHost } from './mid-turn.ts';
+import type { HeldTurns } from './held-turns.ts';
 import type { Live } from './record.ts';
 import type { Titler } from './titling.ts';
 import type { Upkeep } from './upkeep.ts';
@@ -41,13 +42,15 @@ export const ACTIVITY = { activity: true } as const;
 export interface RuntimeHost {
   onboardingModels(): Promise<Record<string, string[]>>;
   /**
-   * Admits a turn or a new session that is about to begin: throws `RESTART_HOLD_REFUSAL` while an automatic restart for an
-   * update holds the computer (`holdForRestart`), and otherwise counts it as starting until the returned `done` is
-   * called, once it shows as working, so the restart's idle check waits for it rather than reading it as idle.
+   * Admits a turn or a new session that is about to begin: counts it as starting until the returned `done` is called,
+   * once it shows as working, so a restart's last look waits for it rather than reading it as idle. Whether a restart
+   * holds it is asked first, in the same step (`heldTurns.holds`): this refuses only what cannot wait.
    * `sessionId`: the session the turn is for; it then counts against the worktree it works in (its own, or its host's
    * for a guest), and is refused while a safe removal holds that worktree (`removeSafely`).
    */
   admitTurn(sessionId?: string, agent?: Agent): () => void;
+  /** What a restart's closed gate keeps to begin afterwards (runtime/held-turns.ts). */
+  readonly heldTurns: HeldTurns;
   readonly workspace: Workspace;
   readonly adapters: Partial<Record<Agent, AgentAdapter>>;
   readonly dataDir: string;

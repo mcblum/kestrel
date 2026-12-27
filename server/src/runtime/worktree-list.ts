@@ -11,6 +11,14 @@ import { unpushedCommits } from '../cleanup/on-merge.ts';
 /** For how long the list of worktrees (it measures every folder) is reused. */
 const WORKTREE_LIST_TTL_MS = 60_000;
 
+/** For how long a worktree's size is, unless the list is asked for afresh: the list itself is gathered again far more often. */
+const SIZE_TTL_MS = 10 * 60_000;
+
+interface Size {
+  at: number;
+  bytes: Promise<number | null>;
+}
+
 export interface WorktreeListHost {
   state(): Promise<WorkspaceState>;
   now(): number;
@@ -24,6 +32,8 @@ export interface WorktreeListHost {
    * safe removal and the worktrees chosen); "Remove suggested" (`stale`) removes what it was asked to, as before.
    */
   discard(sessionId: string, safe: boolean): Promise<void>;
+  /** How a folder is measured; `folderBytes` when absent. */
+  measure?(path: string): Promise<number | null>;
   /** The account's idle days (shared/account-cleanup.ts). */
   idleDays(): Promise<number>;
   /** Files not committed in a worktree, copies of saved artifacts set apart (artifacts/copies.ts); null when git cannot say. */
@@ -32,6 +42,7 @@ export interface WorktreeListHost {
 
 export class WorktreeLists {
   private cache: { at: number; list: Promise<WorktreeList> } | null = null;
+  private sizes = new Map<string, Size>();
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly host: WorktreeListHost) {}
@@ -39,11 +50,23 @@ export class WorktreeLists {
   /** Every session worktree on disk, with its size and whether it is suggested for cleanup. */
   list(refresh = false): Promise<WorktreeList> {
     if (!refresh && this.cache && this.host.now() - this.cache.at < WORKTREE_LIST_TTL_MS) return this.cache.list;
-    const list = worktreeList({ state: () => this.host.state(), now: () => this.host.now(), checkoutOf: (session, state) => this.host.mainCheckoutOf(session, state), preview: previewDiscard, measure: folderBytes, unpushed: unpushedCommits, idleDays: () => this.host.idleDays(), ...(this.host.uncommittedApart ? { uncommittedApart: (path: string) => this.host.uncommittedApart!(path) } : {}) });
+    const measured = new Map<string, Size>();
+    const list = worktreeList({ state: () => this.host.state(), now: () => this.host.now(), checkoutOf: (session, state) => this.host.mainCheckoutOf(session, state), preview: previewDiscard, measure: (path) => this.sizeOf(path, refresh, measured), unpushed: unpushedCommits, idleDays: () => this.host.idleDays(), ...(this.host.uncommittedApart ? { uncommittedApart: (path: string) => this.host.uncommittedApart!(path) } : {}) });
     this.cache = { at: this.host.now(), list };
+    // Only those still there are remembered.
+    void list.then(() => (this.sizes = measured), () => undefined);
     // A failed gathering is not kept: the next ask tries again.
     list.catch(() => this.cache?.list === list && (this.cache = null));
     return list;
+  }
+
+  /** A folder's size, measured again after `SIZE_TTL_MS` or when asked afresh: it reads every file's entry. */
+  private sizeOf(path: string, refresh: boolean, measured: Map<string, Size>): Promise<number | null> {
+    const known = this.sizes.get(path);
+    const size = !refresh && known && this.host.now() - known.at < SIZE_TTL_MS ? known : { at: this.host.now(), bytes: (this.host.measure ?? folderBytes)(path) };
+    measured.set(path, size);
+    void size.bytes.then((bytes) => bytes === null && measured.delete(path), () => measured.delete(path));
+    return size.bytes;
   }
 
   /** A worktree came or went: the next list is gathered afresh, and whoever publishes it is told. */

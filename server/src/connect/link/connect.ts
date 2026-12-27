@@ -28,7 +28,7 @@ import { AccountJoin } from './join.ts';
 import { runnerField, runnerValue, type FollowupRunner } from '../../shared/account-followups.ts';
 import { asJoinRequest, JoinApi, type ServiceDevice } from './join-api.ts';
 import { MachineStatuses, sealStatus, StatusPushThrottle } from './machine-status.ts';
-import { LoadSampler } from '../../machine-load/sampler.ts';
+import { LoadSampler, type LoadSource } from '../../machine-load/sampler.ts';
 import { DEFAULT_STATUS_MS, isLive, LIVE_BEATS, type MachineLoad, type MachineStatus } from '@kestrel/agent-contract/connect';
 import { takesWorkOf } from '@kestrel/agent-contract/delegation';
 import { Refused, type ByHand } from '@kestrel/agent-contract/core';
@@ -217,7 +217,7 @@ export interface ConnectDeps {
   now?(): number;
   random?(): number;
   /** Measures this computer's load for its status beat; the real system's when absent. */
-  loadSampler?: { sample(): Promise<MachineLoad | null> };
+  loadSampler?: LoadSource;
   /** The server's background registry (workspace.background), which the syncs register with; one of its own when absent. */
   background?: Background;
   projectIds?(): Promise<readonly string[]>;
@@ -384,7 +384,7 @@ export class KestrelConnect {
   readonly statuses: MachineStatuses;
   /** Status changes reach the windows at most once per beat. */
   private readonly statusPush: StatusPushThrottle;
-  private sampler: { sample(): Promise<MachineLoad | null> } | null = null;
+  private sampler: LoadSource | null = null;
   /** This computer's own last measured load and when, as it sent it: its row in the view, which the service does not push back. */
   private ownStatus: { load: MachineLoad; at: number } | null = null;
   readonly link: RelayLink;
@@ -2339,7 +2339,7 @@ export class KestrelConnect {
     return body;
   }
 
-  private loadSampler(): { sample(): Promise<MachineLoad | null> } {
+  private loadSampler(): LoadSource {
     this.sampler ??= this.deps.loadSampler ?? new LoadSampler();
     return this.sampler;
   }
@@ -2504,6 +2504,8 @@ export class KestrelConnect {
     await this.permissionWrites;
     this.link.stop();
     this.statusPush.stop();
+    this.sampler?.close?.();
+    this.sampler = null;
     this.caller.close();
     await this.secretSync?.close();
     this.dispatcher?.dispatch.close();

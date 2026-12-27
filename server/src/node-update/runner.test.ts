@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { INSTALL_NO_BUNDLE_EXIT } from '@kestrel/agent-contract/computers';
-import { readOutcome, takeOutcome, updateFiles, updateRunnerScript } from './runner.ts';
+import { installedBundle } from '../node-control/upgrade.ts';
+import { prepareVersion, readOutcome, takeOutcome, updateFiles, updateRunnerScript } from './runner.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -41,7 +42,7 @@ function world(install: { code: number; switch: boolean; answers: boolean }) {
   sh(join(stubs, 'systemctl'), `#!/bin/sh\necho "systemctl $*" >> '${log}'\n`);
   const files = updateFiles(data);
   mkdirSync(files.folder, { recursive: true });
-  sh(files.installer, `#!/bin/sh\necho "installing $1 on $KESTREL_NODE_CHANNEL"\n${install.switch ? `ln -sfn "$1" '${bundles}/current'\n` : ''}${install.code ? `echo "Kestrel worker node: it went wrong for $1." >&2\nexit ${install.code}\n` : 'exit 0\n'}`);
+  sh(files.installer, `#!/bin/sh\necho "$KESTREL_NODE_STEP $1 on $KESTREL_NODE_CHANNEL"\n${install.switch ? `ln -sfn "$1" '${bundles}/current'\n` : ''}${install.code ? `echo "Kestrel worker node: it went wrong for $1." >&2\nexit ${install.code}\n` : 'exit 0\n'}`);
   sh(files.runner, updateRunnerScript({ home, bundles, target: '0.0.35', from: '0.0.34', channel: 'stable', files, answerSteps: 1 }));
   const run = () => spawnSync('/bin/sh', [files.runner], { env: { PATH: `${stubs}:/usr/bin:/bin` }, encoding: 'utf8' });
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
@@ -56,6 +57,8 @@ describe('the update runner', () => {
     expect(w.calls()).toEqual([]);
     expect(takeOutcome(w.data)).toEqual({ target: '0.0.35', ok: true });
     expect(existsSync(w.files.installer)).toBe(false);
+    // Only the switch: with the node already held, nothing is fetched.
+    expect(readFileSync(w.files.log, 'utf8')).toContain('switch 0.0.35 on stable');
   });
 
   test('installed but not answering: it goes back to the version that ran, its unit written again and restarted', () => {
@@ -88,6 +91,24 @@ describe('the update runner', () => {
     const w = world({ code: INSTALL_NO_BUNDLE_EXIT, switch: false, answers: true });
     w.run();
     expect(takeOutcome(w.data)).toEqual({ target: '0.0.35', ok: false, failed: { version: '0.0.35', reason: '0.0.35 has no build for worker nodes.', noBuild: true } });
+  });
+
+  test('getting a version ready runs the install script’s prepare step and says why it could not', async () => {
+    const w = world({ code: 0, switch: false, answers: true });
+    const script = (text: string) => {
+      writeFileSync(join(w.bundles, '0.0.34', 'VERSION'), '0.0.34\n');
+      sh(join(w.bundles, '0.0.34', 'share', 'install.sh'), text);
+    };
+    const prepare = (text: string) => {
+      script(text);
+      return prepareVersion({ dataDir: w.data, home: w.home, bundles: w.bundles, installed: installedBundle(w.home), target: '0.0.35' });
+    };
+    expect(await prepare('#!/bin/sh\n[ "$KESTREL_NODE_STEP $1" = "prepare 0.0.35" ]\n')).toBeNull();
+    expect(w.current()).toBe('0.0.34');
+    expect(await prepare('#!/bin/sh\necho "Kestrel worker node: The checksum does not match." >&2\nexit 1\n')).toEqual({ version: '0.0.35', reason: 'The checksum does not match.' });
+    expect(await prepare(`#!/bin/sh\nexit ${INSTALL_NO_BUNDLE_EXIT}\n`)).toMatchObject({ noBuild: true });
+    // Not an outcome of an update: the next look has nothing to read.
+    expect(takeOutcome(w.data)).toBeNull();
   });
 
   test('an outcome file that is not one is ignored, and the runner is written only between two versions', () => {

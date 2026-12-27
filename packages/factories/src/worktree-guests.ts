@@ -5,7 +5,7 @@
 // writes at a time: the host while no writing guest is at work, a writing guest while it is; a
 // reviewer never writes. Pure and browser-safe: the rule and the words.
 import { checkFindings, type Finding } from '@kestrel/agent-contract/reviews';
-import { asReviewedBy, reviewEndId, roundNumbered, type EarlierFinding, type ReviewedBy } from '@kestrel/agent-contract/reviews';
+import { asReviewedBy, EARLY_ENDS, earlyEndText, reviewEndId, roundNumbered, type EarlierFinding, type EarlyEnd, type ReviewedBy } from '@kestrel/agent-contract/reviews';
 import { kindWrites, partKind, partLabel, sanitizeRolePart, type RoleKind, type RolePart } from '@kestrel/agent-contract/core';
 import { DEFAULT_REVIEW_ROUNDS } from './review-rounds.ts';
 import type { Machine } from '@kestrel/agent-contract/computers';
@@ -109,6 +109,11 @@ export interface Review {
   verification?: { runId?: string; request?: number; ids: string[]; head: string; base?: string; unavailable?: true; feedback?: string; interpreting?: true; fixIds?: string[] };
   /** How it ended, once it has: the reviewer's last verdict. */
   verdict?: 'clean' | 'findings';
+  /**
+   * Why it ended, when that was not simply its reviewer's last word. `early`: it was cut short before it reached a
+   * conclusion, so `verdict` is no finding of the reviewer's and nothing may say it is (`reviewOutcome`).
+   */
+  ended?: { why: string; early?: EarlyEnd };
   /** The reviewer's last findings, clipped: what a pull request's description can carry. */
   summary?: string;
   /** What the reviewer handed over with `post_review` in the round under way (shared/round-findings.ts); taken when its turn ends. */
@@ -168,12 +173,23 @@ function isVerification(value: unknown): value is NonNullable<Review['verificati
     && (v.fixIds === undefined || (Array.isArray(v.fixIds) && v.fixIds.every((id) => typeof id === 'string')));
 }
 
+function endedOf(value: unknown): Pick<Review, 'ended'> {
+  const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  if (typeof v.why !== 'string') return {};
+  const early = EARLY_ENDS.find((e) => e === v.early);
+  return { ended: { why: v.why, ...(early ? { early } : {}) } };
+}
+
+/** A review that was cut short, in the words every place that reports it begins with; '' when it finished. */
+const cutShort = (review: Pick<Review, 'reviewer' | 'round' | 'ended'>, subject: string): string =>
+  review.ended?.early ? `${subject} by ${review.reviewer} ${earlyEndText({ early: review.ended.early, why: review.ended.why }, review.round)} Nothing was concluded` : '';
+
 export function sanitizeReview(value: unknown): Review | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   if (typeof v.reviewerId !== 'string' || typeof v.round !== 'number') return null;
   const status = v.status === 'answering' || v.status === 'done' ? v.status : 'reviewing';
   const reviewedBy = asReviewedBy(v.reviewedBy);
-  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', ...(reviewedBy ? { reviewedBy } : {}), round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.askBeforeFixing === true ? { askBeforeFixing: true } : {}), ...(v.mergeAfterReview === true ? { mergeAfterReview: true } : {}), ...(v.unattended === true ? { unattended: true } : {}), ...(isVerification(v.verification) ? { verification: v.verification } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
+  return { reviewerId: v.reviewerId, reviewer: typeof v.reviewer === 'string' ? v.reviewer : 'The reviewer', ...(reviewedBy ? { reviewedBy } : {}), round: v.round, rounds: typeof v.rounds === 'number' ? v.rounds : REVIEW_ROUNDS, status, ...(v.verdict === 'clean' || v.verdict === 'findings' ? { verdict: v.verdict } : {}), ...endedOf(v.ended), ...(typeof v.summary === 'string' ? { summary: v.summary } : {}), ...(v.askBeforeFixing === true ? { askBeforeFixing: true } : {}), ...(v.mergeAfterReview === true ? { mergeAfterReview: true } : {}), ...(v.unattended === true ? { unattended: true } : {}), ...(isVerification(v.verification) ? { verification: v.verification } : {}), ...(v.comment === true ? { comment: true } : {}), ...(sanitizeHanded(v.handed) ? { handed: sanitizeHanded(v.handed)! } : {}), ...(typeof v.asked === 'number' ? { asked: v.asked } : {}), ...(typeof v.said === 'string' ? { said: v.said } : {}), ...(typeof v.lastCard === 'string' ? { lastCard: v.lastCard } : {}), ...(v.reportOwed === true ? { reportOwed: true } : {}), ...(v.pending === true && status === 'done' ? { pending: true } : {}), ...(typeof v.askedBy === 'string' && v.askedBy ? { askedBy: v.askedBy, ...askedFromOf(v.askedFrom) } : {}) };
 }
 
 /** A stored `askedFrom`, or nothing when it cannot be read. */
@@ -189,15 +205,17 @@ function askedFromOf(value: unknown): { askedFrom?: { title: string; machine: Ma
  * orchestrator was woken by every round of its child's review, to say nothing was new). `under-way`: the reviewer
  * is at work, the author is answering a round, or the review ended with findings and its review-end card is still
  * open, so the user has not decided on them yet; a turn now is a step of it. `over`: it ended and the user decided
- * (or nothing was left to decide), and the one report is still owed: it goes when the author is not working.
+ * (or nothing was left to decide), and the one report is still owed: it goes when the author is not working. One that
+ * ended early concluded nothing the user could decide for whoever asked: it is over at once, its card open or not.
  * `none`: no review, one whose report was sent, or one stuck with no reviewer at work, which never strands anyone.
  */
 export type ReviewPhase = 'none' | 'under-way' | 'over';
 
-export function reviewPhase(review: Pick<Review, 'status' | 'reviewerId' | 'reportOwed'> & Partial<Pick<Review, 'round' | 'verification'>> | null | undefined, messages: readonly { id?: string; reviewEnd?: { state: 'open' | 'closed' } }[], reviewerAtWork: boolean): ReviewPhase {
+export function reviewPhase(review: Pick<Review, 'status' | 'reviewerId' | 'reportOwed'> & Partial<Pick<Review, 'round' | 'verification' | 'ended'>> | null | undefined, messages: readonly { id?: string; reviewEnd?: { state: 'open' | 'closed' } }[], reviewerAtWork: boolean): ReviewPhase {
   if (!review?.reportOwed) return 'none';
   if (review.status === 'answering') return 'under-way';
   if (review.status === 'reviewing') return reviewerAtWork ? 'under-way' : 'none';
+  if (review.ended?.early) return 'over';
   return messages.find((m) => m.id === reviewEndId(review.reviewerId, review.verification ? review.round : undefined))?.reviewEnd?.state === 'open' ? 'under-way' : 'over';
 }
 
@@ -206,11 +224,13 @@ const namedFinding = (f: Finding, number: number | undefined): string => `Findin
 
 /**
  * How a review ended, in the words its author's delegate parent and waiters are told once it is over: clean, or
- * what became of each finding of its last round (sent to be fixed, dismissed, left open). A review that ended with no
- * finding to name (its reviewer failed, Kestrel restarted, it said something must change in its summary alone) says that
- * and why (`problem`, from its review-end card): the session told may be on another computer, with nothing else to go by.
+ * what became of each finding of its last round (sent to be fixed, dismissed, left open). One that was cut short says
+ * so, why, that nothing was concluded and that it can be started again, beside what an earlier round really found. One
+ * that finished with no finding to name (it said something must change in its summary alone) says that: the session told
+ * may be on another computer, with nothing else to go by. `problem`: what its review-end card says, for a review stored
+ * before `ended` was.
  */
-export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdict' | 'summary'>, findings: readonly Finding[], problem = ''): string {
+export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdict' | 'summary' | 'ended'>, findings: readonly Finding[], problem = ''): string {
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
   const head = `the review of its work by ${review.reviewer} is over (${rounds})`;
   const { shown, numberOf } = roundNumbered(findings);
@@ -221,10 +241,13 @@ export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdi
   const open = kept.filter((f) => !f.fixAsked);
   const dismissed = findings.length - kept.length;
   const parts = [fixing.length > 0 ? `the user asked for ${fixing.length === 1 ? 'one' : fixing.length} to be fixed, and it worked on ${fixing.length === 1 ? 'it' : 'them'}: ${list(fixing)}` : '', open.length > 0 ? `${open.length} left open: ${list(open)}` : '', dismissed > 0 ? `${dismissed} dismissed by the user` : ''].filter(Boolean);
-  if (parts.length > 0) return `${head} with findings: ${parts.join('. ')}.${problem ? ` ${problem}` : ''}`;
+  const cut = cutShort(review, 'the review of its work');
+  if (cut) return `${cut}, and it can be started again.${parts.length > 0 ? ` From the last round it finished: ${parts.join('. ')}.` : ''}`;
+  const why = review.ended?.why || problem;
+  if (parts.length > 0) return `${head} with findings: ${parts.join('. ')}.${why ? ` ${why}` : ''}`;
   const said = review.summary?.trim();
-  if (said) return `${head}. It asked for changes but listed no separate findings.${problem ? ` ${problem}` : ''} What it said: ${said}`;
-  return `${head} and left no findings. ${problem || 'It did not say why; its conversation has what it wrote.'}`;
+  if (said) return `${head}. It asked for changes but listed no separate findings.${why ? ` ${why}` : ''} What it said: ${said}`;
+  return `${head} and left no findings. ${why || 'It did not say why; its conversation has what it wrote.'}`;
 }
 
 const VERDICT_CLEAN = 'VERDICT: NOTHING TO FIX';
@@ -235,10 +258,11 @@ const VERDICT_FINDINGS = 'VERDICT: FIX FIRST';
  * reviewer concluded, then each finding of its last round nobody dismissed or sent to be fixed, by number, so findings
  * that do not block are carried forward rather than lost. '' when there was no review or it is not over.
  */
-export function reviewReport(review: Pick<Review, 'reviewer' | 'round' | 'status' | 'verdict'> | null, findings: readonly Finding[]): string {
+export function reviewReport(review: Pick<Review, 'reviewer' | 'round' | 'status' | 'verdict' | 'ended'> | null, findings: readonly Finding[]): string {
   if (!review || review.status !== 'done') return '';
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
-  const head = review.verdict === 'clean' ? `Reviewed by ${review.reviewer} (${rounds}): nothing must change.` : `Reviewed by ${review.reviewer} (${rounds}): findings were still open after its last round.`;
+  const cut = cutShort(review, 'The review');
+  const head = cut ? `${cut}.` : review.verdict === 'clean' ? `Reviewed by ${review.reviewer} (${rounds}): nothing must change.` : `Reviewed by ${review.reviewer} (${rounds}): findings were still open after its last round.`;
   const { shown, numberOf } = roundNumbered(findings);
   const left = shown.filter((f) => !f.dismissed && !f.fixAsked);
   if (left.length === 0) return head;
@@ -279,7 +303,9 @@ export function handOverAgainText(review: Pick<Review, 'round' | 'rounds'>): str
 }
 
 /** The line the user sees in the author's conversation when the review is over. */
-export function reviewEndNotice(review: Pick<Review, 'reviewer' | 'round' | 'verdict'>): string {
+export function reviewEndNotice(review: Pick<Review, 'reviewer' | 'round' | 'verdict' | 'ended'>): string {
+  const cut = cutShort(review, 'The review of this work');
+  if (cut) return `${cut}, and it can be started again.`;
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
   return review.verdict === 'clean'
     ? `${review.reviewer} reviewed this work (${rounds}) and found nothing that must change before it is merged.`
@@ -292,6 +318,8 @@ export const clipSummary = (said: string): string => (said.length > SUMMARY_MAX 
 /** What a pull request's description says about the review; '' when there was none or it is not over. */
 export function reviewForRequest(review: Review | null): string {
   if (!review || review.status !== 'done') return '';
+  const cut = cutShort(review, 'The review');
+  if (cut) return review.summary ? `${cut}. Findings from the last round it finished:\n\n${review.summary}` : `${cut}.`;
   const head = review.verdict === 'clean' ? `Reviewed by ${review.reviewer} before opening: nothing that must change.` : `Reviewed by ${review.reviewer} before opening. Open findings from its last round:`;
   return review.verdict === 'clean' || !review.summary ? head : `${head}\n\n${review.summary}`;
 }
@@ -310,6 +338,8 @@ export const REVIEW_CHOICE_LABEL: Record<ReviewChoice, string> = {
 /** What is posted to the pull request when a review asked to be posted there ends. */
 export function reviewComment(review: Review): string {
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
+  const cut = cutShort(review, 'The review');
+  if (cut) return review.summary ? `${cut}. Findings from the last round it finished:\n\n${review.summary}` : `${cut}.`;
   const head = review.verdict === 'clean' ? `**Review by ${review.reviewer}** (${rounds}, run in Kestrel): nothing that must change before this is merged.` : `**Review by ${review.reviewer}** (${rounds}, run in Kestrel): open findings from its last round.`;
   return review.verdict === 'clean' || !review.summary ? head : `${head}\n\n${review.summary}`;
 }

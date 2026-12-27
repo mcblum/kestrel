@@ -114,7 +114,7 @@ export interface StartRequest {
 
 export type BringUpHost = Pick<
   RuntimeHost,
-  'admitTurn' | 'workspace' | 'adapters' | 'dataDir' | 'records' | 'agents' | 'upkeep' | 'commands' | 'attachments' | 'delegation' | 'titler' | 'gitPrefs' | 'baseRefresh' | 'startBase' | 'projectScripts' | 'projectEnv' | 'gitDefaults' | 'apply' | 'queue' | 'notice' | 'onEvent' | 'endRunning' | 'idle' | 'scratch' | 'checkPlainFolderFree' | 'optionsFor' | 'startOptions'
+  'admitTurn' | 'heldTurns' | 'workspace' | 'adapters' | 'dataDir' | 'records' | 'agents' | 'upkeep' | 'commands' | 'attachments' | 'delegation' | 'titler' | 'gitPrefs' | 'baseRefresh' | 'startBase' | 'projectScripts' | 'projectEnv' | 'gitDefaults' | 'apply' | 'queue' | 'notice' | 'onEvent' | 'endRunning' | 'idle' | 'scratch' | 'checkPlainFolderFree' | 'optionsFor' | 'startOptions'
 >;
 
 /**
@@ -203,11 +203,11 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
       throw error;
     }
   }
-  if (source?.isGit || req.clone) {
-    void startLaunch(host, id, rec, launch);
-    return session;
-  }
-  const failed = await startLaunch(host, id, rec, launch);
+  // Its worktree is made in the background; that a restart keeps the start is waited for, or it is not said to have been taken.
+  const held = host.heldTurns.closed;
+  const started = startLaunch(host, id, rec, launch);
+  if (!held && (source?.isGit || req.clone)) return session;
+  const failed = await started;
   if (failed) {
     await host.idle(id);
     throw new Refused(`The session was created but the agent could not be started: ${failed}`);
@@ -265,6 +265,7 @@ async function bringUp(host: BringUpHost, id: string, rec: Live, adapter: AgentA
     reviewStatus('Starting the reviewer…');
     await host.delegation.beforePrompt(id);
     const options = await host.startOptions(id, where.directory, where.branch, project, source, settings, launch.origin);
+    if (launch.wanted && !(await launch.wanted())) throw new Refused('it was cancelled before it started.');
     if (signal?.aborted) throw new Abandoned();
     rec.launching = null;
     host.agents.set(id, launch.agent);
@@ -362,6 +363,34 @@ async function cloned(host: BringUpHost, id: string, launch: Launch, clone: Clon
 
 /** `bringUp` in the background, for a session that gets a worktree; Stop abandons it meanwhile (`stop`). */
 function startLaunch(host: BringUpHost, id: string, rec: Live, launch: Launch): Promise<string | null> {
+  if (host.heldTurns.closed) return holdLaunch(host, id, rec, launch);
+  return launchNow(host, id, rec, launch);
+}
+
+/**
+ * A restart is about to happen: the session is there, starting, and its agent starts once Kestrel is back
+ * (runtime/held-turns.ts). Null once that is stored; else why not, with the session failed saying so, as `bringUp` does.
+ */
+async function holdLaunch(host: BringUpHost, id: string, rec: Live, launch: Launch): Promise<string | null> {
+  // Stopped meanwhile, or not kept, a reply starts it, as one stopped while its worktree was made.
+  rec.unstarted = launch;
+  try {
+    await host.heldTurns.hold({ kind: 'start', sessionId: id, launch }, host.upkeep.recordWrite(id, rec));
+    return null;
+  } catch (error) {
+    const reason = `Kestrel is about to restart and could not keep this start: ${error instanceof Error ? error.message : String(error)} Send a message to start it.`;
+    host.onEvent(id, rec, { type: 'failed', reason, kind: 'other' });
+    return reason;
+  }
+}
+
+/** A start that was held begins now; not waited for, as any start with a worktree is not. */
+export function beginHeldLaunch(host: BringUpHost, id: string, rec: Live, launch: Launch): void {
+  rec.unstarted = null;
+  void launchNow(host, id, rec, launch);
+}
+
+function launchNow(host: BringUpHost, id: string, rec: Live, launch: Launch): Promise<string | null> {
   const abort = new AbortController();
   rec.launchAbort = abort;
   watchTurn(host, id, rec);
@@ -373,15 +402,25 @@ function startLaunch(host: BringUpHost, id: string, rec: Live, launch: Launch): 
   return started;
 }
 
-/** A reply to a session stopped before its agent started: start it now, with its first prompt and the reply. */
-export async function restartUnstarted(host: BringUpHost, session: Session, rec: Live, parts: OutgoingPart[]): Promise<void> {
-  const launch = rec.unstarted!;
+/** A reply to a session stopped before its agent started: start it now, with its first prompt and the reply. False when it was `stopped` again before that: it is as it was. */
+export async function restartUnstarted(host: BringUpHost, session: Session, rec: Live, parts: OutgoingPart[], stopped: () => boolean): Promise<boolean> {
+  // Whether the first try was still wanted says nothing of this one.
+  const unstarted = rec.unstarted!;
+  const { wanted: _first, ...launch } = unstarted;
   rec.unstarted = null;
+  await host.workspace.setState(session.id, 'running', 'Starting…', { ...ACTIVITY, byUser: rec.turnByUser });
+  // From here to the launch, which Stop can abandon, nothing waits.
+  if (stopped()) {
+    rec.unstarted = unstarted;
+    return false;
+  }
   rec.stopped = false;
   parts.forEach((part) => host.apply(session.id, rec, { type: 'user', id: `user-${randomUUID()}`, ...part }));
-  await host.workspace.setState(session.id, 'running', 'Starting…', { ...ACTIVITY, byUser: rec.turnByUser });
   host.delegation.onSessionRunning(session.id);
-  void startLaunch(host, session.id, rec, { ...launch, prompt: [launch.prompt, ...rec.recordedReports.splice(0), ...parts.map((p) => p.text)].filter(Boolean).join('\n\n'), attachments: [...(launch.attachments ?? []), ...parts.flatMap((p) => p.attachments ?? [])], title: session.title, generateTitle: false, settings: rec.settings });
+  const held = host.heldTurns.closed;
+  const started = startLaunch(host, session.id, rec, { ...launch, prompt: [launch.prompt, ...rec.recordedReports.splice(0), ...parts.map((p) => p.text)].filter(Boolean).join('\n\n'), attachments: [...(launch.attachments ?? []), ...parts.flatMap((p) => p.attachments ?? [])], title: session.title, generateTitle: false, settings: rec.settings });
+  if (held) await started; // kept for the restart, or the session says why not
+  return true;
 }
 
 /**
@@ -400,7 +439,7 @@ export interface CarriedSaid {
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: Hosted, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `start`: where its worktree begins when that is not the project's HEAD (a part in a worktree of its own: shared/own-worktree.ts).
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
@@ -435,7 +474,8 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   }
 }
 
-type Hosted = { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> };
+/** `wanted`: whether to start it still, asked as the last thing before its agent starts. */
+export type Hosted = { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'>; wanted?: () => Promise<boolean> };
 
 /** The guest's host's worktree as it is now: refused, saying why, when it was removed or is not on disk. */
 async function hostCheckoutNow(host: Pick<BringUpHost, 'workspace'>, hosted: Hosted): Promise<{ hosted: Hosted } | { refused: string }> {
@@ -445,17 +485,18 @@ async function hostCheckoutNow(host: Pick<BringUpHost, 'workspace'>, hosted: Hos
     const title = now ? `"${now.title}"` : 'The session it was asked from';
     return { refused: `${title} has no worktree now (Kestrel removed it to free disk), so a guest cannot work in it. A reply in that session checks it out again; then ask again.` };
   }
-  return { hosted: { guest: hosted.guest, host: { worktreePath: now.worktreePath, branch: now.branch } } };
+  return { hosted: { ...hosted, host: { worktreePath: now.worktreePath, branch: now.branch } } };
 }
 
-async function launchAdmitted(host: BringUpHost, child: Session, rec: Live, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, settings: SessionSettings, attachments: ReturnType<typeof saidImages>, hosted?: { guest: Guest; host: Pick<Session, 'worktreePath' | 'branch'> }, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+async function launchAdmitted(host: BringUpHost, child: Session, rec: Live, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, settings: SessionSettings, attachments: ReturnType<typeof saidImages>, hosted?: Hosted, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
   host.apply(child.id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, ...(attachments.length ? { attachments } : {}), byAgent: true });
   // Nobody is there to ask where it starts: the project's remembered answer, else the default branch.
   const base = project ? effectiveBase(undefined, await host.startBase.remembered(project.id), 'default') : undefined;
   // Only a title that fell back to the brief is generated: an explicit one is kept.
   const failed = await startLaunch(host, child.id, rec, { agent: child.agent, project, source, folder: source?.path ?? host.scratch(), prompt, ...(attachments.length ? { attachments } : {}), title: child.title, generateTitle: child.title === titleFrom(prompt), settings, origin, base, ...(start && !hosted ? { start } : {}),
     // A guest has no worktree of its own: it works in its host's, which is already made and set up (shared/worktree-guests.ts).
-    ...(hosted?.host.worktreePath ? { workdir: { directory: hosted.host.worktreePath, branch: hosted.host.branch, base: null, setupDone: true } } : {}) });
+    ...(hosted?.host.worktreePath ? { workdir: { directory: hosted.host.worktreePath, branch: hosted.host.branch, base: null, setupDone: true } } : {}),
+    ...(hosted?.wanted ? { wanted: hosted.wanted } : {}) });
   if (failed) {
     await host.idle(child.id);
     return { ok: false, reason: `The agent could not be started: ${failed}` };

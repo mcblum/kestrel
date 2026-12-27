@@ -1,8 +1,8 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { access, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { codexBinary, childEnv } from '@kestrel/provider-codex/adapter/process';
 import { claudeExecutable } from '@kestrel/provider-claude/adapter/executable';
 import { findOpencode } from '@kestrel/provider-opencode/adapter/binary';
@@ -18,7 +18,8 @@ const pins = agentPinsOf(manifest);
 export type RunCli = (file: string, args: string[], env: NodeJS.ProcessEnv, timeout?: number) => Promise<string>;
 const run: RunCli = async (file, args, env, timeout = 12_000) => {
   if (timeout === 0) {
-    // npm owns the replacement. A timeout or an output buffer limit can interrupt it mid-write.
+    // npm owns the replacement. A timeout or an output buffer limit can interrupt it mid-write, and so would the end of
+    // the command helper: it is started directly.
     await new Promise<void>((resolve, reject) => {
       const child = spawn(file, args, { env, stdio: 'ignore', windowsHide: true });
       child.once('error', reject);
@@ -29,7 +30,7 @@ const run: RunCli = async (file, args, env, timeout = 12_000) => {
     });
     return '';
   }
-  return (await promisify(execFile)(file, args, { env, timeout, maxBuffer: 256 * 1024, windowsHide: true })).stdout.trim();
+  return (await runCommand(file, args, { env, timeout, maxBuffer: 256 * 1024, windowsHide: true })).stdout.trim();
 };
 
 export async function npmChannel(binary: string, agent: UpdatableCli, execute: RunCli = run) {

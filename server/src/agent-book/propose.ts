@@ -4,7 +4,7 @@
 // changed from the one in use (a unified diff git makes; the page draws it with react-diff-view). The answers are
 // "Save as version N" and "Not now": there is no "always", in either learning mode. The same for Claude, Codex and
 // OpenCode: the tool has one definition (agents/claude/tools.ts) and this is its one implementation.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,7 +127,8 @@ export async function instructionsDiff(before: string, after: string, from: numb
     const b = `version-${to}.md`;
     await Promise.all([writeFile(join(dir, a), before.endsWith('\n') ? before : `${before}\n`), writeFile(join(dir, b), after.endsWith('\n') ? after : `${after}\n`)]);
     // Relative names in the folder, so the diff names the versions and never a path on this computer.
-    const out = await new Promise<string>((resolve) => execFile('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U3', '--', a, b], { cwd: dir, maxBuffer: 4 * PROPOSAL_DIFF_MAX }, (error, stdout) => resolve(error && (error as { code?: unknown }).code !== 1 ? '' : stdout)));
+    const { error, stdout } = await commandAnswer('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U3', '--', a, b], { cwd: dir, maxBuffer: 4 * PROPOSAL_DIFF_MAX });
+    const out = error && error.code !== 1 ? '' : stdout;
     return out.length > PROPOSAL_DIFF_MAX ? '' : out;
   } finally {
     await rm(dir, { recursive: true, force: true });

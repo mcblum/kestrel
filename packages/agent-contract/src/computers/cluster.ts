@@ -39,7 +39,7 @@ export interface ClusterComputer {
   kind: 'desktop' | 'node';
   here: boolean;
   state: ClusterState;
-  /** Whole percentages and the 1-minute load, from its last status; null with none (load: also where the system has none). */
+  /** Whole percentages and the 1-minute load, from its last status; null with none (load: also where the system has none or it is not known). */
   cpu: number | null;
   memory: number | null;
   load1: number | null;

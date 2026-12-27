@@ -430,3 +430,73 @@ describe('which version: each published copy names its channel’s newest', () =
     }
   });
 });
+
+describe('a worker node updating itself installs in two steps', () => {
+  const node = () => {
+    const w = world({ active: true });
+    const first = w.run([], { KESTREL_NODE_URL: release(w.root, '0.0.34') });
+    assert.equal(first.code, 0, first.out);
+    return w;
+  };
+
+  test('prepare unpacks the version beside the one that runs and changes nothing else', () => {
+    const w = node();
+    try {
+      const unit = join(w.home, '.config', 'systemd', 'user', 'kestrel-node.service');
+      writeFileSync(unit, 'the unit that runs\n');
+      const before = w.calls().length;
+      const { code, out } = w.run(['0.0.35'], { KESTREL_NODE_STEP: 'prepare', KESTREL_NODE_URL: release(w.root, '0.0.35') });
+      assert.equal(code, 0, out);
+      assert.equal(installedVersion(w), '0.0.34');
+      assert.ok(existsSync(join(w.kestrel, 'node', '0.0.35', 'bin', 'kestrel-node')));
+      assert.ok(existsSync(join(w.kestrel, 'node', '0.0.34', 'bin', 'kestrel-node')));
+      assert.equal(readFileSync(unit, 'utf8'), 'the unit that runs\n');
+      assert.deepEqual(w.calls().slice(before), []);
+      assert.doesNotMatch(out, /configure as/);
+    } finally {
+      w.done();
+    }
+  });
+
+  test('switch moves to what was prepared and restarts, fetching nothing', () => {
+    const w = node();
+    try {
+      assert.equal(w.run(['0.0.35'], { KESTREL_NODE_STEP: 'prepare', KESTREL_NODE_URL: release(w.root, '0.0.35') }).code, 0);
+      const { code, out } = w.run(['0.0.35'], { KESTREL_NODE_STEP: 'switch', KESTREL_NODE_URL: 'file:///nowhere' });
+      assert.equal(code, 0, out);
+      assert.equal(installedVersion(w), '0.0.35');
+      assert.ok(w.calls().includes('systemctl --user restart kestrel-node.service'));
+      assert.doesNotMatch(out, /Fetching/);
+    } finally {
+      w.done();
+    }
+  });
+
+  test('switch refuses a version that is not there whole, and a failed prepare leaves none', () => {
+    const w = node();
+    try {
+      const bad = w.run(['0.0.35'], { KESTREL_NODE_STEP: 'prepare', KESTREL_NODE_URL: release(w.root, '0.0.35', { badChecksum: true }) });
+      assert.equal(bad.code, 1, bad.out);
+      assert.ok(!existsSync(join(w.kestrel, 'node', '0.0.35')));
+      const { code, out } = w.run(['0.0.35'], { KESTREL_NODE_STEP: 'switch' });
+      assert.equal(code, 1, out);
+      assert.match(out, /0\.0\.35 is not prepared here\. Nothing was changed\./);
+      assert.equal(installedVersion(w), '0.0.34');
+      assert.equal(w.run(['0.0.35'], { KESTREL_NODE_STEP: 'prepare', KESTREL_NODE_URL: 'file:///nowhere' }).code, NO_BUNDLE_EXIT);
+    } finally {
+      w.done();
+    }
+  });
+
+  test('prepare never replaces the version that runs', () => {
+    const w = node();
+    try {
+      const mark = join(w.kestrel, 'node', '0.0.34', 'running');
+      writeFileSync(mark, '');
+      assert.equal(w.run(['0.0.34'], { KESTREL_NODE_STEP: 'prepare', KESTREL_NODE_URL: release(w.root, '0.0.34') }).code, 0);
+      assert.ok(existsSync(mark));
+    } finally {
+      w.done();
+    }
+  });
+});

@@ -68,11 +68,24 @@ export async function quiesceAll(parts: () => readonly Settles[], options: Quies
 
 export class Background {
   private readonly members = new Set<Settles>();
+  /** When each pass last ended, by name (`workingSince`). */
+  private readonly endedAt = new Map<string, number>();
 
   /** Adds one; returns the undo. */
   register(member: Settles): () => void {
     this.members.add(member);
     return () => void this.members.delete(member);
+  }
+
+  /** A pass of this name ended now. */
+  passEnded(name: string): void {
+    this.endedAt.set(name, performance.now());
+  }
+
+  /** The names of what works now or ended since `at` (`performance.now()`): what may have held the thread meanwhile. */
+  workingSince(at: number): string[] {
+    const working = this.all().filter((m) => (m.working ? m.working() : m.busy())).map((m) => m.name);
+    return [...new Set([...working, ...[...this.endedAt].filter(([, ended]) => ended >= at).map(([name]) => name)])];
   }
 
   /** Everything registered now. */

@@ -1,4 +1,5 @@
 // The in-memory record of one live session, and the small pure helpers around it.
+import type { Session } from '@kestrel/agent-contract/core';
 import type { McpServerState } from '@kestrel/agent-contract/connect';
 import type { InboxNews } from '@kestrel/agent-contract/delegation';
 import type { Guest, Review } from '@kestrel/factories';
@@ -9,7 +10,7 @@ import type { SlashCommand } from '@kestrel/agent-contract';
 import type { AgentEvent, AgentHandle } from '@kestrel/agent-contract';
 import type { ChangedFile, ChatMessage, LivePatch, SessionDetail, SessionSettings } from '@kestrel/agent-contract/core';
 import { DEFAULT_PERMISSION } from '@kestrel/agent-contract/core';
-import { applySubagent, type SubAgent } from '@kestrel/agent-contract';
+import { applySubagent, startsTurn, type SubAgent } from '@kestrel/agent-contract';
 import type { RuntimeHost } from './host.ts';
 import { moreOwed, type WakeOwed } from '../shared/wake-owed.ts';
 import type { Launch } from './workdir.ts';
@@ -61,6 +62,8 @@ export interface Live {
   waking: Promise<void> | null;
   /** Turns, compactions and moves being asked for here and not yet under way (`claimTurn`): no wake starts beside one. */
   claims: number;
+  /** The one claim that may start a turn here now (`claimTurn`): settles, never rejects, once its turn is under way or it has put back what it changed. */
+  turn: Promise<void> | null;
   /** News sent with a message the agent has not taken yet: back in the inbox if it never does (runtime/events.ts). Stored as still waiting. */
   unheard: { inbox: InboxNews[]; recorded: string[]; wakeOwed: WakeOwed } | null;
   /** The sessions whose news waits in the inbox, or was sent as a turn of its own (a review's findings). Not stored. */
@@ -207,6 +210,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     arriving: [],
     waking: null,
     claims: 0,
+    turn: null,
     unheard: null,
     newsFrom: [],
     turnNewsFrom: [],
@@ -304,6 +308,13 @@ export interface ArrivingReport {
 /** How many report ids a session remembers (`Live.receipts`): far more than can be on their way to it at once. */
 const RECEIPTS_MAX = 200;
 
+/** Remembers a report's id with the news it brings, to be stored with it. False when that report was here already. */
+export function takeReceipt(rec: Live, receipt: string): boolean {
+  if (rec.receipts.includes(receipt)) return false;
+  rec.receipts = [...rec.receipts, receipt].slice(-RECEIPTS_MAX);
+  return true;
+}
+
 interface WaitingState { inbox: InboxNews[]; recordedReports: string[]; wakeOwed: WakeOwed; receipts: string[] }
 
 /** The same with one report added; one whose id is there already changes nothing. */
@@ -342,16 +353,30 @@ export function settleArrival(rec: Live, report: ArrivingReport, kept: boolean):
 }
 
 /**
- * Run something that starts a turn (or must have none start meanwhile): a wake under way is let finish first, and none
- * begins beside it, so a session without an agent process never gets two. News that came meanwhile and was left waiting
- * is looked at again afterwards.
+ * Run something that starts a turn (or must have none start meanwhile), one at a time: another's, and a wake under way, is
+ * let finish first, and no wake begins beside it. So the look at whether the agent is idle still holds when the turn begins,
+ * and what a stopped turn puts back never lands on the next one. `run` is given the session as it is stored once its turn
+ * has come (what went first may have moved it into a project), never as its caller read it before, and what lets the next
+ * go before it is over: for one that will start nothing after all, above all before it waits for a held turn, which has to
+ * claim the session itself. News that came meanwhile and was left waiting is looked at again afterwards.
  */
-export async function claimTurn<T>(host: Pick<RuntimeHost, 'queue' | 'delegation'>, sessionId: string, rec: Live, run: () => Promise<T>): Promise<T> {
+export async function claimTurn<T>(host: Pick<RuntimeHost, 'queue' | 'delegation' | 'heldTurns' | 'sessionOrThrow'>, sessionId: string, rec: Live, run: (session: Session, letNext: () => void) => Promise<T>): Promise<T> {
   rec.claims++;
+  let letNext = () => undefined as void;
   try {
-    while (rec.waking) await rec.waking;
-    return await run();
+    // A turn a restart held is being begun here: it takes the queue as it was, and this comes after it.
+    await host.heldTurns.begun(sessionId);
+    while (rec.waking || rec.turn) await (rec.waking ?? rec.turn);
+    const mine = new Promise<void>((resolve) => {
+      letNext = () => {
+        if (rec.turn === mine) rec.turn = null;
+        resolve();
+      };
+    });
+    rec.turn = mine;
+    return await run(await host.sessionOrThrow(sessionId), letNext);
   } finally {
+    letNext();
     rec.claims--;
     if (rec.claims === 0 && rec.wakeOwed && !isWorking(rec)) host.queue(rec, () => host.delegation.wakeIfIdle(sessionId));
   }
@@ -379,4 +404,9 @@ export function answersLabel(answers: Record<string, string>): string {
 /** Text of the agent's latest message in a conversation (not a line from Kestrel), or empty. */
 export function lastAgentTextOf(messages: readonly Pick<ChatMessage, 'author' | 'notice' | 'text'>[]): string {
   return messages.findLast((m) => m.author === 'agent' && !m.notice && m.text)?.text ?? '';
+}
+
+/** The same of the last turn alone: what the agent said since it was last given something to do. */
+export function lastTurnTextOf(messages: readonly ChatMessage[]): string {
+  return lastAgentTextOf(messages.slice(messages.findLastIndex(startsTurn) + 1));
 }

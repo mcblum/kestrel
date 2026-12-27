@@ -2,7 +2,7 @@
 // without touching the caller's worktree (`git merge-tree --write-tree`), so a conflict leaves it exactly as it was and
 // is only reported; a clean one is then made for real as a merge commit, never forced. What to refuse is decided by the
 // caller (own-worktree/parts.ts) from what this reads.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, gitEnv, isAncestor } from '../git.ts';
@@ -74,11 +74,9 @@ let versionAsked: Promise<{ said: string; version: [number, number, number] | nu
 
 /** This computer's git version, asked once per process; null when it cannot be read. */
 export function gitVersion(): Promise<{ said: string; version: [number, number, number] | null }> {
-  return (versionAsked ??= new Promise((resolve) => {
-    execFile('git', ['--version'], { env: gitEnv(), encoding: 'utf8' }, (error, stdout) => {
-      const said = error ? '' : stdout.trim();
-      resolve({ said: said.replace(/^git version\s*/, '') || 'unknown', version: parseGitVersion(said) });
-    });
+  return (versionAsked ??= commandAnswer('git', ['--version'], { env: gitEnv() }).then(({ error, stdout }) => {
+    const said = error ? '' : stdout.trim();
+    return { said: said.replace(/^git version\s*/, '') || 'unknown', version: parseGitVersion(said) };
   }));
 }
 
@@ -116,9 +114,7 @@ export async function tryMergeInWorktree(worktree: string, into: string, part: s
       throw new Refused(mergeNeedsGit(pushSaid(error instanceof Error ? error.message : String(error))));
     }
     // An identity, in case this computer has none: nothing is committed here, but some versions of git ask for one.
-    const ok = await new Promise<boolean>((resolve) => {
-      execFile('git', ['-c', 'user.name=Kestrel', '-c', 'user.email=kestrel@localhost', 'merge', '--no-commit', '--no-ff', '--quiet', part], { cwd: trial, env: gitEnv(), encoding: 'utf8' }, (error) => resolve(!error));
-    });
+    const ok = !(await commandAnswer('git', ['-c', 'user.name=Kestrel', '-c', 'user.email=kestrel@localhost', 'merge', '--no-commit', '--no-ff', '--quiet', part], { cwd: trial, env: gitEnv() })).error;
     if (ok) return { clean: true };
     const out = await git(trial, ['diff', '--name-only', '-z', '--diff-filter=U']);
     const files = [...new Set(out.split('\0').filter(Boolean))];
@@ -149,19 +145,15 @@ export async function fetchPart(worktree: string, title: string, branch: string,
 }
 
 /** The merge of `part` into `into`, tried in git's object store only: the worktree and the index are not touched. */
-export function tryMerge(worktree: string, into: string, part: string): Promise<TrialMerge> {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', into, part], { cwd: worktree, env: gitEnv(), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const code = error ? (error as { code?: unknown }).code : 0;
-      if (code === 0) return resolve({ clean: true });
-      // 1: conflicts. The first line is the tree written; then the conflicted paths, one to a line.
-      if (code === 1 && stdout.trim()) {
-        const files = [...new Set(stdout.split('\n').slice(1).map((l) => l.trim()).filter(Boolean))];
-        return resolve({ clean: false, files: files.slice(0, CONFLICT_FILES_MAX) });
-      }
-      reject(new Refused(mergeNeedsGit(pushSaid(`${stderr}\n${error?.message ?? ''}`))));
-    });
-  });
+export async function tryMerge(worktree: string, into: string, part: string): Promise<TrialMerge> {
+  const { error, stdout, stderr } = await commandAnswer('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', into, part], { cwd: worktree, env: gitEnv(), maxBuffer: 16 * 1024 * 1024 });
+  if (!error) return { clean: true };
+  // 1: conflicts. The first line is the tree written; then the conflicted paths, one to a line.
+  if (error.code === 1 && stdout.trim()) {
+    const files = [...new Set(stdout.split('\n').slice(1).map((l) => l.trim()).filter(Boolean))];
+    return { clean: false, files: files.slice(0, CONFLICT_FILES_MAX) };
+  }
+  throw new Refused(mergeNeedsGit(pushSaid(`${stderr}\n${error.message}`)));
 }
 
 /**

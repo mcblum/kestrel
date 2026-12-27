@@ -3,9 +3,9 @@
 // pull request workflow's writes of a run not yet started (`transact`, pull-requests/pr-runs.ts); the sync keeps
 // the others' (`saveBook`), in the shape the agents' parts use (agent-book/parts.ts). Every write goes through one
 // queue, each reading and writing in one transaction, so two writers never overwrite each other. The list is read once
-// per change and shared.
+// and shared; each write here changes the runs it wrote in it, so one run that moves never reads the table again.
 import { keepFields, mergeFields, sameFields, sameStamped, type Fields } from '@kestrel/agent-contract/sidebar';
-import { runOfField, runsAsFields } from '../shared/account-runs.ts';
+import { runOfField, runOfText, runsAsFields, textOfRun } from '../shared/account-runs.ts';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import type { Persistence } from '../persistence/types.ts';
 
@@ -28,10 +28,32 @@ export class Runs {
 
   private cached: Promise<Run[]> | null = null;
 
-  /** Every run held, the most recently changed first: read once per change and shared, so never changed by a reader. */
+  /** Every run held, the most recently changed first: read once and shared, so never changed by a reader. */
   list(): Promise<Run[]> {
-    this.cached ??= this.db.listRuns();
-    return this.cached;
+    if (this.cached) return this.cached;
+    const read = this.db.listRuns();
+    this.cached = read;
+    // A read that failed is not kept as the answer.
+    read.catch(() => { if (this.cached === read) this.cached = null; });
+    return read;
+  }
+
+  /** The kept list with what was just written in it: the same runs, in the order the table gives them. */
+  private wrote(put: readonly Run[], gone: readonly string[] = []): void {
+    if (!this.cached) return;
+    const next = this.cached.then((list) => {
+      const written = new Map(put.map((run) => [run.id, run]));
+      const left = new Set(gone);
+      const kept = list.filter((run) => !written.has(run.id) && !left.has(run.id));
+      for (const run of written.values()) {
+        // As a reader of the table is given it: read from its text, frozen, so what the writer does next is not in it.
+        const read = left.has(run.id) ? null : runOfText(textOfRun(run));
+        if (read) kept.push(read);
+      }
+      return kept.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    });
+    this.cached = next;
+    next.catch(() => { if (this.cached === next) this.cached = null; });
   }
 
   get(id: string): Promise<Run | null> {
@@ -42,6 +64,7 @@ export class Runs {
   put(run: Run): Promise<void> {
     return this.serial(async () => {
       await this.db.putRun(run);
+      this.wrote([run]);
       this.told(true);
     });
   }
@@ -53,16 +76,19 @@ export class Runs {
   change<T>(id: string, next: (stored: Run | null) => { write: Run | null; answer: T }): Promise<T> {
     return this.serial(async () => {
       let answer!: T;
-      let wrote = false;
+      let wrote: Run | null = null;
       await this.db.transaction(async (tx) => {
         const result = next(await tx.getRun(id));
         answer = result.answer;
         if (result.write) {
           await tx.putRun(result.write);
-          wrote = true;
+          wrote = result.write;
         }
       });
-      if (wrote) this.told(true);
+      if (wrote) {
+        this.wrote([wrote]);
+        this.told(true);
+      }
       return answer;
     });
   }
@@ -73,23 +99,26 @@ export class Runs {
    */
   transact<T>(work: (tx: RunsTx, db: Persistence) => Promise<T>): Promise<T> {
     return this.serial(async () => {
-      let wrote = false;
+      const changed = new Map<string, Run | null>();
       const result = await this.db.transaction((tx) =>
         work({
           list: () => tx.listRuns(),
           get: (id) => tx.getRun(id),
           put: async (w) => {
             await tx.putRun(w);
-            wrote = true;
+            changed.set(w.id, w);
           },
           delete: async (ids) => {
             if (ids.length === 0) return;
             await tx.deleteRuns(ids);
-            wrote = true;
+            for (const id of ids) changed.set(id, null);
           },
         }, tx),
       );
-      if (wrote) this.told(true);
+      if (changed.size > 0) {
+        this.wrote([...changed.values()].filter((w) => w !== null), [...changed].flatMap(([id, w]) => (w ? [] : [id])));
+        this.told(true);
+      }
       return result;
     });
   }
@@ -97,28 +126,25 @@ export class Runs {
   // ---- the book the sync carries -------------------------------------------------------------------------------------
 
   async book(): Promise<Fields> {
-    return runsAsFields(await this.db.listRuns());
+    return runsAsFields(await this.list());
   }
 
   /** Keeps what a pass worked out; one changed here since the pass read it stays as it is now, the later stamp winning. */
   saveBook(fields: Fields, read: Fields): Promise<void> {
     return this.serial(async () => {
-      let changed = false;
+      // Every write goes through this queue, so the kept list is what the table holds for as long as this has its turn.
+      const latest = runsAsFields(await this.list());
+      const since = keepFields(latest, (key, stamped) => !sameStamped(read[key], stamped));
+      const next = Object.keys(since).length > 0 ? mergeFields([fields, since]) : fields;
+      if (sameFields(next, latest)) return;
+      const gone = Object.keys(latest).filter((key) => !(key in next)).map((key) => key.slice(3));
+      const put = Object.entries(next).flatMap(([key, stamped]) => (sameStamped(latest[key], stamped) ? [] : runOfField(key, stamped[1]) ?? []));
       await this.db.transaction(async (tx) => {
-        const latest = runsAsFields(await tx.listRuns());
-        const since = keepFields(latest, (key, stamped) => !sameStamped(read[key], stamped));
-        const next = Object.keys(since).length > 0 ? mergeFields([fields, since]) : fields;
-        if (sameFields(next, latest)) return;
-        const gone = Object.keys(latest).filter((key) => !(key in next));
-        if (gone.length > 0) await tx.deleteRuns(gone.map((key) => key.slice(3)));
-        for (const [key, stamped] of Object.entries(next)) {
-          if (sameStamped(latest[key], stamped)) continue;
-          const run = runOfField(key, stamped[1]);
-          if (run) await tx.putRun(run);
-        }
-        changed = true;
+        if (gone.length > 0) await tx.deleteRuns(gone);
+        for (const run of put) await tx.putRun(run);
       });
-      if (changed) this.told(false);
+      this.wrote(put, gone);
+      this.told(false);
     });
   }
 
@@ -139,7 +165,6 @@ export class Runs {
   }
 
   private told(own: boolean): void {
-    this.cached = null;
     for (const listener of this.listeners) listener();
     if (own) for (const listener of this.ownListeners) listener();
   }

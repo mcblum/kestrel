@@ -8,6 +8,7 @@
 // WORKFLOW_ACTIONS, which Kestrel itself carries out), `command` (a shell command whose exit says pass or fail), or
 // `gate` (a card the user answers with the stage's `to` as its choices). Loops are allowed; the workflow's `limits` and
 // each stage's `retries` bound them (shared/workflow-run.ts).
+import { deepFrozen, memoByText } from '../core/text-memo.ts';
 import { computerIdOf, computerLabel, isComputerRef, type AccountComputers } from '../computers/account-computers.ts';
 import { holdsKey } from '../projects/project-material-record.ts';
 import { CHAIN_DEPTH_MAX } from './workflow-chain.ts';
@@ -966,6 +967,12 @@ export function parseWorkflow(raw: unknown, known: WorkflowKnown): ParsedWorkflo
   }
 }
 
+/**
+ * A definition read back from where it is kept (`STORED`): read once per text and shared by every run and every pass that
+ * holds the same one, so frozen.
+ */
+export const parseStoredWorkflow: (text: string) => ParsedWorkflow = memoByText((text) => deepFrozen(parseWorkflow(text, STORED)), { chars: 16_000_000 });
+
 /** What is wrong with a definition, or null. */
 export function workflowProblem(raw: unknown, known: WorkflowKnown): string | null {
   const parsed = parseWorkflow(raw, known);
@@ -999,6 +1006,17 @@ const stageOut = (s: WorkflowStage): Record<string, unknown> => ({
 
 /** The canonical text of a workflow: one key order, the stages in `ordered`'s order, two-space indent. */
 export function workflowText(f: Workflow): string {
+  const known = storedTexts.get(f);
+  if (known !== undefined) return known;
+  const text = writtenText(f);
+  // A frozen one never changes, so neither does its text.
+  if (Object.isFrozen(f)) storedTexts.set(f, text);
+  return text;
+}
+
+const storedTexts = new WeakMap<Workflow, string>();
+
+function writtenText(f: Workflow): string {
   return JSON.stringify(
     {
       name: f.name,

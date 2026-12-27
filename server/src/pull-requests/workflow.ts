@@ -13,18 +13,25 @@ import { WorkflowsService } from '../workflows/service.ts';
 import { WorkflowRunner } from '../workflows/runner.ts';
 import { actionsOnlyHost } from '../workflows/actions-host.ts';
 import { resumableStep, workflowFinished, workflowSteps } from '@kestrel/agent-contract/reviews';
-import { findWorkflow } from './workflow-records.ts';
+import { findWorkflow, workflowLive } from './workflow-records.ts';
 import { PRActions, type PRActionDeps } from './pr-actions.ts';
 import { RequestActions, type RequestActionDeps } from './request-actions.ts';
 import type { PRWorkflowRecord } from './pr-runs.ts';
 import type { Run, RunData } from '@kestrel/agent-contract/workflows';
 import { asked, startedOver, type PRRepair } from './repair.ts';
+import { CancelCleanup } from './cancel-cleanup.ts';
+import { prRecordOf } from './pr-runs.ts';
+import type { Timers } from '../background/runner.ts';
 
 export type { PRWorkflowRecord } from './pr-runs.ts';
 
 interface Deps extends PRActionDeps, Partial<Pick<RequestActionDeps, 'prepare' | 'openRequest' | 'askToCommit' | 'branchWorking' | 'reviewReport' | 'publications'>> {
   /** The workflow runner to carry the workflows: the server's one. A test leaves it out and gets one of its own. */
   runner?: WorkflowRunner;
+  /** What a cancelled workflow had under way could not be stopped, after several tries: the session is told. */
+  cleanupFailed?(sessionId: string, reason: string): void;
+  /** When a failed clean-up is tried again (tests). */
+  cleanupTimers?: Timers;
 }
 
 /** Said when the user took the session over during a repair. */
@@ -36,7 +43,9 @@ const keyOf = (sessionId: string, workflowId: string | undefined): string => JSO
 export class PRWorkflow {
   private readonly runner: WorkflowRunner;
   private readonly ownRunner: boolean;
-  private readonly cancelling = new Set<string>();
+  /** Cancels being saved now: a second press waits for the same one. */
+  private readonly cancelling = new Map<string, Promise<void>>();
+  private readonly cleanup: CancelCleanup;
   private readonly offs: (() => void)[];
 
   private readonly deps: Deps;
@@ -47,7 +56,24 @@ export class PRWorkflow {
     this.deps = deps;
     this.ownRunner = !deps.runner;
     this.runner = deps.runner ?? new WorkflowRunner(new WorkflowsService(deps.workspace.workflows, deps.workspace.runs, async () => ({ roles: [], agents: [] })), actionsOnlyHost(), deps.workspace.background);
-    this.offs = [this.runner.useActions(new PRActions({ ...deps, stopRun: (run, reason) => this.stopRun(run, reason) })), deps.workspace.onChange(() => this.nudge())];
+    const actions: PRActions = new PRActions({ ...deps, stopRun: (run, reason) => this.stopRun(run, reason), cleanUp: (id) => this.cleanup.owe(id) });
+    this.cleanup = new CancelCleanup({
+      registry: deps.workspace.background,
+      ...(deps.cleanupTimers ? { timers: deps.cleanupTimers } : {}),
+      stepUnderWay: (id) => actions.stepUnderWay(id),
+      handBack: async (id) => {
+        const run = await deps.workspace.runs.get(id);
+        if (run?.lead) await deps.cancelOwned?.(run.lead, prRecordOf(run));
+      },
+      settled: async (id) => {
+        await this.runner.actAtOnce(id, { type: 'note', data: { reviewerId: undefined, autopilotRun: undefined, cancellationPending: undefined, repair: undefined } });
+      },
+      failed: async (id, reason) => {
+        const lead = (await deps.workspace.runs.get(id))?.lead;
+        if (lead) deps.cleanupFailed?.(lead, reason);
+      },
+    });
+    this.offs = [this.runner.useActions(actions), deps.workspace.onChange(() => this.nudge())];
     // The same steps as stages of any workflow of the account's (request-actions.ts), where the server can prepare a form.
     const { prepare, openRequest } = deps;
     if (prepare && openRequest) this.offs.push(this.runner.useActions(new RequestActions({ ...deps, prepare, openRequest })));
@@ -60,6 +86,7 @@ export class PRWorkflow {
 
   async stop(): Promise<void> {
     for (const off of this.offs) off();
+    await this.cleanup.close();
     if (this.ownRunner) await this.runner.close();
   }
 
@@ -75,9 +102,9 @@ export class PRWorkflow {
   async stopRun(run: Run, reason: string): Promise<void> {
     const flow = run.lead ? await this.flowOf(run.lead, run.id) : undefined;
     if (run.lead && flow?.id && !flow.cancelled && !workflowFinished(flow)) return this.cancel(run.lead, run.id);
-    const done = await this.runner.act(run.id, { type: 'stop', reason, data: { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined } });
+    const done = await this.runner.actAtOnce(run.id, { type: 'stop', reason, data: { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined } });
     if (!done) throw new Refused('This workflow has changed.');
-    await this.runner.actionsNow();
+    this.cleanup.owe(run.id);
   }
 
   /** `workflowId` names the workflow; a caller from before several gives only the step and request number. */
@@ -124,31 +151,34 @@ export class PRWorkflow {
 
   /**
    * The card's red control: the remaining steps stop at once (a host call already under way may still finish; what it
-   * did is kept without re-opening the workflow), then what the workflow owns of the session (its review rounds, its
-   * Autopilot) is handed back, by the actions module's next pass, which this waits for.
+   * did is kept without re-opening the workflow). Answered once that is stored: no later step starts after it. What the
+   * workflow owns of the session (its review rounds, its Autopilot, its agent's turn) is handed back right after, with
+   * nobody waiting (cancel-cleanup.ts). Asked again, by a second press or by a computer that never heard the answer, it
+   * answers the same.
    */
-  async cancel(id: string, expectedId: unknown): Promise<void> {
-    if (typeof expectedId !== 'string') throw new Refused('This workflow has changed or is being cancelled.');
+  cancel(id: string, expectedId: unknown): Promise<void> {
+    if (typeof expectedId !== 'string') return Promise.reject(new Refused('This workflow has changed.'));
     const key = keyOf(id, expectedId);
-    if (this.cancelling.has(key)) throw new Refused('This workflow has changed or is being cancelled.');
-    this.cancelling.add(key);
-    try {
-      const flow = await this.flowOf(id, expectedId);
-      if (!flow?.id || flow.skipped) throw new Refused('This workflow has changed.');
-      if (!flow.cancelled) {
-        if (workflowFinished(flow)) throw new Refused('This workflow has already finished.');
-        const data = { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined, endedByUserAt: this.deps.now?.() ?? Date.now() };
-        // A workflow that stopped on a failure is stopped already: it is marked cancelled, keeping its line.
-        const event = flow.terminal ? ({ type: 'note', data } as const) : ({ type: 'stop', reason: 'Workflow cancelled', data } as const);
-        const done = await this.runner.act(flow.id, event).catch((error: unknown) => {
-          throw error instanceof Refused ? new Refused('This workflow has changed.') : error;
-        });
-        if (!done) throw new Refused('This workflow has changed.');
-      }
-      // The pass under way (a host call in flight) ends first; the next hands back what the workflow owned.
-      await this.runner.actionsNow();
-    } finally {
-      this.cancelling.delete(key);
-    }
+    const under = this.cancelling.get(key);
+    if (under) return under;
+    const cancelled = this.cancelNow(id, expectedId).finally(() => this.cancelling.delete(key));
+    this.cancelling.set(key, cancelled);
+    return cancelled;
+  }
+
+  private async cancelNow(id: string, expectedId: string): Promise<void> {
+    const flow = await this.flowOf(id, expectedId);
+    if (!flow?.id || flow.skipped) throw new Refused('This workflow has changed.');
+    if (!flow.cancelled) {
+      if (workflowFinished(flow)) throw new Refused('This workflow has already finished.');
+      const data = { cancelled: true, cancellationPending: true, awaitingStart: false, retry: undefined, endedByUserAt: this.deps.now?.() ?? Date.now() };
+      // A workflow that stopped on a failure is stopped already: it is marked cancelled, keeping its line.
+      const event = flow.terminal ? ({ type: 'note', data } as const) : ({ type: 'stop', reason: 'Workflow cancelled', data } as const);
+      const done = await this.runner.actAtOnce(flow.id, event).catch((error: unknown) => {
+        throw error instanceof Refused ? new Refused('This workflow has changed.') : error;
+      });
+      if (!done) throw new Refused('This workflow has changed.');
+    } else if (!workflowLive(flow)) return;
+    this.cleanup.owe(flow.id, true);
   }
 }

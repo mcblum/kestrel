@@ -16,7 +16,7 @@
 // levels (shared/arrangement.ts), and a workflow's stages nest deeper; the text is also what a version is compared and
 // shown by. With no account the same book is used and nothing is sent. Pure and browser-safe.
 import { keepFields, stampSet, boundFields, fieldFits, type Fields, type FieldValue } from '@kestrel/agent-contract/sidebar';
-import { workflowText, parseWorkflow, STORED, type Workflow, type WorkflowInput } from '@kestrel/agent-contract/workflows';
+import { parseStoredWorkflow, workflowText, type Workflow, type WorkflowInput } from '@kestrel/agent-contract/workflows';
 import { computersById, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { MY_FACTORY_ID } from '@kestrel/agent-contract/factories';
@@ -75,7 +75,7 @@ const obj = (value: unknown): Record<string, unknown> | null => (typeof value ==
 function versionOf(value: unknown, at: number): WorkflowVersion | null {
   const v = obj(value);
   if (!v || !Number.isInteger(v.version) || (v.version as number) < 1 || typeof v.text !== 'string') return null;
-  const parsed = parseWorkflow(v.text, STORED);
+  const parsed = parseStoredWorkflow(v.text);
   return parsed.ok ? { version: v.version as number, workflow: parsed.workflow, at } : null;
 }
 
@@ -134,7 +134,7 @@ export function bookWithWorkflow(book: Fields, id: string, head: WorkflowHead, d
 export function legacyInputsOf(book: Fields): { workflow: AccountWorkflow; inputs: WorkflowInput[] }[] {
   return workflowsOf(book).flatMap((w) => {
     const v = obj(book[defKey(w.id)]?.[1]);
-    const parsed = typeof v?.text === 'string' ? parseWorkflow(v.text, STORED) : null;
+    const parsed = typeof v?.text === 'string' ? parseStoredWorkflow(v.text) : null;
     return parsed?.ok && parsed.legacyInputs.length > 0 ? [{ workflow: w, inputs: parsed.legacyInputs }] : [];
   });
 }

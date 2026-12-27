@@ -20,7 +20,7 @@ export interface MachineLoad {
   cpu: number;
   /** Logical cores. */
   cores: number;
-  /** The 1-minute load average, or null where the system has none (Windows). */
+  /** The 1-minute load average, in a container its own; null where there is none (Windows) or it is not known (yet). Never a container's host's. */
   load1: number | null;
   /** Physical memory, in bytes. */
   memTotal: number;

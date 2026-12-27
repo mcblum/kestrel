@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import type { ChatMessage, SessionQueue, SessionView } from '@kestrel/agent-contract/core';
-import { REVIEW_END_NOTE } from '@kestrel/agent-contract/reviews';
+import { isReviewEndNote } from '@kestrel/agent-contract/reviews';
 import { STATUS_LABEL } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { subtreeIds } from '@kestrel/agent-contract/core';
@@ -80,7 +80,7 @@ function ChildInputs({ sessionId, child }: { sessionId: string; child: SessionVi
   const messages = useSessionMessages(child);
   const cards = messages?.flatMap(({ input }) => input && !input.resolved &&
     (child.runsOn || child.pendingInputIds?.includes(input.id)) ? [input] : []) ?? [];
-  if (!cards.length && child.runsOn && child.note === REVIEW_END_NOTE && !child.pendingInputIds?.length) {
+  if (!cards.length && child.runsOn && isReviewEndNote(child.note) && !child.pendingInputIds?.length) {
     return <ReviewFallback sessionId={sessionId} child={child} />;
   }
   if (!cards.length) return <NeedsYou sessionId={sessionId} waiting={[child]} fallbackId={child.id} />;

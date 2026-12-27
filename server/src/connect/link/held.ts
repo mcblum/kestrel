@@ -333,7 +333,7 @@ export class HeldConversations {
     });
     this.unsubscribe = [
       // Cheap on purpose: these run as the workspace broadcasts and as an agent streams.
-      deps.source.onChange(() => this.schedule(this.settleMs())),
+      deps.source.onChange(() => this.schedule(this.deps.settleMs ?? this.runner.promptly(SETTLE_MS))),
       deps.source.onLive((sessionId) => {
         this.dirty.add(sessionId);
         this.unsaved = true;

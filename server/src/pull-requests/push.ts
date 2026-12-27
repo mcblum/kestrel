@@ -20,7 +20,10 @@ export interface PushOptions {
   allowed?: () => Promise<boolean>;
 }
 
-/** Throws `NotAllowed` once `allowed` says no; asked right before a step that reaches the host. */
+/**
+ * Throws `NotAllowed` once `allowed` says no. Asked before a step that reaches the host, and again as its command starts
+ * (`CommandRunner`'s `before`): the command may have waited for its turn, and it may have been cancelled meanwhile.
+ */
 export async function assertAllowed(allowed: PushOptions['allowed']): Promise<void> {
   if (allowed && !(await allowed())) throw new NotAllowed('That is not allowed any more.');
 }
@@ -118,9 +121,10 @@ async function push(command: RepoCommand, branch: string, args: string[], allowe
   // Read before git runs: a refusal is about these, not about what the branch or the hook became meanwhile.
   const commit = await branchHead(command, branch).catch(() => '');
   const hook = await prePushHook(command);
-  await assertAllowed(allowed);
+  const before = () => assertAllowed(allowed);
+  await before();
   try {
-    await command('git', args);
+    await command('git', args, before);
   } catch (error) {
     // Only a push that git itself ended with exit 1 can be a refusal; anything else is told as it is.
     if ((error as { code?: unknown } | null)?.code !== 1) throw error;

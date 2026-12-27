@@ -2,7 +2,7 @@
 // remote-tracking ref moves. Record the fetched commit as both HEAD and the diff base.
 import { Refused } from '@kestrel/agent-contract/core';
 import { AUTOMATIC, DEFAULT_REMOTE, missingBaseNotice, type GitDefaults } from '@kestrel/git-defaults';
-import { execFile } from 'node:child_process';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { currentBranch, git, isAncestor, type WorktreeStart } from './git.ts';
 import { defaultBranchOf } from './start-base/check.ts';
 
@@ -50,11 +50,10 @@ const AS_TODAY: FreshStart = { notice: null };
 const FETCH_ENV = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never', GIT_OPTIONAL_LOCKS: '0' };
 
 /** git with an argument list (no shell), killed at the time limit. */
-export const runGitFetch: FetchRunner = (repo, args, timeoutMs) =>
-  new Promise((resolve, reject) => {
-    const options = { cwd: repo, env: { ...process.env, ...FETCH_ENV }, timeout: timeoutMs, killSignal: 'SIGKILL' as const, maxBuffer: FETCH_OUTPUT_BYTES };
-    execFile('git', [...args], options, (error, _stdout, stderr) => (error ? reject(Object.assign(error, { stderr })) : resolve()));
-  });
+export const runGitFetch: FetchRunner = async (repo, args, timeoutMs) => {
+  const options = { cwd: repo, env: { ...process.env, ...FETCH_ENV }, timeout: timeoutMs, killSignal: 'SIGKILL' as const, maxBuffer: FETCH_OUTPUT_BYTES };
+  await runCommand('git', args, options);
+};
 
 /** The fetch of one branch: forced into its remote-tracking ref, as the default refspec does; no tags, no FETCH_HEAD, no submodules. */
 export const fetchArgs = (up: Pick<Upstream, 'remote' | 'merge' | 'tracking'>): string[] => ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', up.remote, `+${up.merge}:${up.tracking}`];

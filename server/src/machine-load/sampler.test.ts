@@ -33,6 +33,7 @@ function fakeSystem(platform: Platform, over: Partial<SamplerSystem> = {}) {
     cgroupMemory: () => null,
     clockUs: () => 0,
     loadavg: () => [1.5, 1, 0.5],
+    ownLoad: () => ({ value: () => null, close: () => undefined }),
     totalmem: () => 16 * GB,
     freemem: () => 1 * GB,
     vmStat: async () => VM_STAT,
@@ -72,7 +73,7 @@ describe('LoadSampler', () => {
     expect((await sampler.sample())?.cpu).toBe(0);
   });
 
-  it('Linux in a container: its own CPU over the cores it may use, not its neighbours’ on them, and no load average', async () => {
+  it('Linux in a container: its own CPU over the cores it may use, not its neighbours’ on them, and no load average until its own is known', async () => {
     const group = { usedUs: 0, cores: 2, contained: true };
     let clock = 0;
     const { system, state } = fakeSystem('linux', { cgroup: () => ({ ...group }), clockUs: () => clock });
@@ -82,6 +83,33 @@ describe('LoadSampler', () => {
     clock = 5_000_000;
     group.usedUs = 500_000;
     expect(await sampler.sample()).toMatchObject({ cpu: 0.05, cores: 2, load1: null });
+  });
+
+  it('Linux in a container: its own load average, never the host’s, measured until it is closed', async () => {
+    let own: number | null = null;
+    let started = 0;
+    let closed = 0;
+    let clock = 0;
+    const { system } = fakeSystem('linux', {
+      cgroup: () => ({ usedUs: 0, cores: 2, contained: true }),
+      clockUs: () => (clock += 1_000_000),
+      loadavg: () => [27, 27, 27],
+      ownLoad: () => (started++, { value: () => own, close: () => void closed++ }),
+    });
+    const sampler = new LoadSampler(system);
+    expect((await sampler.sample())?.load1).toBeNull();
+    own = 0.4;
+    expect((await sampler.sample())?.load1).toBe(0.4);
+    expect(started).toBe(1);
+    sampler.close();
+    expect(closed).toBe(1);
+  });
+
+  it.each(['mac', 'windows', 'linux'] as const)('%s, not in a container: its own processes are never counted', async (platform) => {
+    const { system } = fakeSystem(platform, { ownLoad: () => { throw new Error('counted'); }, cgroup: () => (platform === 'linux' ? { usedUs: 0, cores: null, contained: false } : null) });
+    let clock = 0;
+    system.clockUs = () => (clock += 1_000_000);
+    expect((await new LoadSampler(system).sample())?.load1).toBe(platform === 'windows' ? null : 1.5);
   });
 
   it('Linux on a computer of its own: the cgroup root is the whole computer, and the load average is its own', async () => {

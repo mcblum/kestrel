@@ -4,6 +4,7 @@
 // function (connect/desk-session.ts `deskSessionOp`), the rest by what those routes call. Who may ask (a phone or a
 // computer), a sidebar asked of by a phone and a project kept off Kestrel Connect are checked before the funnel, where
 // the request arrives.
+import { begun } from './prompt-answer.ts';
 import { branchStateHere } from '../followups/branch-state.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { readFile } from 'node:fs/promises';
@@ -209,11 +210,13 @@ export function registerSessionOps(held: HeldFunnel, deps: SessionOpsDeps): void
     .handle('pr.create', (args) => page('pr.create', args))
     .handle('pr.mergePreview', (args) => page('pr.mergePreview', args))
     .handle('pr.merge', (args) => page('pr.merge', args))
-    .handle('session.stop', async (args) => {
+    .handle('session.stop', async (args, from) => {
       await sessionHere(deps.workspace, args.sessionId);
       // stop_session from another session: the line in its conversation says who and why (Delegation.stopFor).
+      // Its agent is told the turn ended and hears no more of it, so that is waited for, and it asks with a deadline to match.
       if (args.by) await deps.runtime.delegation.stopFor(args.sessionId, args.by, args.reason ?? '');
-      else await deps.runtime.stop(args.sessionId);
+      else if (from === null) await deps.runtime.stop(args.sessionId);
+      else await begun(deps.runtime.stop(args.sessionId), (reason) => deps.runtime.notice(args.sessionId, `The turn could not be stopped: ${reason}`, 'warning'));
       return { stopped: true };
     })
     .handle('session.compact', async (args) => {

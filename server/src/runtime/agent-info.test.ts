@@ -29,7 +29,8 @@ describe('the models an agent offers', () => {
     try {
       expect(await runtime.agentAvailability()).toEqual(availability);
       expect((await runtime.models('codex')).models).toEqual(LISTED);
-      await expect(runtime.start({ agent: 'codex', projectId: null, prompt: 'Start' })).rejects.toThrow(/restart/i);
+      expect((await runtime.start({ agent: 'codex', projectId: null, prompt: 'Start' })).state).toBe('running');
+      expect(runtime.heldTurns.starting().size).toBe(1);
     } finally {
       release();
     }

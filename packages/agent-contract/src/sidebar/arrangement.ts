@@ -62,15 +62,18 @@ export function mergeFields(records: readonly Fields[]): Fields {
   return out;
 }
 
+/** The same value as JSON; texts, and a value compared with itself, without writing either out. */
+const sameJson = (a: FieldValue, b: FieldValue): boolean => a === b || (!(typeof a === 'string' && typeof b === 'string') && json(a) === json(b));
+
 /** The same fields with the same stamps and values. */
 export function sameFields(a: Fields, b: Fields): boolean {
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
-  return keys.every((k) => b[k] !== undefined && a[k]![0] === b[k]![0] && json(a[k]![1]) === json(b[k]![1]));
+  return keys.every((k) => b[k] !== undefined && a[k]![0] === b[k]![0] && sameJson(a[k]![1], b[k]![1]));
 }
 
 /** The same stamp and value; an absent field is the same only as an absent field. */
-export const sameStamped = (a: Stamped | undefined, b: Stamped | undefined): boolean => (!a || !b ? a === b : a[0] === b[0] && json(a[1]) === json(b[1]));
+export const sameStamped = (a: Stamped | undefined, b: Stamped | undefined): boolean => (!a || !b ? a === b : a[0] === b[0] && sameJson(a[1], b[1]));
 
 /** Whether two values are the same; a field absent and a field cleared are the same. */
 export const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined): boolean => json(a ?? null) === json(b ?? null);

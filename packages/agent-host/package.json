@@ -19,6 +19,7 @@
     "./agents/side-ask": "./src/agents/side-ask.ts",
     "./agents/title-request": "./src/agents/title-request.ts",
     "./agents/tool-permissions": "./src/agents/tool-permissions.ts",
+    "./commands": "./src/commands/index.ts",
     "./data-dir": "./src/data-dir.ts",
     "./host": "./src/host.ts",
     "./sandbox-allow/offer": "./src/sandbox-allow/offer.ts",
@@ -35,7 +36,11 @@
     "@kestrel/factories": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "vitest": "^3.0.0"
+  },
+  "scripts": {
+    "test-unit": "vitest run --maxWorkers=2"
   },
   "nx": {
     "tags": [

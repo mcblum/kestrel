@@ -297,6 +297,16 @@ export function unstructuredFinding(said: string, reviewer: string, previous: Ro
 
 // ---- after the review ---------------------------------------------------------------------------
 
+/** A review that ended before it reached a conclusion: Kestrel restarted, someone stopped it, or a step of it failed. */
+export const EARLY_ENDS = ['interrupted', 'stopped', 'failed'] as const;
+export type EarlyEnd = (typeof EARLY_ENDS)[number];
+
+/** How a review that reached no conclusion ended, in words: "was interrupted in round 2: Kestrel restarted …". */
+export function earlyEndText(ended: { early: EarlyEnd; why: string }, round: number): string {
+  const why = ended.why.trim();
+  return `${ended.early === 'failed' ? 'failed' : `was ${ended.early}`} in round ${round}: ${/[.!?]$/.test(why) ? why : `${why}.`}`;
+}
+
 /** How the review of this session's work ended with findings still open: a card that stays until the user asks for fixes from it or carries on. Added 2026-11-24. */
 export interface ReviewEnd {
   reviewer: string;
@@ -317,6 +327,8 @@ export interface ReviewEnd {
   restores?: number;
   /** Why it ended early, when it did (the reviewer could not look again). */
   problem?: string;
+  /** It ended before it reached a conclusion, and how; `problem` says why. Absent when it finished. */
+  early?: EarlyEnd;
 }
 
 /** A review-end card's message id. */
@@ -337,6 +349,7 @@ export function sanitizeReviewEnd(value: unknown): ReviewEnd | null {
     ...(v.reopened === true ? { reopened: true as const } : {}),
     ...(typeof v.restores === 'number' && Number.isSafeInteger(v.restores) && v.restores > 0 ? { restores: v.restores } : {}),
     ...(typeof v.problem === 'string' && v.problem ? { problem: v.problem } : {}),
+    ...(EARLY_ENDS.some((e) => e === v.early) ? { early: v.early as EarlyEnd } : {}),
   };
 }
 
@@ -424,14 +437,24 @@ export function fixLeftText(left: number): string | null {
 }
 
 /** The line the conversation keeps where the review ended with findings. */
-export function reviewEndLine(end: Pick<ReviewEnd, 'reviewer' | 'rounds' | 'state' | 'problem'>, open: number): string {
+export function reviewEndLine(end: Pick<ReviewEnd, 'reviewer' | 'rounds' | 'state' | 'problem' | 'early'>, open: number): string {
   const rounds = end.rounds === 1 ? '1 round' : `${end.rounds} rounds`;
+  if (end.early && end.problem) {
+    const cut = `The review by ${end.reviewer} ${earlyEndText({ early: end.early, why: end.problem }, end.rounds)}`;
+    return open === 0 ? `${cut} Nothing was concluded.` : `${cut} ${open} finding${open === 1 ? '' : 's'} from the last round it finished ${open === 1 ? 'is' : 'are'} still open.`;
+  }
   const left = open === 0 ? 'no finding is left open' : `${open} finding${open === 1 ? ' is' : 's are'} still open`;
   return `${end.reviewer} reviewed this work (${rounds}): ${left}.${end.problem ? ` ${end.problem}` : ''}`;
 }
 
 /** What the session's row says while the card waits. */
 export const REVIEW_END_NOTE = 'Needs you · Review findings';
+
+/** The same for a review that ended early and left no finding to decide on: "Needs you · Review interrupted". */
+export const reviewEndNote = (early: EarlyEnd | undefined, undecided: number): string => (early && undecided === 0 ? `Needs you · Review ${early}` : REVIEW_END_NOTE);
+
+/** Whether a row's note is a review-end card's own, and nothing else the session waits on. */
+export const isReviewEndNote = (note: string | undefined): boolean => note === REVIEW_END_NOTE || EARLY_ENDS.some((early) => note === reviewEndNote(early, 0));
 
 /** What the user does with the review-end card (review-end.ts): the window's buttons and a phone's `reviewEnd.act`. */
 export const REVIEW_END_ACTIONS = ['fix', 'close', 'cancel', 'reopen'] as const;

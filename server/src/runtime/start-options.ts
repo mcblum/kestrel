@@ -192,13 +192,16 @@ function readableFor(folders: string[], attachmentsDir: string | undefined): str
   return all.length ? all : undefined;
 }
 
-/** A plain directory has no worktree, so two editing sessions in it would trample each other. */
-export function assertPlainFolderFree(project: Project, folder: ProjectFolder, sessions: readonly Session[], recordOf: (id: string) => Live | undefined, except?: string): void {
+/**
+ * A plain directory has no worktree, so two editing sessions in it would trample each other. A session that is starting,
+ * or whose turn a restart holds (`held`), has it as one at work does.
+ */
+export function assertPlainFolderFree(project: Project, folder: ProjectFolder, sessions: readonly Session[], recordOf: (id: string) => Live | undefined, except?: string, held: (id: string) => boolean = () => false): void {
   if (folder.isGit) return;
   for (const s of sessions) {
     if (s.startedIn !== project.id || s.id === except || resolveStartedFolder(project, s)?.id !== folder.id) continue;
     const rec = recordOf(s.id);
-    if (rec?.handle?.busy() || rec?.pendingInput.size) throw new Refused(`${repositoryLabel(project, folder)} is a plain folder and "${s.title}" is already editing it. Plain folders allow one editing session at a time; wait for it or stop it.`);
+    if (rec?.handle?.busy() || rec?.pendingInput.size || rec?.launching || held(s.id)) throw new Refused(`${repositoryLabel(project, folder)} is a plain folder and "${s.title}" is already editing it. Plain folders allow one editing session at a time; wait for it or stop it.`);
   }
 }
 
@@ -246,12 +249,13 @@ export async function seedOpenCards(workspace: Workspace, loaded: (id: string) =
  * own cards from a turn that had ended, whose step is stored as waiting, stays open and is taken up
  * when answered (runtime/turns.ts `answerStoredStep`); the session comes back as needing the user.
  * A step found being carried out was cut off part way: its card is closed and it is never run again.
+ * `starting`: sessions whose first start a restart held (runtime/held-turns.ts): nothing of theirs was cut off, and it begins now.
  */
-export async function interruptAfterRestart(workspace: Workspace): Promise<number> {
+export async function interruptAfterRestart(workspace: Workspace, starting: ReadonlySet<string> = new Set()): Promise<number> {
   const state = await workspace.state();
   let n = 0;
   for (const s of state.sessions) {
-    if (s.state !== 'running' && s.state !== 'attention') continue;
+    if ((s.state !== 'running' && s.state !== 'attention') || starting.has(s.id)) continue;
     const stored = await workspace.storedDetail(s.id);
     if (!stored || stored.agentSessionId === undefined) continue; // fake data, not a real session
     const ended = s.state === 'attention' && !turnUnderWay(stored.messages);

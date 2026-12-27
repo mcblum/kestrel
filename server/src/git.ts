@@ -1,19 +1,17 @@
 // Git through the git CLI ("borrow, do not build"): repository checks, per-session worktrees,
 // and the changed-file list with unified diffs. Worktrees live under Kestrel's data directory,
 // never inside the project.
-import { execFile } from 'node:child_process';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import type { ChangedFile, ProjectChanges, ProjectFolder } from '@kestrel/agent-contract/core';
 import { branchName, branchSlug, shortId } from '@kestrel/settings';
 import { NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
 import { Refused } from './workspace.ts';
 
-const run = promisify(execFile);
 const MAX_DIFF_BYTES = 200_000;
 /**
  * The environment every git call here runs in: the server's own, read at each call (on a worker node it carries the
@@ -24,7 +22,7 @@ export const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_TERMINAL_P
 
 export async function git(cwd: string, args: string[], opts: { allowFail?: boolean; env?: Record<string, string> } = {}): Promise<string> {
   try {
-    const { stdout } = await run('git', args, { cwd, env: { ...gitEnv(), ...opts.env }, maxBuffer: 64 * 1024 * 1024 });
+    const { stdout } = await runCommand('git', args, { cwd, env: { ...gitEnv(), ...opts.env }, maxBuffer: 64 * 1024 * 1024 });
     return stdout;
   } catch (error) {
     if (opts.allowFail) return '';
@@ -254,7 +252,7 @@ export interface ChangesRead {
 async function markNewFiles(worktreePath: string, env: Record<string, string>): Promise<string | null> {
   let said: string[] = [];
   try {
-    await run('git', ['add', '-A', '-N', '--ignore-errors', '.'], { cwd: worktreePath, env: { ...gitEnv(), ...env }, maxBuffer: 64 * 1024 * 1024 });
+    await runCommand('git', ['add', '-A', '-N', '--ignore-errors', '.'], { cwd: worktreePath, env: { ...gitEnv(), ...env }, maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr ?? '';
     said = stderr.split('\n').filter((line) => /^(error|fatal): /.test(line)).map((line) => line.replace(/^(error|fatal): /, '').trim());
@@ -440,7 +438,7 @@ export async function worktreeState(worktreePath: string): Promise<string> {
 /** Whether `commit` is in the history of `ref`. False when either is unknown. */
 export async function isAncestor(cwd: string, commit: string, ref: string): Promise<boolean> {
   try {
-    await run('git', ['merge-base', '--is-ancestor', commit, ref], { cwd, env: gitEnv() });
+    await runCommand('git', ['merge-base', '--is-ancestor', commit, ref], { cwd, env: gitEnv() });
     return true;
   } catch {
     return false;
@@ -497,11 +495,11 @@ export async function remoteUrls(path: string): Promise<string[]> {
 export async function commitIsHere(worktreePath: string | null | undefined, sha: string, branch?: string): Promise<boolean> {
   if (!worktreePath || !/^[0-9a-f]{7,64}$/i.test(sha)) return false;
   try {
-    await run('git', ['merge-base', '--is-ancestor', sha, 'HEAD'], { cwd: worktreePath, env: gitEnv() });
+    await runCommand('git', ['merge-base', '--is-ancestor', sha, 'HEAD'], { cwd: worktreePath, env: gitEnv() });
     return true;
   } catch {
     // An earlier request of the session's: its branch is still here though the checkout moved on to another.
     if (!branch) return false;
-    return run('git', ['merge-base', '--is-ancestor', sha, `refs/heads/${branch}`], { cwd: worktreePath, env: gitEnv() }).then(() => true, () => false);
+    return runCommand('git', ['merge-base', '--is-ancestor', sha, `refs/heads/${branch}`], { cwd: worktreePath, env: gitEnv() }).then(() => true, () => false);
   }
 }

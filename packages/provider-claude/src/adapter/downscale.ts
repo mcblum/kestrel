@@ -1,7 +1,7 @@
 // Making a picture small enough for the API, with macOS's own `sips` (on every Mac, no extra
 // dependency). Elsewhere, or when it fails, there is no smaller copy and the picture is sent to
 // the agent as a file instead (content.ts).
-import { execFile } from 'node:child_process';
+import { runCommand } from '@kestrel/agent-host/commands';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,8 +14,8 @@ export const DOWNSCALE_MAX_EDGE = 2048;
 const JPEG_QUALITY = 80;
 const SIPS_TIMEOUT_MS = 30_000;
 
-function run(command: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => execFile(command, args, { timeout: SIPS_TIMEOUT_MS }, (error) => (error ? reject(error) : resolve())));
+async function run(command: string, args: string[]): Promise<void> {
+  await runCommand(command, args, { timeout: SIPS_TIMEOUT_MS });
 }
 
 export const downscaleWithSips: Downscale = async (file, maxBytes) => {

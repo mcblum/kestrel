@@ -3,16 +3,19 @@
 //
 // It looks again only when something it depends on changed, never on a timer: a desktop's offers record changed in
 // the change feed, a desktop contacted the node (Kestrel Connect's view changed: a channel opened, the devices were
-// read), and, while it waits, the node may have become idle (a session's state changed, a clone or a push ended). Idle
-// is no turn running, no clone and no push under way, and no session waiting on a card a restart would lose: the
-// sessions the quit check names (shared/quit-check.ts), by the same rule.
+// read), and, while it waits, the node may have become idle (a session's state changed, what Kestrel goes on with between
+// turns came to rest, a clone or a push ended). Idle is no clone and no push under way and nothing the quit check names
+// (packages/settings, quit-check.ts, which says what counts), by the same rule.
 //
-// Updating is the bundle's install script run for exactly the target version by a runner apart from the node's unit
-// (runner.ts). From the moment it starts until the new version answers, a start is refused (`updatingRefusal`). What
-// an update left (runner.ts's outcome) is read at start and when the runner ends: a failure is remembered through
-// the Persistence facade (store.ts) and that version is not tried again until Update now.
+// The version is first got ready beside the one that runs, however busy the node is, so that the update itself is only
+// a restart. Then, once the node is idle, the gate closes (runtime/held-turns.ts): no turn starts from there on, what
+// would have started one is kept. What was admitted before is let show, and the node is looked at once more. Busy after
+// all, the gate opens and the update waits with what it prepared; idle, the switch runs, apart from the node's unit
+// (runner.ts), and the gate stays closed until the new version is up and begins what was kept, or the switch has failed
+// with this one still running. What an update left (runner.ts's outcome) is read at start and when the runner ends: a
+// failure is remembered through the Persistence facade (store.ts) and that version is not tried again until Update now.
 import type { KestrelKind } from '@kestrel/agent-contract/core';
-import { isVersion, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeBusy, type NodeUpdateNote, type NodeUpdateStep, type UpdateNowAnswer } from '@kestrel/agent-contract/computers';
+import { isBusy, isVersion, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, type FailedUpdate, type NodeBusy, type NodeUpdateFacts, type NodeUpdateNote, type NodeUpdateStep, type UpdateNowAnswer } from '@kestrel/agent-contract/computers';
 import type { UpdateOutcome } from './runner.ts';
 import type { NodeUpdateStore } from './store.ts';
 import type { Background } from '../background/registry.ts';
@@ -33,7 +36,13 @@ export interface NodeUpdaterDeps {
   busy(): Promise<NodeBusy>;
   /** Whether it runs under its systemd unit, the only way an update restarts it. */
   service(): Promise<boolean>;
-  /** Starts the update to `target`; resolves when the runner has ended (when it restarted the node, the node ends first). */
+  /** Closes the gate: no turn starts here until the release it returns is called (`SessionRuntime.holdForRestart`). */
+  hold(): () => void;
+  /** Resolves true once every start admitted before now shows as work, false when one still does not. */
+  startsSettled(): Promise<boolean>;
+  /** Gets `target` ready beside the version that runs; null once it is, else why it could not be. */
+  prepare(target: string): Promise<FailedUpdate | null>;
+  /** Restarts into the prepared `target`; resolves when the runner has ended (when it restarted the node, the node ends first). */
   run(target: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   /** What an update left: read and removed; null when there is nothing. */
   takeOutcome(): UpdateOutcome | null;
@@ -41,11 +50,16 @@ export interface NodeUpdaterDeps {
 }
 
 /** What the dispatcher, the offers record and `status` read of the updater. */
-export type NodeUpdateOps = Pick<NodeUpdater, 'note' | 'refusal' | 'updateNow' | 'line' | 'onChange'>;
+export type NodeUpdateOps = Pick<NodeUpdater, 'note' | 'updateNow' | 'line' | 'onChange'>;
 
 export class NodeUpdater {
   private step: NodeUpdateStep = { do: 'stay', why: 'current' };
   private updating: string | null = null;
+  /** The version ready beside the one that runs, and the one being got ready. */
+  private prepared: string | null = null;
+  private preparing: string | null = null;
+  /** The node's work is being looked at: something that ends meanwhile may be missing from the answer. */
+  private looking = false;
   /** Update now was asked and has not run yet. */
   private asked = false;
   /** One look at a time; one asked for during one runs after it. */
@@ -72,11 +86,6 @@ export class NodeUpdater {
     return nodeUpdateLine(this.deps.name(), isVersion(this.deps.version) ? this.deps.version : null, this.note());
   }
 
-  /** Why a session may not start here now, or null. */
-  refusal(): string | null {
-    return this.updating ? updatingRefusal(this.deps.name(), this.updating) : null;
-  }
-
   /** Told when the note changes. Returns the undo. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -94,9 +103,9 @@ export class NodeUpdater {
     return this.runner.settled();
   }
 
-  /** Something that may have made the node idle: looked at only while it waits for its work. */
+  /** Something that may have made the node idle: looked at only while it waits for its work, or is just reading it. */
   maybeIdle(): void {
-    if (this.step.do === 'wait') void this.check();
+    if (this.step.do === 'wait' || this.looking) void this.check();
   }
 
   /** Update now (`node.update`): the same step, waiting only for running turns, and trying a failed version again. */
@@ -108,7 +117,7 @@ export class NodeUpdater {
     await this.check();
     const step = this.step;
     if (this.updating) return { to: this.updating, started: true, waitingFor: [], text: this.line() ?? '' };
-    if (step.do === 'wait') return { to: step.to, started: false, waitingFor: [...step.busy.sessions], text: this.line() ?? '' };
+    if (step.do === 'wait' || step.do === 'prepare') return { to: step.to, started: !isBusy(step.busy), waitingFor: [...step.busy.sessions], text: this.line() ?? '' };
     return { to: null, started: false, waitingFor: [], text: this.line() ?? `${this.deps.name()} is on the newest version your desktops run.` };
   }
 
@@ -120,13 +129,64 @@ export class NodeUpdater {
   private async pass(): Promise<void> {
     await this.takeOutcome();
     const prefs = await this.deps.store.current();
-    const base = { kind: this.deps.kind, version: this.deps.version, desktops: await this.deps.desktops(), on: prefs.follow, asked: this.asked, failed: prefs.failed, updating: this.updating };
+    const base = { kind: this.deps.kind, version: this.deps.version, desktops: await this.deps.desktops(), on: prefs.follow, asked: this.asked, failed: prefs.failed, prepared: this.prepared, updating: this.updating };
     // The work and the service are asked only when the rest would move it.
     let step = nodeUpdateStep({ ...base, busy: NOT_BUSY, service: true });
-    if (step.do === 'update') step = nodeUpdateStep({ ...base, busy: await this.deps.busy(), service: await this.deps.service() });
-    if (step.do === 'stay' && step.why !== 'updating' && step.why !== 'off' && step.why !== 'no-service') this.asked = false;
-    this.setStep(step);
-    if (step.do === 'update') this.start(step.to);
+    if (step.do === 'stay') {
+      if (step.why !== 'updating' && step.why !== 'off' && step.why !== 'no-service') this.asked = false;
+      return this.setStep(step);
+    }
+    this.looking = true;
+    try {
+      const service = await this.deps.service();
+      step = nodeUpdateStep({ ...base, busy: await this.deps.busy(), service });
+      if (step.do === 'update') step = await this.lastLook({ ...base, service });
+      this.setStep(step);
+    } finally {
+      this.looking = false;
+    }
+    if (step.do === 'prepare') this.prepare(step.to);
+  }
+
+  /** The gate closed, then the node looked at once more: the switch starts in the same step, or the gate opens and it waits. */
+  private async lastLook(facts: Omit<NodeUpdateFacts, 'busy'>): Promise<NodeUpdateStep> {
+    const open = this.deps.hold();
+    let started = false;
+    try {
+      const settled = await this.deps.startsSettled();
+      const busy = await this.deps.busy();
+      const step = nodeUpdateStep({ ...facts, busy: settled || busy.sessions.length > 0 ? busy : { ...busy, sessions: ['A session that is starting'] } });
+      if (step.do === 'update') {
+        started = true;
+        this.start(step.to, open);
+      }
+      return step;
+    } finally {
+      if (!started) open();
+    }
+  }
+
+  /** In the background, one at a time: a newer target is got ready once this one is, by the look that follows. */
+  private prepare(to: string): void {
+    if (this.preparing) return;
+    this.preparing = to;
+    this.log(`getting ${to} ready, the version your desktops run`);
+    void this.deps
+      .prepare(to)
+      .catch((error: unknown): FailedUpdate => ({ version: to, reason: error instanceof Error ? error.message : String(error) }))
+      .then(async (failed) => {
+        if (!failed) this.prepared = to;
+        else {
+          this.log(`could not get ${to} ready: ${failed.reason}`);
+          this.asked = false;
+          await this.deps.store.set({ failed });
+        }
+      })
+      .catch((error: unknown) => this.log(`could not note that ${to} is not ready: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => {
+        this.preparing = null;
+        void this.check();
+      });
   }
 
   /** Reads what an update left, and remembers a failure; a version that arrived clears one. */
@@ -142,7 +202,8 @@ export class NodeUpdater {
     if (failed && newestVersion([failed.version, this.deps.version]) === this.deps.version) await this.deps.store.set({ failed: null });
   }
 
-  private start(to: string): void {
+  /** `open` opens the gate again: only when this version goes on running. */
+  private start(to: string, open: () => void): void {
     this.updating = to;
     this.asked = false;
     this.changed();
@@ -156,6 +217,9 @@ export class NodeUpdater {
       .catch(async (error: unknown) => this.deps.store.set({ failed: { version: to, reason: error instanceof Error ? error.message : String(error) } }))
       .finally(() => {
         this.updating = null;
+        // Got ready again before the next try, so a damaged copy is mended.
+        this.prepared = null;
+        open();
         this.changed();
         void this.check();
       });

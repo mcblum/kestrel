@@ -3,7 +3,7 @@
 // read-only: git says what is uncommitted and unmerged, `du` says the size (on Windows, which has
 // no `du`, the files are added up one by one). Removing one goes
 // through the session runtime's own discard; this file never deletes anything.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -69,13 +69,11 @@ export async function walkBytes(path: string, timeoutMs = DU_TIMEOUT_MS, now: ()
 /** A folder's size on disk in bytes (`du -sk`; added up file by file on Windows), or null when it could not be measured. Never throws. */
 export function folderBytes(path: string): Promise<number | null> {
   if (process.platform === 'win32') return walkBytes(path);
-  return new Promise((resolve) =>
-    execFile(DU, ['-sk', path], { timeout: DU_TIMEOUT_MS }, (_error, out) => {
-      const kilobytes = Number(/^(\d+)/.exec(out ?? '')?.[1]);
-      // `du` exits non-zero when it could not read one file and still prints the total: keep the total.
-      resolve(Number.isFinite(kilobytes) && (out ?? '').trim() ? kilobytes * 1024 : null);
-    }),
-  );
+  return commandAnswer(DU, ['-sk', path], { timeout: DU_TIMEOUT_MS }).then(({ stdout }) => {
+    const kilobytes = Number(/^(\d+)/.exec(stdout)?.[1]);
+    // `du` exits non-zero when it could not read one file and still prints the total: keep the total.
+    return Number.isFinite(kilobytes) && stdout.trim() ? kilobytes * 1024 : null;
+  });
 }
 
 async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {

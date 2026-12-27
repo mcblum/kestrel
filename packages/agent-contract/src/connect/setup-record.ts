@@ -10,6 +10,7 @@
 // fragment are left out; a flagged or key-shaped argument is left out. Each left-out value becomes a
 // named blank. A file in which a key is found is not carried at all, and says where (O11). Pure.
 import type { Agent } from '../core/model.ts';
+import { memoByText } from '../core/text-memo.ts';
 import type { McpScope } from './setup.ts';
 import { repositoryKey } from '../factories/knowledge.ts';
 import { SETUP_ANSWERS } from './setup-values.ts';
@@ -51,14 +52,22 @@ export function blankKeyShapes(text: string): string {
   return out;
 }
 
-/** Which key shape the text has, or null. */
-export function keyShapeIn(text: string): string | null {
-  for (const shape of KEY_SHAPES) {
-    const global = new RegExp(shape.pattern.source, shape.pattern.flags.includes('g') ? shape.pattern.flags : `${shape.pattern.flags}g`);
-    for (const match of text.matchAll(global)) if (!PLACEHOLDER.test(match[0])) return shape.name;
+const EVERY_MATCH = KEY_SHAPES.map(({ name, pattern }) => ({ name, pattern, all: new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`) }));
+
+function scannedForKey(text: string): string | null {
+  for (const { name, pattern, all } of EVERY_MATCH) {
+    // Most texts have none: only one with a match has each of them looked at.
+    if (!pattern.test(text)) continue;
+    for (const match of text.matchAll(all)) if (!PLACEHOLDER.test(match[0])) return name;
   }
   return null;
 }
+
+/**
+ * Which key shape the text has, or null. Every text is scanned whole; one found clean is not scanned again while it is
+ * exactly the same, as each pass over the account's records asks of every record. One with a key is never held here.
+ */
+export const keyShapeIn: (text: string) => string | null = memoByText(scannedForKey, { chars: 16_000_000, from: 200, keep: (shape) => shape === null });
 
 /** A long string of mixed letters and digits with no spaces: likely random, so likely a key. */
 export function looksRandom(text: string): boolean {

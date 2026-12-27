@@ -11,7 +11,8 @@ import { remoteStartsOff } from './prefs.ts';
 import { agentModels } from './offers.ts';
 import { remoteStartRun, type AgentModels, type RemoteStartPick } from '@kestrel/agent-contract/delegation';
 import { checkClone } from '../project-clone/checks.ts';
-import { cloneTargetOf, cloningNote } from '@kestrel/agent-contract/projects';
+import { cloneStart } from '../project-clone/clone-start.ts';
+import { cloneTargetOf } from '@kestrel/agent-contract/projects';
 import { doesNotHave } from '@kestrel/agent-contract/delegation';
 import { noRunnerThere, startLine, withoutParent, withParent } from '@kestrel/agent-contract/delegation';
 import { nextRunner, type WhoDoesWhat } from '@kestrel/agent-contract';
@@ -42,10 +43,8 @@ export type StartReceiverDeps = Pick<ConnectDeps, 'workspace' | 'runtime' | 'her
 export class StartReceiver {
   constructor(private readonly deps: StartReceiverDeps) {}
 
-  /** Throws while this computer takes no starts from other devices (updating, or its switch off); else the sessions it has now. */
+  /** Throws while this computer takes no starts from other devices (its switch is off); else the sessions it has now. */
   async mayStart(): Promise<Set<string>> {
-    const updating = this.deps.runtime.nodeUpdate?.refusal();
-    if (updating) throw new Refused(updating);
     if (!(await this.deps.runtime.remoteStarts.prefs()).allowed) throw new Refused(remoteStartsOff(this.deps.here));
     return new Set((await this.deps.workspace.state()).sessions.map((s) => s.id));
   }
@@ -211,7 +210,7 @@ export class StartReceiver {
     const clones = this.deps.clones;
     if ((this.deps.kind ?? 'app') !== 'node' || !clones) throw new Refused(doesNotHave(this.deps.here, target.name));
     const plan = await checkClone(target, { node: this.deps.here, keptOff: this.deps.keptOff(), ...(base ? { base } : {}), probe: clones.probe });
-    return { projectId: null, clone: { note: cloningNote(plan.repos.map((r) => r.key)), project: (signal) => clones.cloner.projectFor(plan, { ...(base ? { base } : {}), ...(signal ? { signal } : {}) }) } };
+    return { projectId: null, clone: cloneStart(clones.cloner, plan, base) };
   }
 
   /**

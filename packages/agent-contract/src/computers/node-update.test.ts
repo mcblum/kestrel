@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { asNodeUpdateNote, canUpdateNow, compareReleaseVersions, HELD_NO_SERVICE, HELD_OFF, newestVersion, nodeUpdateLine, nodeUpdateStep, noteOfStep, NOT_BUSY, updatingRefusal, type NodeUpdateFacts } from './node-update.ts';
 
-const facts = (over: Partial<NodeUpdateFacts> = {}): NodeUpdateFacts => ({ kind: 'node', version: '0.0.34', desktops: ['0.0.35'], on: true, asked: false, busy: NOT_BUSY, failed: null, service: true, updating: null, ...over });
+const facts = (over: Partial<NodeUpdateFacts> = {}): NodeUpdateFacts => ({ kind: 'node', version: '0.0.34', desktops: ['0.0.35'], on: true, asked: false, busy: NOT_BUSY, failed: null, service: true, updating: null, ...over, prepared: over.prepared === undefined ? (over.desktops?.at(-1) ?? over.desktops?.at(-2) ?? '0.0.35') : over.prepared });
 
 describe('comparing versions', () => {
   test('a beta is older than its release and newer than the release before', () => {
@@ -38,6 +38,26 @@ describe('nodeUpdateStep', () => {
 
   test('a desktop on a beta brings its nodes to that beta', () => {
     expect(nodeUpdateStep(facts({ version: '0.0.34', desktops: ['0.0.35-beta.1'] }))).toEqual({ do: 'update', to: '0.0.35-beta.1' });
+  });
+
+  test('gets the version ready first, however busy it is, and a newer one again', () => {
+    const busy = { sessions: ['Fix login'], clones: 1, pushes: 0 };
+    expect(nodeUpdateStep(facts({ prepared: null }))).toEqual({ do: 'prepare', to: '0.0.35', busy: NOT_BUSY });
+    expect(nodeUpdateStep(facts({ prepared: null, busy }))).toEqual({ do: 'prepare', to: '0.0.35', busy });
+    expect(nodeUpdateStep(facts({ desktops: ['0.0.36'], prepared: '0.0.35' }))).toMatchObject({ do: 'prepare', to: '0.0.36' });
+    // What it stays for, it does not fetch for.
+    expect(nodeUpdateStep(facts({ prepared: null, on: false }))).toMatchObject({ do: 'stay', why: 'off' });
+    expect(nodeUpdateStep(facts({ prepared: null, service: false }))).toMatchObject({ do: 'stay', why: 'no-service' });
+  });
+
+  test('getting it ready is said as waiting, which an older reader knows, and by name to a newer one', () => {
+    const idle = noteOfStep({ do: 'prepare', to: '0.0.35', busy: NOT_BUSY })!;
+    const busy = noteOfStep({ do: 'prepare', to: '0.0.35', busy: { sessions: ['A'], clones: 0, pushes: 0 } })!;
+    expect(idle).toMatchObject({ state: 'waiting', preparing: true });
+    expect(asNodeUpdateNote(JSON.parse(JSON.stringify(busy)))).toEqual(busy);
+    expect(asNodeUpdateNote({ to: '0.0.35', state: 'updating', preparing: true })).toEqual({ to: '0.0.35', state: 'updating' });
+    expect(nodeUpdateLine('Worker node 1', '0.0.34', idle)).toBe('Worker node 1 is on 0.0.34; it is getting 0.0.35 ready.');
+    expect(nodeUpdateLine('Worker node 1', '0.0.34', busy)).toBe('Worker node 1 is on 0.0.34; it is getting 0.0.35 ready, and updates when its sessions finish.');
   });
 
   test('waits for running turns, clones and pushes, naming them', () => {

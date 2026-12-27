@@ -3,7 +3,7 @@
 // notice woke it, so a notice that woke several asked several times, and two readers wanting one record asked twice.
 // Here:
 //
-// - what is asked within one short window goes in one request (at most `READ_BATCH` ids each; split again when the
+// - what is asked within one short window (shorter still after a quiet time) goes in one request (at most `READ_BATCH` ids each; split again when the
 //   service says the answer would be too big);
 // - a record already being read is not asked again: the caller waits for the read under way (its failure too), and
 //   asks again only when that answer was written before the change the caller was told of;
@@ -27,6 +27,8 @@ export interface RecordWant {
 export const READ_BATCH = 100;
 /** How long what is asked is gathered before one request goes (production; a test may pass 0, the same turn only). */
 export const RECORD_READS_WINDOW_MS = 250;
+/** After a quiet time only this long: the readers one notice woke ask within a few milliseconds of each other. */
+export const FIRST_READ_MS = 25;
 /** At most this many characters of bodies are kept, the least recently used going first. */
 export const BODIES_KEPT_CHARS = 8 * 1024 * 1024;
 
@@ -55,6 +57,7 @@ export class RecordReads {
   private call: ServiceCall | null = null;
   private timer: NodeJS.Timeout | null = null;
   private scheduled = false;
+  private sentAt = -Infinity;
   /** Reads sent and not answered yet, by id: the record, null when the service does not hold it, or the read's failure. */
   private inflight = new Map<string, Promise<HeldRecord | null>>();
   /** Bodies read, by id, with the number of the write that made them; most recently used last. */
@@ -155,7 +158,9 @@ export class RecordReads {
     if (this.scheduled) return;
     this.scheduled = true;
     if (this.windowMs > 0) {
-      this.timer = setTimeout(() => this.flush(), this.windowMs);
+      // The first after a quiet time goes almost at once; while reads go often, at most one each window.
+      const wait = Math.max(Math.min(this.windowMs, FIRST_READ_MS), this.sentAt + this.windowMs - Date.now());
+      this.timer = setTimeout(() => this.flush(), Math.min(wait, this.windowMs));
       this.timer.unref?.();
     } else {
       // Only what is asked in the same turn goes together.
@@ -174,6 +179,7 @@ export class RecordReads {
     const ids = [...batch.keys()];
     const epoch = this.epoch;
     const sentAt = this.pushes;
+    this.sentAt = Date.now();
     this.requests++;
     const answered = this.read(call, ids).then((records) => new Map(records.map((r) => [r.id, r])));
     for (const id of ids) {

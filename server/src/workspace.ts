@@ -168,6 +168,9 @@ function progressOf(record: PRWorkflowRecord): PRWorkflowProgress {
 /** The last place given in the order this computer makes sidebars (`AsideOf.order`). This computer's own: never synced. */
 const ASIDE_ORDER_KEY = 'asides.order';
 
+/** A session's record as another write stores it along: what changes in it, by what is stored when that write runs. */
+export interface SessionWrite { id: string; detail: (stored: StoredDetail) => Partial<StoredDetail> }
+
 export class Workspace {
   readonly onboarding: Onboarding;
   /** Settings → Workflow → Delegation limits. */
@@ -549,6 +552,21 @@ export class Workspace {
     await this.replaceAutopilot(sessionId, record);
   }
 
+  /** `setAutopilot` for the workflow `workflowId`: false, and nothing written, once it was cancelled, read in the same transaction. */
+  setAutopilotFor(sessionId: string, record: AutopilotRecord, workflowId: string): Promise<boolean> {
+    const work = this.autopilotWrites.then(async () => {
+      const saved = await this.runs.transact(async (tx, db) => {
+        if ((await tx.get(workflowId))?.data.cancelled === true) return false;
+        await settings.saveAutopilot(db, new Map(await settings.readAutopilot(db)).set(sessionId, record));
+        return true;
+      });
+      if (saved) this.changed();
+      return saved;
+    });
+    this.autopilotWrites = work.catch(() => undefined);
+    return work;
+  }
+
   replaceAutopilot(sessionId: string, record: AutopilotRecord | null, expected?: AutopilotRecord | null): Promise<boolean> {
     const work = this.autopilotWrites.then(async () => {
       const all = new Map(await settings.readAutopilot(this.db));
@@ -715,9 +733,17 @@ export class Workspace {
     return this.db.getSetting(key);
   }
 
-  /** Stores a setting's text, or deletes it with null. Nothing the state shows changes, so nothing is broadcast. */
-  writeSetting(key: string, value: string | null): Promise<void> {
-    return value === null ? this.db.deleteSetting(key) : this.db.putSetting(key, value);
+  /**
+   * Stores a setting's text, or deletes it with null. Nothing the state shows changes, so nothing is broadcast.
+   * `session`: a session's record written in the same step, so both are stored or neither, read when that step runs.
+   */
+  writeSetting(key: string, value: string | null, session?: SessionWrite): Promise<void> {
+    const write = (db: Pick<Persistence, 'putSetting' | 'deleteSetting'>) => (value === null ? db.deleteSetting(key) : db.putSetting(key, value));
+    if (!session) return write(this.db);
+    return this.db.transaction(async (tx) => {
+      await write(tx);
+      await this.mergeDetail(tx, session.id, session.detail);
+    });
   }
 
   /** Several writes to projects as one; the state changes once, after they are all kept. */
@@ -1837,7 +1863,7 @@ export class Workspace {
 
   /** Changes the record in one write; `change` returns null to leave it as it is. Parents here change links, so the state is recomputed. */
   // `session`: a session's record written in the same step when there is a change, read when that step runs.
-  async updateElsewhere(change: (record: ElsewhereRecord) => ElsewhereRecord | null, session?: { id: string; detail: (stored: StoredDetail) => Partial<StoredDetail> } | null): Promise<ElsewhereRecord | null> {
+  async updateElsewhere(change: (record: ElsewhereRecord) => ElsewhereRecord | null, session?: SessionWrite | null): Promise<ElsewhereRecord | null> {
     const next = await this.db.transaction(async (tx) => {
       const updated = change(await settings.readElsewhere(tx));
       if (updated) await settings.saveElsewhere(tx, updated);

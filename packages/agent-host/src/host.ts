@@ -1,7 +1,7 @@
 // What differs between the computers Kestrel's server runs on, in one place: which shell is the
 // user's, how a script is handed to it, and how a command and everything it started is ended.
 // Callers take the platform as an argument so tests can ask about all three from any of them.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from './commands/index.ts';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { platformOf, type Platform } from '@kestrel/agent-contract/core';
 
@@ -65,7 +65,7 @@ export function stageScript(script: string, shell: string | undefined, pathVaria
 
 /** Runs a program to its end; never rejects. For the short system tools below. */
 export type RunTool = (file: string, args: readonly string[]) => Promise<void>;
-const runTool: RunTool = (file, args) => new Promise((resolve) => execFile(file, [...args], { timeout: 10_000, windowsHide: true }, () => resolve()));
+const runTool: RunTool = async (file, args) => void (await commandAnswer(file, args, { timeout: 10_000, windowsHide: true, atOnce: true }));
 
 /**
  * Ends a command started in a group of its own (`detached: true`) and everything it started.

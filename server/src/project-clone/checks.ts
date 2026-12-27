@@ -3,7 +3,7 @@
 // cloned at all, the node has a key of its own, there is room on the disk, and the git host lets the node's key read
 // every repository (one `git ls-remote` each, at once, with a timeout: what it lists also says whether a base branch
 // asked for is on `origin`). Every way to learn a fact is passed in, so the order and the words are tested without git.
-import { execFile } from 'node:child_process';
+import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, statfsSync } from 'node:fs';
 import type { Project } from '@kestrel/agent-contract/core';
 import { Refused } from '@kestrel/agent-contract/core';
@@ -25,13 +25,10 @@ export interface CloneProbe {
 export const headsOf = (out: string): string[] => out.split('\n').flatMap((line) => line.match(/\trefs\/heads\/(.+)$/)?.[1] ?? []);
 
 /** Asks the git host, with Kestrel's git environment (the node's key), never a terminal prompt. */
-export function lsRemote(url: string, timeoutMs: number): Promise<LsRemote> {
-  return new Promise((resolve) => {
-    execFile('git', ['ls-remote', '--heads', url], { env: gitEnv(), timeout: timeoutMs, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-      if (!error) return resolve({ ok: true, heads: headsOf(stdout) });
-      resolve({ ok: false, why: (error as { killed?: boolean }).killed ? 'timeout' : 'denied' });
-    });
-  });
+export async function lsRemote(url: string, timeoutMs: number): Promise<LsRemote> {
+  const { error, stdout } = await commandAnswer('git', ['ls-remote', '--heads', url], { env: gitEnv(), timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+  if (!error) return { ok: true, heads: headsOf(stdout) };
+  return { ok: false, why: error.killed ? 'timeout' : 'denied' };
 }
 
 /** The real probe: free disk at `where` (the clones folder, or the nearest folder above it that exists), and whether the node's key is made. */

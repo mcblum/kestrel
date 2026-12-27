@@ -15,6 +15,15 @@
 // Any other card a finished turn left survives a restart and holds nothing up: "If the turn is done
 // and there's a card, it'll be there when I get back."
 //
+// Work Kestrel goes on with by itself counts as working too, though no turn is running at that instant (`GoingOn`): a
+// turn's end being carried out (its report, its queued messages, the review it is a round of), a review in its rounds, a
+// workflow's step. The row says "done" before that is over, so a reading of the rows alone takes the gap between two
+// turns for rest, and an update restarted Kestrel in it. What waits for a person never counts: a session whose turn is
+// done, a review whose findings are theirs to decide, a design to be signed off, a workflow at a gate.
+//
+// This is the one meaning of idle: the quit dialog, the desktop's restart when idle, a CLI's update and a worker node's
+// updater all ask `quitCheck`, through server/src/quit-check-now.ts.
+//
 // Only a session this computer runs holds a quit up (Matt, 2026-11-27: "only sessions running on that
 // machine count as 'working'"). Quitting stops this server's agents and no others, so a session on
 // another computer of the account (`runsOn`, drawn here from the replica) never counts and is never
@@ -30,7 +39,7 @@ export interface QuitSession {
 }
 
 export interface QuitCheck {
-  /** Sessions with a turn under way: quitting cuts that turn off. */
+  /** Sessions with a turn under way, or whose work Kestrel is going on with, and workflow steps under way: quitting cuts that off. */
   working: QuitSession[];
   /** Sessions whose turn is done with one of Kestrel's own cards open: quitting closes that card. */
   waiting: QuitSession[];
@@ -71,13 +80,20 @@ export function quitHold(session: Checked, conversation: () => Conversation | un
   return hasOpenKestrelCard(messages, steps) ? 'waiting' : null;
 }
 
-export function quitCheck(sessions: readonly Checked[], messagesOf: (id: string) => Conversation | undefined): QuitCheck {
+/** What Kestrel goes on with by itself between turns (server/src/runtime.ts `goingOn`): sessions by id, and workflow steps. */
+export interface GoingOn {
+  sessions: ReadonlySet<string>;
+  runs: readonly QuitSession[];
+}
+
+export function quitCheck(sessions: readonly Checked[], messagesOf: (id: string) => Conversation | undefined, goingOn?: GoingOn): QuitCheck {
   const check: QuitCheck = { working: [], waiting: [] };
   for (const s of sessions) {
     if (!runsHere(s)) continue;
-    const hold = quitHold(s, () => messagesOf(s.id));
+    const hold = goingOn?.sessions.has(s.id) ? 'working' : quitHold(s, () => messagesOf(s.id));
     if (hold) check[hold].push(named(s));
   }
+  check.working.push(...(goingOn?.runs ?? []));
   return check;
 }
 

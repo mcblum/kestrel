@@ -4,6 +4,7 @@
 // time, so two saves under one name never make two artifacts. Nothing of a name or content is logged.
 import { createHash, randomUUID } from 'node:crypto';
 import { asHeldArtifactState, ARTIFACT_TAG_BYTES, folderPaths, inFolder, isFolderWithin, movedPath, parentFolder, type ArtifactPlace, type ArtifactsStorageView, type ArtifactSyncState, type HeldArtifact, type VersionManifest } from '@kestrel/artifacts';
+import { readdir } from 'node:fs/promises';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Persistence } from '../persistence/types.ts';
@@ -741,7 +742,7 @@ export class ArtifactStore {
     let versions = 0;
     for (const record of records ?? (await this.list())) {
       for (const v of keptVersions(record)) {
-        if (!this.hasBytes(v)) continue;
+        if (!(await this.allPiecesHere(v))) continue;
         bytes += v.size + v.chunks * ARTIFACT_TAG_BYTES;
         versions += 1;
       }
@@ -780,6 +781,15 @@ export class ArtifactStore {
     const orphans = [...state.orphans, ...dropped.flatMap((v) => (state.objects[v] ?? []).map((o) => o.id))];
     const objects = Object.fromEntries(Object.entries(state.objects).filter(([v]) => !dropped.includes(v)));
     await tx.putArtifactSyncState(id, JSON.stringify({ ...state, pending: true, objects, orphans: [...new Set(orphans)] } satisfies ArtifactSyncState));
+  }
+
+  /** `hasBytes` for a look over every version: one listing of its folder, off the server's thread, not a question per piece. */
+  private async allPiecesHere(version: Pick<ArtifactVersion, 'id' | 'chunks'>): Promise<boolean> {
+    if (!VERSION_ID.test(version.id)) return false;
+    if (version.chunks === 0) return true;
+    const here = new Set(await readdir(this.versionDir(version.id)).catch(() => []));
+    for (let index = 0; index < version.chunks; index++) if (!here.has(String(index))) return false;
+    return true;
   }
 
   /** Whether every sealed piece of a version is on this computer. */

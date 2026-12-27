@@ -2,7 +2,7 @@
 // standing in for `origin`, as clone-start.test.ts does: git's `url.<base>.insteadOf` turns the address the node clones
 // from (`git@example.test:acme/shop.git`) into that folder. No network.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,8 @@ import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { lsRemote, type CloneProbe } from './checks.ts';
 import { gitClone, ProjectCloner, type CloneRun } from './clone.ts';
-import { ProjectMirror } from './mirror.ts';
+import { ProjectMirror, type MirrorDeps } from './mirror.ts';
+import { HeldTurns } from '../runtime/held-turns.ts';
 import { NodeProjectPrefsStore } from './prefs.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
@@ -52,7 +53,7 @@ type Rec = { id: string; name: string; repos: string[]; folders: { name: string;
 const repoProject = (name: string): Rec => ({ id: `p-${name}`, name: name[0]!.toUpperCase() + name.slice(1), repos: [key(name)], folders: [{ name, isGit: true, repo: key(name) }] });
 const MARK = { seq: 1, at: 0, scope: 's', members: ['mini'] };
 
-async function node(opts: { projects?: Rec[]; probe?: Partial<CloneProbe>; mode?: 'every' | 'on-start' } = {}) {
+async function node(opts: { projects?: Rec[]; probe?: Partial<CloneProbe>; mode?: 'every' | 'on-start'; gate?: MirrorDeps['gate']; cloneWaits?: Promise<void> } = {}) {
   const workspace = new Workspace(memoryPersistence());
   const dataDir = tempDir('node');
   const root = join(dataDir, 'projects');
@@ -64,6 +65,7 @@ async function node(opts: { projects?: Rec[]; probe?: Partial<CloneProbe>; mode?
     active++;
     most = Math.max(most, active);
     try {
+      await opts.cloneWaits;
       await gitClone(url, dest, o);
     } finally {
       active--;
@@ -75,7 +77,7 @@ async function node(opts: { projects?: Rec[]; probe?: Partial<CloneProbe>; mode?
   const fetches: string[] = [];
   let now = 1_000_000;
   const logs: string[] = [];
-  const mirror = new ProjectMirror({ workspace, clones: { cloner: new ProjectCloner({ root, workspace, run }), probe }, root, here: () => 'Worker node 1', keptOff: () => [], prefs, fetch: async (folder) => void fetches.push(folder), now: () => now, log: (t) => logs.push(t) });
+  const mirror = new ProjectMirror({ workspace, clones: { cloner: new ProjectCloner({ root, workspace, run }), probe }, root, here: () => 'Worker node 1', keptOff: () => [], prefs, fetch: async (folder) => void fetches.push(folder), now: () => now, log: (t) => logs.push(t), ...(opts.gate ? { gate: opts.gate } : {}) });
   const account = (projects: Rec[], whole = true) => workspace.accountProjects.apply({ projects: projects.map((p) => ({ record: `r-${p.id}`, project: { ...p, machine: { id: 'mini', name: 'Mac mini' } } })), gone: [], members: ['mini'], whole, mark: MARK });
   await account(opts.projects ?? [repoProject('alpha'), repoProject('bravo')]);
   const names = async () => (await workspace.state()).projects.map((p) => p.name).sort();
@@ -157,6 +159,69 @@ describe('a tool names a project the node has not cloned', () => {
     const n = await node({ mode: 'on-start', probe: { keyReady: () => false } });
     await expect(n.mirror.cloneNamed('Alpha')).rejects.toThrow(Refused);
     await expect(n.mirror.cloneNamed('Alpha')).rejects.toThrow('Worker node 1 has no git key of its own yet.');
+  });
+});
+
+describe('two asks for one project at once', () => {
+  it.each([true, false])('are one check and one clone, counted until it ends, though a check would fail meanwhile (its check is over: %s)', async (cloning) => {
+    let failing = false;
+    let asks = 0;
+    let go!: () => void;
+    const held = new Promise<void>((resolve) => (go = resolve));
+    const n = await node({
+      projects: [repoProject('alpha')],
+      probe: { lsRemote: async (url, ms) => { asks++; if (failing) return { ok: false, why: 'denied' }; if (!cloning) await held; return lsRemote(url, ms); } },
+      ...(cloning ? { cloneWaits: held } : {}),
+    });
+    let idle = 0;
+    n.mirror.onIdle(() => idle++);
+    const pass = n.mirror.reconcile();
+    await vi.waitFor(() => expect(cloning ? n.clones.length : asks).toBe(1), { timeout: 20_000 });
+    failing = true;
+    const named = n.mirror.cloneNamed('Alpha');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(n.mirror.cloningNow()).toBe(cloning ? 1 : 0);
+    expect(idle).toBe(0);
+    go();
+    await pass;
+    expect((await named)?.name).toBe('Alpha');
+    expect([asks, n.clones.length, idle, n.mirror.cloningNow()]).toEqual([1, 1, 1, 0]);
+  });
+});
+
+describe('a restart for an update that begins while a project is being checked', () => {
+  const checked = async () => {
+    const gate = new HeldTurns({ read: async () => null, write: async () => undefined, admit: () => () => undefined, deliver: async () => undefined, stuck: () => undefined, registry: null, now: () => 0 });
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    let asking = false;
+    const n = await node({ projects: [repoProject('alpha')], gate, probe: { lsRemote: async (url, ms) => { asking = true; await asked; return lsRemote(url, ms); } } });
+    const pass = n.mirror.reconcile();
+    await vi.waitFor(() => expect(asking).toBe(true), { timeout: 20_000 });
+    // The updater's last look: the gate closed, and no clone to be seen.
+    const open = gate.close();
+    expect(n.mirror.cloningNow()).toBe(0);
+    answer();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(n.clones).toEqual([]);
+    expect(n.mirror.cloningNow()).toBe(0);
+    return { n, gate, open, pass };
+  };
+
+  it('clones nothing during the switch, and goes on when the switch failed', async () => {
+    const { n, open, pass } = await checked();
+    open();
+    await pass;
+    expect(await n.names()).toEqual(['Alpha']);
+  });
+
+  it('leaves the clone to the next start when this one stops, with nothing of it left behind', async () => {
+    const { n, gate, pass } = await checked();
+    gate.end();
+    await pass;
+    expect(n.clones).toEqual([]);
+    expect(existsSync(n.root) ? readdirSync(n.root) : []).toEqual([]);
+    expect((await n.mirror.rows())[0]!.note).toMatch(/restarting/);
   });
 });
 

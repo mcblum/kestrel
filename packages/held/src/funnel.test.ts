@@ -61,6 +61,23 @@ describe('HeldFunnel', () => {
     await assert.rejects(f.held.perform('run.stop', { run: 'r1' }), /may still have been made there/);
   });
 
+  it('names the computer as the account does, and never by its id', async () => {
+    let next: HeldAnswer = { ok: false, reached: true, late: true, reason: 'That computer did not answer in time.' };
+    let name: string | null = 'Build box';
+    const held = new HeldFunnel({ port: () => ({ ask: async () => next }), nameOf: (id) => (id === 'dev-1f3a' ? name : null) });
+    held.holdersOf('run', async () => ({ here: false, machine: 'dev-1f3a' })).handle('run.stop', async () => ({}));
+    const said = () => held.perform('run.stop', { run: 'r1' }).then(() => '', (e: Error) => e.message);
+    assert.match(await said(), /^Build box did not answer in time\./);
+    next = { ok: false, reached: false, reason: 'That computer did not answer a moment ago.' };
+    assert.equal(await said(), 'Build box did not answer a moment ago.');
+    // What it said itself is its own.
+    next = { ok: false, reached: true, reason: 'That computer is not in your account.' };
+    assert.equal(await said(), 'That computer is not in your account.');
+    name = null;
+    next = { ok: false, reached: false, late: true, reason: 'That computer did not answer in time.' };
+    assert.match(await said(), /^That computer did not answer in time\./);
+  });
+
   it('throws NotAnswered for an answer that never came, so a caller with an idempotency key may send again', async () => {
     const f = funnel({ r1: { here: false, machine: 'node02' } });
     f.answerNext({ ok: false, reached: true, late: true, reason: 'timed out' });

@@ -36,6 +36,13 @@ describe('quitCheck', () => {
     expect(check.working.map((x) => x.id)).toEqual(['paused']);
   });
 
+  it('what Kestrel goes on with between turns is working, though the row says done; a session it goes on with nowhere is not', () => {
+    const goingOn = { sessions: new Set(['author', 'elsewhere']), runs: [{ id: 'run', title: 'Release checks' }] };
+    const check = quitCheck([s('author', 'done'), s('waits for a person', 'done'), { ...s('elsewhere', 'done'), runsOn: { id: 'other', name: 'Other' } } as never], () => undefined, goingOn);
+    expect(check).toEqual({ working: [{ id: 'author', title: 'Session author' }, { id: 'run', title: 'Release checks' }], waiting: [] });
+    expect(restartWhenIdle(true, check)).toBe(false);
+  });
+
   it('a failed run is not working: its turn ended', () => {
     expect(quitCheck([s('a', 'attention', 'Failed · the model refused')], () => ({ messages: [ended, card()] }))).toEqual({ working: [], waiting: [] });
   });

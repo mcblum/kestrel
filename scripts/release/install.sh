@@ -97,6 +97,12 @@ case "$CHANNEL" in
   *) refuse "\"$CHANNEL\" is not a channel: stable or beta." ;;
 esac
 
+# A worker node that updates itself runs this in two steps (server/src/node-update/runner.ts): `prepare` fetches, checks
+# and unpacks the version beside the one that runs and changes nothing else, while the node works on; `switch` moves
+# `current` to it and restarts the service, and fetches nothing. Neither: both at once, as an install by hand.
+STEP="${KESTREL_NODE_STEP:-}"
+case "$STEP" in '' | prepare | switch) ;; *) refuse "\"$STEP\" is not a step of the install: prepare or switch." ;; esac
+
 # ---- fetching -------------------------------------------------------------------------------------
 fetch() { # url file
   if command -v curl >/dev/null 2>&1; then
@@ -123,68 +129,87 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# ---- which version --------------------------------------------------------------------------------
-# Given, or written into this copy for its own channel, or read from the published copy for the channel asked for.
-if [ -z "$VERSION" ] && [ -z "${KESTREL_NODE_URL:-}" ]; then
-  if [ -n "$KESTREL_LATEST" ] && [ "$CHANNEL" = "$KESTREL_CHANNEL" ]; then
-    VERSION="$KESTREL_LATEST"
-  else
-    fetch "$RELEASES/-/raw/main/$INSTALLER" "$TMP/published" || refuse "Could not fetch $RELEASES/-/raw/main/$INSTALLER to find the newest $CHANNEL_WORDS. Nothing was installed."
-    VERSION="$(sed -n 's/^KESTREL_LATEST=\([0-9a-z.-]*\)$/\1/p' "$TMP/published" | head -1)"
-    printf '%s\n' "$VERSION" | grep -Eq "$VERSION_SHAPE" || refuse "$INSTALLER does not name the newest $CHANNEL_WORDS. Nothing was installed."
-  fi
-  step "The newest $CHANNEL_WORDS is $VERSION."
-fi
-
-FILE="kestrel-node-linux-$ARCH.tar.gz"
-if [ -n "${KESTREL_NODE_URL:-}" ]; then BASE="${KESTREL_NODE_URL%/}"; else BASE="$REGISTRY/$VERSION"; fi
-
-# ---- fetch and check, before anything is written --------------------------------------------------
-step "Fetching ${VERSION:-the bundle} for linux-$ARCH:"
-literal "$BASE/$FILE"
-# A checksum that is not there (an HTTP error, or no such file) means this version has no bundle for a worker node:
-# exit 4, which the node's own updater reads as "not a target" rather than as a failure (shared/node-update.ts).
-code=0
-fetch "$BASE/$FILE.sha256" "$TMP/$FILE.sha256" || code=$?
-if [ "$code" != 0 ]; then
-  case "$code" in
-    22 | 37) printf 'Kestrel worker node: %s\n' "${VERSION:-This version} has no build for worker nodes ($BASE/$FILE.sha256 is not there). Nothing was installed." >&2; exit 4 ;;
-  esac
-  refuse "Could not fetch $BASE/$FILE.sha256. Nothing was installed."
-fi
-fetch "$BASE/$FILE" "$TMP/$FILE" || refuse "Could not fetch $BASE/$FILE. Nothing was installed."
-expected="$(awk -v f="$FILE" '$2 == f || $2 == "*" f { print tolower($1); exit }' "$TMP/$FILE.sha256")"
-[ -n "$expected" ] || refuse "The checksum file has no line for $FILE. Nothing was installed."
-actual="$(sha256 "$TMP/$FILE" | tr 'A-F' 'a-f')"
-if [ "$expected" != "$actual" ]; then
-  refuse "The checksum of $FILE does not match (expected $(printf %s "$expected" | cut -c1-12)…, got $(printf %s "$actual" | cut -c1-12)…). It was not used, and nothing was installed."
-fi
-ok "Bundle checksum verified"
-
-# ---- unpack into Kestrel's folder, the user's alone -------------------------------------------------
 KDIR="$HOME/.kestrel"
 umask 077
-mkdir -p "$KDIR/node"
-chmod 700 "$KDIR"
-INCOMING="$KDIR/node/.incoming.$$"
-rm -rf "$INCOMING"
-mkdir "$INCOMING"
-tar -xzf "$TMP/$FILE" -C "$INCOMING" || refuse "Could not unpack $FILE. Nothing was installed."
-got="$(cat "$INCOMING/VERSION" 2>/dev/null | tr -d '[:space:]')"
-printf '%s\n' "$got" | grep -Eq "$VERSION_SHAPE" || refuse "The bundle has no version in it. Nothing was installed."
-[ -z "$VERSION" ] || [ "$got" = "$VERSION" ] || refuse "Asked for $VERSION, but the bundle is $got. Nothing was installed."
-for part in bin/kestrel-node node/bin/node share/$UNIT; do
-  [ -e "$INCOMING/$part" ] || refuse "The bundle is missing $part. Nothing was installed."
-done
 
 previous="$(readlink "$KDIR/node/current" 2>/dev/null || true)"
-if [ -e "$KDIR/node/$got" ]; then
-  # The same version again: replaced whole, so a damaged copy is mended.
-  rm -rf "$KDIR/node/.replaced.$$"
-  mv "$KDIR/node/$got" "$KDIR/node/.replaced.$$"
+if [ "$STEP" != switch ]; then
+  # ---- which version --------------------------------------------------------------------------------
+  # Given, or written into this copy for its own channel, or read from the published copy for the channel asked for.
+  if [ -z "$VERSION" ] && [ -z "${KESTREL_NODE_URL:-}" ]; then
+    if [ -n "$KESTREL_LATEST" ] && [ "$CHANNEL" = "$KESTREL_CHANNEL" ]; then
+      VERSION="$KESTREL_LATEST"
+    else
+      fetch "$RELEASES/-/raw/main/$INSTALLER" "$TMP/published" || refuse "Could not fetch $RELEASES/-/raw/main/$INSTALLER to find the newest $CHANNEL_WORDS. Nothing was installed."
+      VERSION="$(sed -n 's/^KESTREL_LATEST=\([0-9a-z.-]*\)$/\1/p' "$TMP/published" | head -1)"
+      printf '%s\n' "$VERSION" | grep -Eq "$VERSION_SHAPE" || refuse "$INSTALLER does not name the newest $CHANNEL_WORDS. Nothing was installed."
+    fi
+    step "The newest $CHANNEL_WORDS is $VERSION."
+  fi
+
+  FILE="kestrel-node-linux-$ARCH.tar.gz"
+  if [ -n "${KESTREL_NODE_URL:-}" ]; then BASE="${KESTREL_NODE_URL%/}"; else BASE="$REGISTRY/$VERSION"; fi
+
+  # ---- fetch and check, before anything is written --------------------------------------------------
+  step "Fetching ${VERSION:-the bundle} for linux-$ARCH:"
+  literal "$BASE/$FILE"
+  # A checksum that is not there (an HTTP error, or no such file) means this version has no bundle for a worker node:
+  # exit 4, which the node's own updater reads as "not a target" rather than as a failure (shared/node-update.ts).
+  code=0
+  fetch "$BASE/$FILE.sha256" "$TMP/$FILE.sha256" || code=$?
+  if [ "$code" != 0 ]; then
+    case "$code" in
+      22 | 37) printf 'Kestrel worker node: %s\n' "${VERSION:-This version} has no build for worker nodes ($BASE/$FILE.sha256 is not there). Nothing was installed." >&2; exit 4 ;;
+    esac
+    refuse "Could not fetch $BASE/$FILE.sha256. Nothing was installed."
+  fi
+  fetch "$BASE/$FILE" "$TMP/$FILE" || refuse "Could not fetch $BASE/$FILE. Nothing was installed."
+  expected="$(awk -v f="$FILE" '$2 == f || $2 == "*" f { print tolower($1); exit }' "$TMP/$FILE.sha256")"
+  [ -n "$expected" ] || refuse "The checksum file has no line for $FILE. Nothing was installed."
+  actual="$(sha256 "$TMP/$FILE" | tr 'A-F' 'a-f')"
+  if [ "$expected" != "$actual" ]; then
+    refuse "The checksum of $FILE does not match (expected $(printf %s "$expected" | cut -c1-12)…, got $(printf %s "$actual" | cut -c1-12)…). It was not used, and nothing was installed."
+  fi
+  ok "Bundle checksum verified"
+
+  # ---- unpack into Kestrel's folder, the user's alone -------------------------------------------------
+  mkdir -p "$KDIR/node"
+  chmod 700 "$KDIR"
+  INCOMING="$KDIR/node/.incoming.$$"
+  rm -rf "$INCOMING"
+  mkdir "$INCOMING"
+  tar -xzf "$TMP/$FILE" -C "$INCOMING" || refuse "Could not unpack $FILE. Nothing was installed."
+  got="$(cat "$INCOMING/VERSION" 2>/dev/null | tr -d '[:space:]')"
+  printf '%s\n' "$got" | grep -Eq "$VERSION_SHAPE" || refuse "The bundle has no version in it. Nothing was installed."
+  [ -z "$VERSION" ] || [ "$got" = "$VERSION" ] || refuse "Asked for $VERSION, but the bundle is $got. Nothing was installed."
+  for part in bin/kestrel-node node/bin/node share/$UNIT; do
+    [ -e "$INCOMING/$part" ] || refuse "The bundle is missing $part. Nothing was installed."
+  done
+
+  if [ "$STEP" = prepare ] && [ "$got" = "$previous" ]; then
+    ok "$got is what the node runs already"
+    exit 0
+  fi
+  if [ -e "$KDIR/node/$got" ]; then
+    # The same version again: replaced whole, so a damaged copy is mended.
+    rm -rf "$KDIR/node/.replaced.$$"
+    mv "$KDIR/node/$got" "$KDIR/node/.replaced.$$"
+  fi
+  mv "$INCOMING" "$KDIR/node/$got"
+  INCOMING="$KDIR/node/.replaced.$$"
+else
+  # What the prepare step left, whole: nothing is fetched, so nothing can fail for the network once the node is held.
+  got="$VERSION"
+  [ -n "$got" ] || refuse "Say which prepared version to move to."
+  for part in VERSION bin/kestrel-node node/bin/node share/$UNIT; do
+    [ -e "$KDIR/node/$got/$part" ] || refuse "$got is not prepared here. Nothing was changed."
+  done
+  [ "$(tr -d '[:space:]' <"$KDIR/node/$got/VERSION")" = "$got" ] || refuse "What is prepared as $got is another version. Nothing was changed."
 fi
-mv "$INCOMING" "$KDIR/node/$got"
-INCOMING="$KDIR/node/.replaced.$$"
+if [ "$STEP" = prepare ]; then
+  ok "$got is ready in $(shown "$KDIR/node"); the node still runs ${previous:-nothing}"
+  exit 0
+fi
 ln -sfn "$got" "$KDIR/node/current"
 # On an upgrade the version that ran before stays, for going back; older ones go. The same version again keeps all.
 if [ "$previous" != "$got" ]; then
