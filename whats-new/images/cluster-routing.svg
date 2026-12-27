@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="224" viewBox="0 0 400 224">
+<title>A terminal sends a job to the least busy of three computers</title>
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="14" y="10" width="372" height="204" rx="8" fill="currentColor" fill-opacity=".035" stroke-opacity=".8"/>
+  <path d="M14 38V18q0-8 8-8h356q8 0 8 8v20H166V23q0-6-6-6H72q-6 0-6 6v15Z" fill="currentColor" fill-opacity=".1" stroke="none"/>
+  <path d="M14 38h52V23q0-6 6-6h88q6 0 6 6v15h220" stroke-opacity=".45" stroke-width="1"/>
+  <g fill="currentColor" stroke="none">
+    <circle cx="28" cy="24" r="3"/><circle cx="39" cy="24" r="3" opacity=".65"/><circle cx="50" cy="24" r="3" opacity=".36"/>
+  </g>
+  <path d="m78 24 4 4-4 4m7 0h5m88-5h10m-5-5v10M357 20h14v10h-14zM364 20v10"/>
+  <path d="M99 28h23m7 0h13" stroke-width="3" opacity=".7"/>
+  <rect x="27" y="83" width="65" height="43" rx="4" fill="currentColor" fill-opacity=".065" stroke-width="1.8"/>
+  <path d="M27 116h65m-37 10-2 7m11-7 2 7m-20 0h27" stroke-width="1.8"/>
+  <path d="m47 94 6 6-6 6m11 0h11" stroke-width="2.5"/>
+  <path d="M92 105h20v-28q0-12 12-12h20m-32 40v30q0 12 12 12h20" stroke-dasharray="4 5" opacity=".55"/>
+  <path d="M92 105h51m-7-6 7 6-7 6" stroke-width="2.5"/>
+  <circle cx="112" cy="105" r="3" fill="currentColor"/>
+  <rect x="150" y="87" width="222" height="36" rx="4" fill="currentColor" fill-opacity=".1"/>
+  <g stroke-width="1.6">
+    <rect x="161" y="58" width="22" height="14" rx="2"/><rect x="161" y="98" width="22" height="14" rx="2"/><rect x="161" y="140" width="22" height="14" rx="2"/>
+    <path d="M166 65h1m4 0h1m-6 40h1m4 0h1m-6 42h1m4 0h1" stroke-width="2.5"/>
+  </g>
+  <path d="M199 74h81m-81 40h81m-81 42h81" stroke-opacity=".24" stroke-width="1"/>
+  <path d="m199 68 6-1 4-8 4 6 5-12 6 8 5-3 4 9 5-13 4 10 4-5 3 2 4-7 4 15 8-9 4 3 5-7 6 4m-81 49h10l4-3 7 4 5-1 7 1 5-6 6 5h12l4-2 4 3 8-1h9m-81 39 6 1 5-9 6 4 5-1 5 9 4-5 5 2 6-15 4 7 5 4 5-6 6 10 5-2 6-9 8 6" stroke-width="1.8"/>
+  <path d="M299 65h58m-58 40h58m-58 42h58" opacity=".18" stroke-width="8" stroke-linecap="butt"/>
+  <path d="M299 65h51m-51 40h12m-12 42h40" stroke-width="8" stroke-linecap="butt"/>
+  <path d="M14 174h372" stroke-opacity=".45" stroke-width="1"/>
+  <path d="m30 188 6 6-6 6" stroke-width="2.5"/>
+  <path d="M47 194h27m8 0h18" stroke-width="4"/>
+  <path d="M108 194h39m8 0h15" stroke-width="4" opacity=".46"/>
+  <rect x="179" y="187" width="7" height="14" fill="currentColor" stroke="none"/>
+  <path d="M366 188v8h-13m4-4-4 4 4 4" stroke-width="1.8"/>
+</g>
+</svg>

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="224" viewBox="0 0 400 224">
+<title>A folder tree with previews of code, an image, a report and a chart</title>
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="14" y="10" width="372" height="204" rx="8" fill="currentColor" fill-opacity=".035" stroke-opacity=".8"/>
+  <path d="M14 38V18q0-8 8-8h356q8 0 8 8v20H166V23q0-6-6-6H72q-6 0-6 6v15Z" fill="currentColor" fill-opacity=".1" stroke="none"/>
+  <path d="M14 38h52V23q0-6 6-6h88q6 0 6 6v15h220" stroke-opacity=".45" stroke-width="1"/>
+  <g fill="currentColor" stroke="none">
+    <circle cx="28" cy="24" r="3"/><circle cx="39" cy="24" r="3" opacity=".65"/><circle cx="50" cy="24" r="3" opacity=".36"/>
+  </g>
+  <path d="m78 24 4 4-4 4m7 0h5m88-5h10m-5-5v10M357 20h14v10h-14zM364 20v10"/>
+  <path d="M99 28h23m7 0h13" stroke-width="3" opacity=".7"/>
+  <path d="M143 38v176" stroke-width="1" opacity=".42"/>
+  <path d="M15 49h128v26H15Z" fill="currentColor" fill-opacity=".12" stroke="none"/>
+  <path d="m25 60 4 4 4-4m-8 124 4 4-4 4"/>
+  <path d="M40 56h6l3 3h8v9H40Zm0 126h6l3 3h8v9H40Z" fill="currentColor" fill-opacity=".18"/>
+  <path d="M48 75v86h12m-12-72h12m-12 24h12m-12 24h12" opacity=".45" stroke-width="1"/>
+  <path d="M68 62h44m-44 126h27" stroke-width="4"/>
+  <path d="M83 89h28m-28 24h37m-37 24h22m-22 24h33" stroke-width="3" opacity=".7"/>
+  <path d="m68 85-4 4 4 4m5-8 4 4-4 4M65 108h11v10H65Zm0 9 4-4 3 2 2-2 2 2m-10 16h7l3 3v9H66Zm0 36v-5m5 5v-11m5 11v-8"/>
+  <g fill="currentColor" fill-opacity=".045" stroke-opacity=".45" stroke-width="1.2">
+    <rect x="157" y="51" width="101" height="69" rx="4"/>
+    <rect x="271" y="51" width="101" height="69" rx="4"/>
+    <rect x="157" y="132" width="101" height="69" rx="4"/>
+    <rect x="271" y="132" width="101" height="69" rx="4"/>
+  </g>
+  <path d="M158 104h99m15 0h99m-213 81h99m15 0h99" stroke-width="1" opacity=".38"/>
+  <path d="M167 112h27m87 0h41m-155 81h34m80 0h26" stroke-width="3" opacity=".62"/>
+  <path d="M167 62h12m6 0h24m-35 9h21m6 0h18m-38 9h9m6 0h38m-60 9h14" stroke-width="3"/>
+  <path d="M216 62h12m-1 9h15m-47 18h24" stroke-width="3" opacity=".4"/>
+  <path d="m272 95 34-30 22 19 14-12 29 23v8h-99Z" fill="currentColor" fill-opacity=".15"/>
+  <circle cx="348" cy="63" r="5" stroke="none" fill="currentColor"/>
+  <path d="M167 144h34" stroke-width="4"/>
+  <path d="M167 154h78m-78 7h63m-63 7h73m-73 7h46" opacity=".62" stroke-width="2"/>
+  <path d="M282 175h79" opacity=".5"/>
+  <path d="M288 174v-9m13 9v-18m13 18v-12m13 12v-22m13 22v-30m13 30v-19" stroke-width="7" stroke-linecap="butt"/>
+
+</g>
+</svg>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="224" viewBox="0 0 400 224">
+<title>Three parallel task tracks converge on a pull request</title>
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="14" y="10" width="372" height="204" rx="8" fill="currentColor" fill-opacity=".035" stroke-opacity=".8"/>
+  <path d="M14 38V18q0-8 8-8h356q8 0 8 8v20H166V23q0-6-6-6H72q-6 0-6 6v15Z" fill="currentColor" fill-opacity=".1" stroke="none"/>
+  <path d="M14 38h52V23q0-6 6-6h88q6 0 6 6v15h220" stroke-opacity=".45" stroke-width="1"/>
+  <g fill="currentColor" stroke="none">
+    <circle cx="28" cy="24" r="3"/><circle cx="39" cy="24" r="3" opacity=".65"/><circle cx="50" cy="24" r="3" opacity=".36"/>
+  </g>
+  <path d="m78 24 4 4-4 4m7 0h5m88-5h10m-5-5v10M357 20h14v10h-14zM364 20v10"/>
+  <path d="M99 28h23m7 0h13" stroke-width="3" opacity=".7"/>
+  <g fill="currentColor" fill-opacity=".07" stroke-opacity=".25" stroke-width="1">
+    <rect x="28" y="52" width="122" height="30" rx="4"/>
+    <rect x="28" y="91" width="122" height="30" rx="4"/>
+    <rect x="28" y="130" width="122" height="30" rx="4"/>
+  </g>
+  <g stroke-width="1.8">
+    <rect x="38" y="60" width="14" height="14" rx="2"/>
+    <rect x="38" y="99" width="14" height="14" rx="2"/>
+    <rect x="38" y="138" width="14" height="14" rx="2"/>
+    <path d="m41.5 67 2.5 2.5 5-6m-7.5 42.5 2.5 2.5 5-6m-7.5 42.5 2.5 2.5 5-6"/>
+  </g>
+  <path d="M63 63h27m6 0h10m-43 39h46m6 0h12m-64 39h17m6 0h30" stroke-width="3.5"/>
+  <path d="M63 71h55m-55 39h32m-32 39h41" stroke-width="2.5" opacity=".38"/>
+  <g stroke-width="2.2">
+    <path d="M150 67h104c24 0 22 39 48 39m-152 0h177m-177 39h78c24 0 22-39 48-39"/>
+    <g class="surface">
+      <circle cx="178" cy="67" r="5"/><circle cx="231" cy="67" r="5"/>
+      <circle cx="202" cy="106" r="5"/><circle cx="276" cy="106" r="5"/>
+      <circle cx="178" cy="145" r="5"/><circle cx="213" cy="145" r="5"/>
+    </g>
+    <circle cx="302" cy="106" r="5" fill="currentColor"/>
+  </g>
+  <rect x="327" y="85" width="44" height="42" rx="5" fill="currentColor" fill-opacity=".12"/>
+  <g stroke-width="2.3">
+    <path d="M340 101v11m18 0v-10q0-4-4-4h-6m4-4-4 4 4 4"/>
+    <circle cx="340" cy="98" r="3"/><circle cx="340" cy="115" r="3"/><circle cx="358" cy="115" r="3"/>
+  </g>
+  <path d="M14 174h372" stroke-opacity=".45" stroke-width="1"/>
+  <path d="m30 188 6 6-6 6" stroke-width="2.5"/>
+  <path d="M47 194h27m8 0h18" stroke-width="4"/>
+  <path d="M108 194h39m8 0h15" stroke-width="4" opacity=".46"/>
+  <rect x="179" y="187" width="7" height="14" fill="currentColor" stroke="none"/>
+  <path d="M366 188v8h-13m4-4-4 4 4 4" stroke-width="1.8"/>
+</g>
+</svg>

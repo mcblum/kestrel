@@ -17,6 +17,17 @@
 .kestrel .whats-new-structured .prose > :first-child { margin-top: 0; }
 .kestrel .whats-new-structured .prose > :last-child { margin-bottom: 0; }
 
+/* Keep app actions distinct from inline emphasis, with the Markdown keyboard focus ring. */
+.kestrel .whats-new-page .prose a { color: var(--s-ink); font-weight: 500; text-decoration: none; }
+.kestrel .whats-new-page .prose a:hover { opacity: .75; }
+.kestrel .whats-new-page .whats-new-entry-action a {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--s-ink) 7%, transparent);
+  font-size: 13.5px;
+}
+
 .kestrel .whats-new-spotlight {
   --whats-new-surface: color-mix(in srgb, var(--palette-blue) 8%, var(--s-paper));
   display: grid;
