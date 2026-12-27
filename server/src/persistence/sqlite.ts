@@ -9,6 +9,7 @@ import type { FollowupEntry } from '@kestrel/factories';
 import { asReviewMark, type ReviewMark } from '@kestrel/agent-contract/reviews';
 import { sanitizeAside, type AsideOf } from '@kestrel/agent-contract/sessions';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { Checkpoints, type CheckpointDeps } from './checkpoints.ts';
 import type { Agent, Group, Link, LinkKind, Pin, PinKind, Project, ProjectFolder, RequestLink, Session, SessionRequestLink, SessionWait, TagRow, Workstream } from '@kestrel/agent-contract/core';
 import type { PullRequestState } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
@@ -443,9 +444,11 @@ const PATCH_COLUMNS: Record<keyof SessionPatch, string> = {
 class SqliteDriver implements LocalDriver {
   private db: DatabaseSync;
   private statements = new Map<string, StatementSync>();
+  private checkpoints: Checkpoints | null = null;
 
-  constructor(path: string) {
+  constructor(path: string, private readonly checkpointDeps?: CheckpointDeps) {
     this.db = new DatabaseSync(path);
+    // No busy timeout: SQLite would wait on this thread, maybe for something only this thread can end. The facade waits (local.ts).
     this.db.exec('PRAGMA foreign_keys = ON;');
     if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
     const hadAgentIds = hasTable(this.db, 'agent_session_ids');
@@ -1052,6 +1055,16 @@ class SqliteDriver implements LocalDriver {
     return rows.map((row) => JSON.parse(row.json as string) as StoredStoreItem);
   }
 
+  useQueue(alone: <T>(work: () => Promise<T>) => Promise<T>) {
+    // Null for a store in memory.
+    const path = this.db.location();
+    if (path === null) return;
+    // Until its thread is ready, and whenever that fails, SQLite's own checkpoint (each 1000 pages, its default) is on.
+    const automatic = (on: boolean) => this.db.exec(`PRAGMA wal_autocheckpoint = ${on ? 1000 : 0}`);
+    this.checkpoints = new Checkpoints({ path, alone, automatic }, this.checkpointDeps);
+    this.checkpoints.start();
+  }
+
   begin() {
     this.db.exec('BEGIN IMMEDIATE');
   }
@@ -1060,11 +1073,29 @@ class SqliteDriver implements LocalDriver {
   }
   rollback() {
     this.heads = null;
-    this.db.exec('ROLLBACK');
+    // Some failures (a full disk) end the transaction by themselves.
+    if (this.db.isTransaction) this.db.exec('ROLLBACK');
   }
-  close() {
+  whole<T>(call: () => T): T {
+    // Takes the write lock only when the call writes, so a read costs no more than its own look.
+    this.db.exec('BEGIN');
+    try {
+      const result = call();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.rollback();
+      throw error;
+    }
+  }
+  refusedForNow(error: unknown): boolean {
+    // SQLITE_BUSY, whichever kind.
+    return error instanceof Error && 'errcode' in error && (Number(error.errcode) & 0xff) === 5;
+  }
+  async close() {
     this.statements.clear();
     this.db.close();
+    await this.checkpoints?.close();
   }
 }
 
@@ -1142,6 +1173,6 @@ function rowToSession(r: any): Session {
   };
 }
 
-export function sqlitePersistence(path = ':memory:'): Persistence {
-  return createLocalPersistence(new SqliteDriver(path));
+export function sqlitePersistence(path = ':memory:', checkpoints?: CheckpointDeps): Persistence {
+  return createLocalPersistence(new SqliteDriver(path, checkpoints));
 }

@@ -423,7 +423,7 @@ export async function startKestrel(options: StartOptions): Promise<KestrelHandle
   const clones = nodeClones(kind, dataDir, workspace);
   const keptOffNow = (): readonly string[] => connectNow?.keptOff() ?? [];
   const nodePrefs = new NodeProjectPrefsStore(db);
-  const stopStallWatch = new StallWatch({ background: workspace.background, commands: () => commands.underWay() }).start();
+  const stopStallWatch = new StallWatch({ background: workspace.background, commands: () => commands.underWay(), database: () => db.heldThread?.() }).start();
   const mirror = clones ? new ProjectMirror({ workspace, registry: workspace.background, clones, root: join(dataDir, CLONES_FOLDER), here: () => connectNow?.view().computerName || here, keptOff: keptOffNow, prefs: nodePrefs, gate: runtime.heldTurns }) : null;
   runtime.useNodeProjects(mirror);
   runtime.cloner = clones?.cloner ?? null;

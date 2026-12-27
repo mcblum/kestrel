@@ -99,6 +99,11 @@ export type SessionPatch = Partial<Pick<Session, 'agent' | 'title' | 'state' | '
   importCompactionChecked?: number;
 };
 
+export interface DatabaseHeld {
+  ms: number;
+  longest: { what: string; ms: number } | null;
+}
+
 export interface Persistence {
   isEmpty(): Promise<boolean>;
 
@@ -338,6 +343,9 @@ export interface Persistence {
   transaction<T>(fn: (tx: Persistence) => Promise<T>): Promise<T>;
 
   close(): Promise<void>;
+
+  /** How long the server's thread was in the database since this was last asked, and its longest call by name. Asked by the stall watch only. */
+  heldThread?(): DatabaseHeld;
 }
 
 /**
@@ -469,5 +477,11 @@ export interface LocalDriver {
   begin(): void;
   commit(): void;
   rollback(): void;
-  close(): void;
+  close(): void | Promise<void>;
+  /** Runs one call outside a transaction so that it leaves nothing behind when it throws. Absent: a call never throws halfway. */
+  whole?<T>(call: () => T): T;
+  /** Whether a call or `begin` was refused only because someone else is writing: it did nothing, and may be made again. */
+  refusedForNow?(error: unknown): boolean;
+  /** Called once, before anything else: how the driver has a moment in which no call or transaction runs, and the next ones wait. */
+  useQueue?(alone: <T>(work: () => Promise<T>) => Promise<T>): void;
 }

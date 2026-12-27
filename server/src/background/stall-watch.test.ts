@@ -28,7 +28,27 @@ describe('the stall watch', () => {
     await runner.run();
     watching.look();
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[kestrel\] nothing was answered for \d+\.\d s\. Background passes then: agents-book-sync\. Commands: git status\.$/);
+    expect(lines[0]).toMatch(/^\[kestrel\] nothing was answered for \d+\.\d s, \d+\.\d s of it waiting rather than working\. Background passes then: agents-book-sync\. Commands: git status\.$/);
+  });
+
+  it('says how long the thread was in the database, by its longest call, and how long it only waited', () => {
+    let now = 0;
+    let ran = 0;
+    let database: { ms: number; longest: { what: string; ms: number } | null } = { ms: 0, longest: null };
+    const lines: string[] = [];
+    const watching = new StallWatch({ background: new Background(), database: () => database, ran: () => ran, say: (line) => void lines.push(line), now: () => now, worked: () => now });
+    now += 12_200;
+    ran += 100;
+    database = { ms: 11_900, longest: { what: 'commit', ms: 11_800 } };
+    watching.look();
+    expect(lines[0]).toContain('nothing was answered for 12.1 s, 12.0 s of it waiting rather than working. The database took 11.9 s of it, the longest call 11.8 s (commit).');
+    // A stall in which the database had little part does not name it.
+    now += STALL_SAY_MS;
+    ran += STALL_SAY_MS;
+    database = { ms: 20, longest: { what: 'getSetting', ms: 1 } };
+    watching.look();
+    expect(lines[1]).toContain('0.0 s of it waiting');
+    expect(lines[1]).not.toContain('database');
   });
 
   it('says nothing for a computer that slept, a late timer or a busy stretch that is short', () => {

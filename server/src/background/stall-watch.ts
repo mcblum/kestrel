@@ -11,12 +11,18 @@ import type { Background } from './registry.ts';
 export const STALL_MS = 500;
 /** At most one line in this time; what it leaves out is counted in the next. */
 export const STALL_SAY_MS = 60_000;
+/** Less than this in the database is not what held the thread. */
+const DATABASE_SAY_MS = 100;
 const LOOK_MS = 100;
 
 export interface StallWatchDeps {
   background: Pick<Background, 'workingSince'>;
   /** What commands are under way, by label (agent-host/commands). */
   commands?(): readonly { what: string }[];
+  /** How long the thread was in the database since this was last asked, and its longest call (`Persistence.heldThread`). */
+  database?(): { ms: number; longest: { what: string; ms: number } | null } | undefined;
+  /** How long the thread was on a processor, in all: the rest of a stall it waited, for the disk or for a processor. */
+  ran?(): number;
   say?(line: string): void;
   /** The clock and how long the loop was at work, for a test. */
   now?(): number;
@@ -28,6 +34,7 @@ const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 export class StallWatch {
   private last: number;
   private lastWorked: number;
+  private lastRan: number;
   private saidAt = -Infinity;
   private unsaid = { count: 0, longest: 0 };
   private timer: NodeJS.Timeout | null = null;
@@ -35,6 +42,8 @@ export class StallWatch {
   constructor(private readonly deps: StallWatchDeps) {
     this.last = this.now();
     this.lastWorked = this.worked();
+    this.lastRan = this.ran();
+    deps.database?.(); // what came before is not of the first stall
   }
 
   /** Looks ten times a second; never holds the process open. Returns what stops it. */
@@ -54,6 +63,10 @@ export class StallWatch {
     const worked = this.worked();
     const held = Math.min(now - from - LOOK_MS, worked - this.lastWorked);
     this.lastWorked = worked;
+    const ran = this.ran();
+    const waited = Math.max(0, held - (ran - this.lastRan));
+    this.lastRan = ran;
+    const database = this.deps.database?.();
     if (held < STALL_MS) return;
     if (now - this.saidAt < STALL_SAY_MS) {
       this.unsaid = { count: this.unsaid.count + 1, longest: Math.max(this.unsaid.longest, held) };
@@ -62,15 +75,22 @@ export class StallWatch {
     const passes = this.deps.background.workingSince(from);
     const commands = [...new Set((this.deps.commands?.() ?? []).map((c) => c.what))].slice(0, 5);
     const more = this.unsaid.count > 0 ? ` ${this.unsaid.count} more since the last such line, the longest ${seconds(this.unsaid.longest)}.` : '';
+    const inDatabase = database?.longest && database.ms >= DATABASE_SAY_MS ? ` The database took ${seconds(database.ms)} of it, the longest call ${seconds(database.longest.ms)} (${database.longest.what}).` : '';
     this.saidAt = now;
     this.unsaid = { count: 0, longest: 0 };
     (this.deps.say ?? ((line) => console.warn(line)))(
-      `[kestrel] nothing was answered for ${seconds(held)}. Background passes then: ${passes.join(', ') || 'none'}. Commands: ${commands.join(', ') || 'none'}.${more}`,
+      `[kestrel] nothing was answered for ${seconds(held)}, ${seconds(waited)} of it waiting rather than working.${inDatabase} Background passes then: ${passes.join(', ') || 'none'}. Commands: ${commands.join(', ') || 'none'}.${more}`,
     );
   }
 
   private now(): number {
     return this.deps.now?.() ?? performance.now();
+  }
+
+  private ran(): number {
+    if (this.deps.ran) return this.deps.ran();
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1000;
   }
 
   private worked(): number {
