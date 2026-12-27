@@ -7,7 +7,7 @@ import type { ElsewherePort } from '../delegate-elsewhere/port.ts';
 import { startMayHaveHappened } from '@kestrel/agent-contract/delegation';
 import { PlanComputers } from './plan-computers.ts';
 import { FOLLOWUP_STAYS_HERE } from './plan-places.ts';
-import { ask, confirm, planDesk, repo, reviewed, rowOf, saved, settle, type PlanDesk } from './plan-test-support.ts';
+import { keyOf, ask, confirm, planDesk, repo, reviewed, rowOf, saved, settle, type PlanDesk } from './plan-test-support.ts';
 
 const ME = { id: 'me', name: 'Laptop' };
 const open: PlanDesk[] = [];
@@ -376,7 +376,9 @@ it('gives a worker the words of its own item, though the list was put in another
   await confirm(w.d, id);
   expect(w.sent).toEqual([['A1', 'n1']]);
   const { brief } = w.start.mock.calls[0]![1];
-  expect(brief).toContain('Item number: 2');
+  expect(brief).toContain(`Item key: "${keyOf(await rowOf(w.d, id), 'A1')}"`);
+  // A computer on an older Kestrel takes only numbers there, and is told how to give the right one.
+  expect(brief).toMatch(/takes only a number, call followup_read/);
   expect(brief).toContain('A1');
   expect(brief).not.toContain('B1');
 });

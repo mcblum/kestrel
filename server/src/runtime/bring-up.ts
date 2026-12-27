@@ -1,6 +1,6 @@
 import { owesWake } from '../shared/wake-owed.ts';
 import { DESIGN_HOMES_MAX } from '@kestrel/agent-contract/reviews';
-import { openCardsOf, recoverFindingRelays, reviewCardsOf } from '@kestrel/agent-contract/sessions';
+import { lastReplyOf, openCardsOf, recoverFindingRelays, reviewCardsOf } from '@kestrel/agent-contract/sessions';
 // Bringing a session's agent up: a new session (`startSession`), a child one (`launchChild`), one
 // stopped before its agent started (`restartUnstarted`), and one that predates this server run
 // (`loadRecord`, then `reattach`). The order of what happens is what the tests and the UI rely on:
@@ -70,6 +70,8 @@ export interface StartRequest {
   draft?: DraftRefs | null;
   /** Where the worktree starts, as the user answered in the New session box; the project's remembered answer, else as today, when absent. */
   base?: BaseChoice;
+  /** From the project's base branch and nothing else: with git, refused when that cannot be found, never the checkout's HEAD. */
+  fromBase?: true;
   /** A branch chosen for just this worktree. Missing branches must never fall back to HEAD. */
   startBranch?: string;
   localWork?: 'ask' | LocalWorkAnswer;
@@ -186,7 +188,7 @@ async function startAdmitted(host: BringUpHost, req: StartRequest): Promise<Sess
   host.apply(id, rec, { type: 'user', id: `user-${randomUUID()}`, text: prompt, attachments, ...(req.byUser ? {} : { composed: true as const }) });
   if (branchNotice) host.notice(id, branchNotice.text, branchNotice.level);
   host.queue(rec, () => host.upkeep.persist(id, rec));
-  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), startBranch: req.startBranch, ...(start ? { start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
+  const launch: Launch = { agent: req.agent, project, source, folder, prompt, ...(req.context ? { context: req.context } : {}), attachments, title, generateTitle: !req.prepareOnly && req.title === undefined, settings, ...(base ? { base } : {}), startBranch: req.startBranch, ...(req.fromBase ? { fromBase: true as const } : {}), ...(start ? { start } : {}), ...(req.clone ? { clone: req.clone } : {}) };
   if (req.prepareOnly) {
     try {
       const where = await launchWorkdir(host, id, launch);
@@ -323,6 +325,7 @@ function launchWorkdir(host: BringUpHost, id: string, launch: Launch, signal?: A
           if (!fresh.start) throw new Refused(`Could not find branch “${launch.startBranch}”.`);
           return fresh;
         }
+        if (launch.fromBase) return host.baseRefresh.startOnBase(repo, defaults);
         return launch.base === 'default' ? host.baseRefresh.startFromDefault(repo, defaults) : host.baseRefresh.startFor(repo, defaults);
       },
       notice: (n) => host.notice(id, n.text, n.level),
@@ -352,7 +355,8 @@ async function cloned(host: BringUpHost, id: string, launch: Launch, clone: Clon
   await host.workspace.moveToProject(id, { projectId: project.id, folderId: source.id, worktree: null });
   await host.workspace.setState(id, 'running', 'Starting…');
   const { clone: _done, ...rest } = launch;
-  // The clone is on its base (the branch asked for, else origin's default): the worktree is cut from its latest.
+  // The clone is on its base (the branch asked for, else origin's default): the worktree is cut from its latest, unless
+  // the start is to be from the project's own base.
   return { ...rest, project, source, folder: source.path, base: 'current' };
 }
 
@@ -474,6 +478,7 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   // as startup's open-card projection does, even for a previously cached index.
   const reviewCards = reviewCardsOf(messages);
   host.workspace.setOpenCards(session.id, openCardsOf(messages, reviewCards));
+  host.workspace.setLastReply(session.id, lastReplyOf(messages));
   const rec = newRecord({ messages, reviewCards, files: stored.files, agentOutput: stored.agentOutput, kestrelTools: stored.kestrelTools, kestrelMissing: stored.kestrelMissing ?? [], projectMissing: stored.projectMissing ?? [], mcpServers: stored.mcpServers ?? [], agentSessionId: stored.agentSessionId, settings: stored.settings ?? { model: '', permission: session.startedIn ? DEFAULT_PERMISSION : 'readonly' }, usage: readUsage(stored.usage),
     // Queued before the server last stopped: the turn they waited for is gone, so they wait for the user.
     queue: afterTurn(stored.queue ?? EMPTY_QUEUE, 'stopped') }, base);

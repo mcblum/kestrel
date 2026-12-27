@@ -5,11 +5,11 @@ import { Refused, isSelectableAgent, type FollowupPlan, type PlanBox, type Proje
 import type { Machine } from '@kestrel/agent-contract/computers';
 import { cloneOn, doesNotHave, projectOn } from '@kestrel/agent-contract/delegation';
 import { holdsKey } from '@kestrel/agent-contract/projects';
-import type { BoxSettings, CanTake, FollowupRow, PlanPlaces } from '@kestrel/factories';
+import type { BoxSettings, CanTake, FollowupRow, PlanAsk, PlanPlaces } from '@kestrel/factories';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
 import { askComputer } from './computers.ts';
-import { followupStays } from './over-connect.ts';
+import { FOLLOWUP_EDIT_HOLDS_KEY, followupStays } from './over-connect.ts';
 
 export const PLAN_NAME_HOLDS_KEY = 'That name looks like it holds a key. Take the key out and save again.';
 export const planProjectKeptOff = (name: string): string => `${name} is kept off Kestrel Connect, and this followup is on your other computers too. Choose another project.`;
@@ -97,6 +97,16 @@ export function settingsHere(set: BoxSettings, projects: readonly Project[]): Bo
   if (set.project == null || projects.some((p) => p.id === set.project)) return set;
   const same = projects.find((p) => [...(p.alsoOn ?? []), ...(p.elsewhere?.machines ?? [])].some((m) => m.projectId === set.project));
   return same ? { ...set, project: same.id } : set;
+}
+
+/** Refuses words with a key shape in what is added or named: with them, the followup would leave the account mid-run. */
+export function checkWords(asked: PlanAsk): void {
+  if (asked.do === 'track' && asked.name !== null && holdsKey(asked.name)) throw new Refused(PLAN_NAME_HOLDS_KEY);
+  if ((asked.do === 'add' || asked.do === 'add-track') && holdsKey(asked.step ?? '')) throw new Refused(PLAN_NAME_HOLDS_KEY);
+  if (asked.do === 'add-track' && holdsKey(asked.name)) throw new Refused(PLAN_NAME_HOLDS_KEY);
+  if (asked.do === 'add-track' && asked.items.some((i) => [i.text, i.context ?? ''].some(holdsKey))) throw new Refused(FOLLOWUP_EDIT_HOLDS_KEY);
+  if (asked.do === 'restore' && [...asked.waited, ...(asked.deleted?.needs ?? [])].some((w) => holdsKey(w.why))) throw new Refused(FOLLOWUP_EDIT_HOLDS_KEY);
+  if (asked.do === 'add' && [asked.text, asked.context ?? ''].some(holdsKey)) throw new Refused(FOLLOWUP_EDIT_HOLDS_KEY);
 }
 
 /** Refuses settings of a box that name something this account does not have, or that may not travel with the followup. */

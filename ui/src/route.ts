@@ -42,7 +42,7 @@ export function routeOf(path: string): Route {
 
 /** The page in a tab; a session or unsent tab shows none. */
 export const tabRoute = (tab: Tab | undefined): Route | null => (tab?.kind === 'page' ? routeOf(tab.path) : null);
-const activeRoute = (v: TabsView): Route | null => tabRoute(v.state.tabs.find((t) => t.id === v.state.activeId));
+export const activeRoute = (v: TabsView): Route | null => tabRoute(v.state.tabs.find((t) => t.id === v.state.activeId));
 
 /** The page in the tab in front, or Overview when that tab is a session. */
 export const currentRoute = (): Route => activeRoute(tabsView()) ?? OVERVIEW;

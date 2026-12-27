@@ -57,6 +57,7 @@ const SUGGESTION_CANCELS: Readonly<Record<string, CardCancelProps>> = {
   'imported-file': proposalCancel('filing'),
   'imported-project': proposalCancel('new project'),
   'job-action': proposalCancel('job change'),
+  'run-change': proposalCancel('run change'),
   lesson: proposalCancel('lesson'),
   'agent-proposal': proposalCancel('agent change'),
   'factory-proposal': proposalCancel('workflow change'),

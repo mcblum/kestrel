@@ -132,7 +132,7 @@ export function followupOf(book: Fields, id: string): BookFollowup | null {
     const launchKey = text(value(itemPart(id, key, 'lk')));
     const launchedSessionId = text(value(itemPart(id, key, 'ls')));
     const done = object(value(itemPart(id, key, 'done')));
-    const agentCompletion = done && typeof done.token === 'string' && typeof done.title === 'string' ? { token: done.token, title: done.title, ...(done.undone === true ? { undone: true } : {}) } : null;
+    const agentCompletion = done && typeof done.token === 'string' && typeof done.title === 'string' ? { token: done.token, title: done.title, ...(typeof done.result === 'string' ? { result: done.result } : {}), ...(done.undone === true ? { undone: true } : {}) } : null;
     const from = asItemSource(item.source);
     return [{ text: item.text, checked: value(itemPart(id, key, 'checked')) === true, key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}), ...(from ? { source: from } : {}) }];
   });

@@ -12,7 +12,7 @@ import { PLAIN_DIFF, PLAIN_PATHS } from '../git.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
-import { branchHead, pushBranch, type PushOptions } from './push.ts';
+import { assertAllowed, branchHead, pushBranch, type PushOptions } from './push.ts';
 import type { CommandRunner, HostCommands, RepoCommand } from './types.ts';
 
 export interface PRForm {
@@ -130,7 +130,7 @@ export async function publishPR(cwd: string, branch: string, form: PRForm, optio
   const command = repoCommand(cwd, options.run, PUBLISH_TIMEOUT_MS);
   // Recheck before a retry, so a lost HTTP response cannot create a duplicate PR.
   const existing = await commands.openRequestUrl(command, branch);
-  const push: PushOptions = { ...(options.again ? { again: true } : {}), ...(options.guard ? { guard: options.guard } : {}), ...(options.skip ? { skip: options.skip } : {}) };
+  const push: PushOptions = { ...(options.again ? { again: true } : {}), ...(options.guard ? { guard: options.guard } : {}), ...(options.skip ? { skip: options.skip } : {}), ...(options.allowed ? { allowed: options.allowed } : {}) };
   if (existing) {
     // What was fixed since the request opened goes to it.
     if (options.again) await pushBranch(command, branch, push);
@@ -144,6 +144,7 @@ export async function publishPR(cwd: string, branch: string, form: PRForm, optio
   }
   await pushBranch(command, branch, push);
   const [bin, args] = commands.createCommand(branch, form);
+  await assertAllowed(options.allowed);
   return { url: commands.createdUrl(await command(bin, args)) };
 }
 

@@ -12,7 +12,7 @@ import type { ContextUsage } from '@kestrel/agent-contract';
 import { addTurnCost } from '@kestrel/agent-contract/core';
 import { UPDATED_REVIEW, VERDICT_LABEL } from '@kestrel/agent-contract/reviews';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
-import { afterTurn, shouldFlush } from '@kestrel/agent-contract/sessions';
+import { afterTurn, lastReplyOf, shouldFlush } from '@kestrel/agent-contract/sessions';
 import { appendSubagentOutput, isSubagentTool } from '@kestrel/agent-contract';
 import { moreOwed } from '../shared/wake-owed.ts';
 import { appendOutput, liveStatus } from '../transcript.ts';
@@ -185,6 +185,7 @@ async function turnFailed(host: EventHost, id: string, rec: Live, event: Extract
   host.upkeep.cancelRefresh(rec);
   host.upkeep.cancelNote(rec);
   keepOwnCards(rec);
+  host.workspace.setLastReply(id, lastReplyOf(rec.messages));
   host.setQueue(id, rec, afterTurn(rec.queue, 'failed'));
   await host.upkeep.refreshFiles(id, rec);
   const target = rec.reviewTarget;
@@ -208,6 +209,8 @@ async function turnEnded(host: EventHost, id: string, rec: Live, reason: 'comple
   host.upkeep.cancelRefresh(rec);
   host.upkeep.cancelNote(rec);
   keepOwnCards(rec);
+  // Before its state says the turn is over, so nothing sees the end of a turn without what it ended with.
+  host.workspace.setLastReply(id, lastReplyOf(rec.messages));
   rec.userWords = [];
   const end = reason === 'stopped' || rec.stopped ? 'stopped' : 'complete';
   const flush = shouldFlush(rec.queue, end);

@@ -32,7 +32,7 @@ import { depthOf, rootOf } from '@kestrel/agent-contract/core';
 import { titleFrom } from '../title.ts';
 import type { Workspace } from '../workspace.ts';
 import { sessionField } from '../shared/account-arrangement.ts';
-import { carryOut, childBranch, PlanChanged, planFor } from './carry.ts';
+import { carryOut, childBranch, PlanChanged, planFor, type ChildBranch } from './carry.ts';
 import { isBranchName, ownWorktreeRefusal, writerBusyAway, type PartElsewhere } from '@kestrel/agent-contract/delegation';
 import { kindWrites, partKind } from '@kestrel/agent-contract/core';
 import { checkNeeds, routeTasks, type Routed, type RouteDeps } from './route.ts';
@@ -77,6 +77,8 @@ export interface RemoteTask {
   /** The part's role: a built-in role, or one the user added (the account's, so the other computer holds it too); sent by id. */
   role: RolePart | null;
   plan: CallerPlan & { kind: 'base' | 'push' };
+  /** The folder of the project there it starts in, by its id there, when Kestrel knows which (a followup's combination); else that computer's default. */
+  folderThere?: string;
   /** A role task for the caller's own project: here it would have been a guest in the caller's worktree. */
   wasGuest: boolean;
   /** A Design or Build part from the caller's pushed commit: it comes back by `merge_part` (shared/own-worktree.ts). */
@@ -121,12 +123,18 @@ export const routedWords = (t: Pick<RemoteTask, 'routedAt'>): string => (t.route
 export type SentBranches = ReadonlyMap<string, { from: ElsewhereFrom } | { refused: string }>;
 
 export class ElsewhereDelegation {
+  private readonly pushes = new Map<string, Promise<ChildBranch | null>>();
+  /** Reports being made ready, their branch pushed first: background work of this server. */
+  private readonly reporting = new Set<Promise<void>>();
+
   constructor(
     private readonly rt: SessionRuntime,
     private readonly ws: Workspace,
     /** The session other than this one that is writing in the worktree it works in, if any. */
     private readonly otherWriter: (callerId: string, sessions: readonly Session[]) => { title: string } | null,
-  ) {}
+  ) {
+    ws.background.register({ name: 'reports to other computers', busy: () => this.reporting.size > 0, settled: async () => { await Promise.allSettled(this.reporting); } });
+  }
 
   /**
    * The computer each task names: null for this computer (none named, or its own name). Every name that matches no
@@ -165,7 +173,7 @@ export class ElsewhereDelegation {
     };
   }
 
-  /** Every task for another computer resolved, or all their problems refused at once. `unrelated`: a `spawn`, which takes nothing of the caller's worktree. */
+  /** Every task for another computer resolved, or all their problems refused at once. `unrelated`: a `spawn`, or work that starts from the project's base: it takes nothing of the caller's worktree. */
   async resolve(caller: Session, tasks: readonly { task: ElsewhereBrief; machine: Machine }[], projectId?: string, unrelated = false): Promise<RemoteTask[]> {
     const port = this.rt.elsewhere;
     if (!port) throw new Refused('Kestrel Connect is not connected on this computer, so no other computer can be asked. Run the work here.');
@@ -289,7 +297,7 @@ export class ElsewhereDelegation {
    * computer cannot take it is refused with that computer's reason; Kestrel never runs it here instead. `outcome` is told
    * how each went as it is known.
    */
-  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, sent: SentBranches, outcome: (task: RemoteTask, result: RemoteResult) => void, said: UserSaid | null = null, assignment?: { id: string; parentPermission?: PermissionLevel; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
+  async start(callerId: string, caller: Session, tasks: readonly RemoteTask[], titles: readonly (string | null)[], named: { name?: string; objective?: string }, sent: SentBranches, outcome: (task: RemoteTask, result: RemoteResult) => void, said: UserSaid | null = null, assignment?: { id: string; parentPermission?: PermissionLevel; fromBase?: true; linked: (id: string) => Promise<void> }): Promise<{ results: RemoteResult[]; workstream: { name: string; created: boolean } | null }> {
     const port = this.rt.elsewhere!;
     const state = await this.ws.state();
     const record = await this.ws.elsewhere();
@@ -326,7 +334,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now(), ...(part ? { part } : {}) }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const reason = await startThere(
-        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, agent: t.agent, ...(t.model ? { model: t.model } : {}), presetId: t.presetId, ...(t.settings ? { settings: t.settings } : {}), role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, said: this.saidOut(callerId, said) },
+        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, ...(t.folderThere ? { folderId: t.folderThere } : {}), agent: t.agent, ...(t.model ? { model: t.model } : {}), presetId: t.presetId, ...(t.settings ? { settings: t.settings } : {}), role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, ...(assignment?.fromBase && !from ? { fromBase: true as const } : {}), said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
@@ -740,16 +748,35 @@ export class ElsewhereDelegation {
   }
 
   /**
-   * On the reporting session's computer: the report for a session on another computer. To a parent, after the
-   * session's branch was pushed when it has commits `origin` lacks, with a line naming the branch and commit. Not
-   * awaited by the turn: it is held until delivered.
+   * On the reporting session's computer: the report for a session on another computer when a turn ended. When that
+   * computer started this session, its branch is pushed first if it has commits `origin` lacks, whichever session there
+   * is told and as what, so a round asked for later comes back as the first one did. A line names the branch and commit
+   * for the parent; any other session is told only of a push that failed. Not awaited by the turn: it is held until
+   * delivered.
    */
-  async reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
-    const branch = to.as !== 'parent' || to.folded ? null : await childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b)).catch(() => null);
-    const line = branch ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
+  reportTo(session: Session, to: ReportTo, text: string, design: readonly DesignResult[] = [], record = false, reportBody?: ReportBody, asks: readonly string[] = []): Promise<void> {
+    const report = this.report(session, to, text, design, record, reportBody, asks);
+    this.reporting.add(report);
+    const over = () => void this.reporting.delete(report);
+    report.then(over, over);
+    return report;
+  }
+
+  private async report(session: Session, to: ReportTo, text: string, design: readonly DesignResult[], record: boolean, reportBody: ReportBody | undefined, asks: readonly string[]): Promise<void> {
+    const parent = (await this.ws.elsewhere()).parents.find((p) => p.childId === session.id && !p.foldId && p.machine.id === to.machine.id);
+    const branch = parent && !to.folded ? await this.pushedBranch(session) : null;
+    const line = branch && (parent!.parentId === to.sessionId || branch.failed) ? branchLine(branch.branch, branch.sha, branch.made && !branch.failed, branch.failed) : null;
     // The branch and head go with it as data too: a part's parent fetches exactly that commit with merge_part (shared/own-worktree.ts).
     const reported = branch && isBranchName(branch.branch) ? { name: branch.branch, sha: branch.sha, pushed: !branch.failed } : undefined;
     await this.rt.elsewhereReports.send(session.id, to, line ? `${text}\n${line}` : text, design, record && !branch?.failed, reportBody, asks, reported);
+  }
+
+  /** One push of a session at a time: a turn may be told to several sessions, and the next turn may end during a push. */
+  private pushedBranch(session: Session): Promise<ChildBranch | null> {
+    const next = (this.pushes.get(session.id) ?? Promise.resolve()).then(() => childBranch(session.worktreeDiscarded ? null : session.worktreePath, session.branch, (worktree, b) => this.pushChild(session, worktree, b))).catch(() => null);
+    this.pushes.set(session.id, next);
+    void next.then(() => { if (this.pushes.get(session.id) === next) this.pushes.delete(session.id); });
+    return next;
   }
 
   /** The child's branch pushed as a node pushes a session's (`nodePushStep`, never forced, never a base branch): null, or why not. */
@@ -761,7 +788,7 @@ export class ElsewhereDelegation {
     }
     const g = realPushGit;
     const origin = await g.hasOrigin(worktree);
-    const step = nodePushStep({ kind: 'node', on: true, session: { branch, ...(child.hostId ? { hostId: child.hostId } : {}) }, base: origin ? await g.originDefault(worktree) : null, origin, keptOff: child.startedIn !== null && (this.rt.elsewhere?.keptOff() ?? []).includes(child.startedIn), ahead: origin ? await g.ahead(worktree, branch) : 0 });
+    const step = nodePushStep({ kind: 'node', on: true, session: { branch, ...(child.hostId ? { hostId: child.hostId } : {}), ...(child.review ? { review: true } : {}), ...(child.aside ? { aside: true } : {}) }, base: origin ? await g.originDefault(worktree) : null, origin, keptOff: child.startedIn !== null && (this.rt.elsewhere?.keptOff() ?? []).includes(child.startedIn), ahead: origin ? await g.ahead(worktree, branch) : 0 });
     if (!step.push) return step.why === 'nothing' ? null : pushFailedText(branch, step.why === 'no-origin' ? 'this project has no `origin` here.' : step.why === 'base' ? 'it is the base branch, which Kestrel never pushes.' : step.why === 'kept-off' ? 'this project is kept off Kestrel Connect here.' : 'it is not this session\'s own branch.');
     const pushed = await g.push(worktree, step.refspec);
     if (pushed.ok) return null;

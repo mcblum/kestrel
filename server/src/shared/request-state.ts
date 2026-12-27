@@ -14,20 +14,25 @@ export const isPullRequestState = (v: unknown): v is PullRequestState => typeof 
  * now, taken to be the host of the link made most recently (a repository moved to another kind of
  * host links its later requests there; the older host's numbers are not comparable).
  */
-export function newestRequestState(links: readonly RequestLink[]): PullRequestState | null {
+export const newestRequestState = (links: readonly RequestLink[]): PullRequestState | null => newestRequest(links)?.state ?? null;
+
+/** The newest request itself, by the same rule; null when there is no link. */
+export function newestRequest(links: readonly RequestLink[]): RequestLink | null {
   const latest = links.reduce<RequestLink | null>((best, link) => (best === null || link.linkedAt >= best.linkedAt ? link : best), null);
   if (!latest) return null;
-  const newest = links.filter((link) => link.host === latest.host).reduce((a, b) => (b.number > a.number ? b : a));
-  return newest.state ?? null;
+  return links.filter((link) => link.host === latest.host).reduce((a, b) => (b.number > a.number ? b : a));
 }
 
-/** Each session's `newestRequestState`, by session id; a session with no links is not in it. */
-export function requestStatesBySession(rows: readonly SessionRequestLink[]): Map<string, PullRequestState | null> {
+/** Each session's `newestRequest`, by session id; a session with no links is not in it. */
+export function newestRequestBySession(rows: readonly SessionRequestLink[]): Map<string, RequestLink> {
   const bySession = new Map<string, SessionRequestLink[]>();
   for (const row of rows) {
     const list = bySession.get(row.sessionId);
     if (list) list.push(row);
     else bySession.set(row.sessionId, [row]);
   }
-  return new Map([...bySession].map(([id, links]) => [id, newestRequestState(links)]));
+  return new Map([...bySession].flatMap(([id, links]) => {
+    const newest = newestRequest(links);
+    return newest ? [[id, newest] as const] : [];
+  }));
 }

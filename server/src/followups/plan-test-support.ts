@@ -23,13 +23,13 @@ export interface PlanDesk {
   runs: FollowupRuns;
 }
 
-export function planDesk(settings = memoryPersistence(), fake = new FakeAgents(), dir = mkdtempSync(join(tmpdir(), 'kestrel-plan-'))): PlanDesk & { restarted(): PlanDesk } {
+export function planDesk(settings = memoryPersistence(), fake = new FakeAgents(), dir = mkdtempSync(join(tmpdir(), 'kestrel-plan-')), reviewer?: FakeAgents): PlanDesk & { restarted(): PlanDesk } {
   const workspace = new Workspace(settings);
-  const runtime = new SessionRuntime(workspace, { claude: fake.adapter() }, dir);
+  const runtime = new SessionRuntime(workspace, { claude: fake.adapter(), ...(reviewer ? { codex: reviewer.adapter() } : {}) }, dir);
   const service = (runtime.followups = new FollowupsService({ book: workspace.followups, workspace, runtime }));
   const runs = (service.runs = runtime.followupRuns = new FollowupRuns(settings, workspace, runtime, service));
   // As after Kestrel stopped and was opened again: only what was stored is there.
-  return { settings, workspace, fake, runtime, service, runs, restarted: () => planDesk(settings, fake, dir) };
+  return { settings, workspace, fake, runtime, service, runs, restarted: () => planDesk(settings, fake, dir, reviewer) };
 }
 
 export const settle = (d: PlanDesk): Promise<void> => quiesce(d.workspace, d.fake);
@@ -49,7 +49,7 @@ export async function reviewed(d: PlanDesk, id: string, plan: PlanProposal, aske
   const list = await rowOf(d, id);
   const key = (text: string) => list.items.find((i) => i.text === text)?.key ?? text;
   const said: PlanProposal = {
-    tracks: plan.tracks.map((t) => ({ steps: t.steps.map((s) => ({ ...s, items: s.items.map(key) })) })),
+    tracks: plan.tracks.map((t) => ({ ...t, steps: t.steps.map((s) => ({ ...s, items: s.items.map(key) })) })),
     ...(plan.waits ? { waits: plan.waits.map((w) => ({ ...w, item: key(w.item), after: key(w.after) })) } : {}),
     ...(plan.dates ? { dates: plan.dates.map((x) => ({ ...x, item: key(x.item) })) } : {}),
   };

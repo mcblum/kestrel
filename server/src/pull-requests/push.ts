@@ -1,7 +1,7 @@
 // Pushing a workflow's branch, so that a check that refuses it is told apart from every other failure, and is never
 // skipped but for the one commit and the one hook the user chose to let past (docs/designs/pr-autopilot.md, "The workflow
 // repairs itself"). Never a force-push: a branch somebody else moved is refused by the host, and that is the answer.
-import { CheckRefused, outputOf, Passing, tellingLine, type HookPrint } from './step-failure.ts';
+import { CheckRefused, NotAllowed, outputOf, Passing, tellingLine, type HookPrint } from './step-failure.ts';
 import type { RepoCommand } from './types.ts';
 
 /** The user's one-time choice: this commit, past this hook as it was when it refused. */
@@ -16,6 +16,13 @@ export interface PushOptions {
   /** The hook that refused before. Changed or gone since, nothing is pushed: that would be skipping it. */
   guard?: HookPrint;
   skip?: SkipOnce;
+  /** Asked right before git pushes, after everything that is read first: `NotAllowed` is thrown once it says no. */
+  allowed?: () => Promise<boolean>;
+}
+
+/** Throws `NotAllowed` once `allowed` says no; asked right before a step that reaches the host. */
+export async function assertAllowed(allowed: PushOptions['allowed']): Promise<void> {
+  if (allowed && !(await allowed())) throw new NotAllowed('That is not allowed any more.');
 }
 
 const SHA = /^[0-9a-f]{40,64}$/i;
@@ -95,7 +102,7 @@ export async function pushBranch(command: RepoCommand, branch: string, options: 
     if (options.skip && options.skip.commit === commit && sameHook(options.skip.hook, hook)) {
       // The commit itself, not the branch: what is pushed past the hook is exactly what the user was asked about.
       // No tags with it either (`push.followTags`): the hook would have seen those too, and nobody was asked about them.
-      await push(command, branch, ['push', '--no-verify', '--no-follow-tags', 'origin', `${commit}:${ref}`]);
+      await push(command, branch, ['push', '--no-verify', '--no-follow-tags', 'origin', `${commit}:${ref}`], options.allowed);
       await track(command, branch);
       return;
     }
@@ -104,13 +111,14 @@ export async function pushBranch(command: RepoCommand, branch: string, options: 
     }
   }
   // --set-upstream, so a later plain `git push` or `git pull` in the worktree (and gh's own lookups) find it.
-  await push(command, branch, ['push', '--set-upstream', 'origin', `${ref}:${ref}`]);
+  await push(command, branch, ['push', '--set-upstream', 'origin', `${ref}:${ref}`], options.allowed);
 }
 
-async function push(command: RepoCommand, branch: string, args: string[]): Promise<void> {
+async function push(command: RepoCommand, branch: string, args: string[], allowed: PushOptions['allowed']): Promise<void> {
   // Read before git runs: a refusal is about these, not about what the branch or the hook became meanwhile.
   const commit = await branchHead(command, branch).catch(() => '');
   const hook = await prePushHook(command);
+  await assertAllowed(allowed);
   try {
     await command('git', args);
   } catch (error) {

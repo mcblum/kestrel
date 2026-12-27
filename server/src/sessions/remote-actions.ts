@@ -385,7 +385,7 @@ export function asideHeadFrom(parent: AccountHead, made: Body, now: number): Acc
   const aside = sanitizeAside(made.aside);
   const id = typeof made.id === 'string' && made.id ? made.id : null;
   if (!id || !aside || aside.sessionId !== parent.id || !isSelectableAgent(made.agent)) return null;
-  const { link: _link, workstream: _workstream, openCards: _cards, pendingInputIds: _inputs, marks: _marks, settings: _settings, review: _review, archived: _archived, archivedWith: _with, archivedWithContainer: _container, stopped: _stopped, completedAt: _completed, jobRun: _run, ranBy: _ranBy, scheduledWorkspace: _scheduled, guide: _guide, ...place } = parent;
+  const { link: _link, workstream: _workstream, openCards: _cards, pendingInputIds: _inputs, lastReply: _reply, requestRef: _ref, marks: _marks, settings: _settings, review: _review, archived: _archived, archivedWith: _with, archivedWithContainer: _container, stopped: _stopped, completedAt: _completed, jobRun: _run, ranBy: _ranBy, scheduledWorkspace: _scheduled, guide: _guide, ...place } = parent;
   const createdAt = typeof made.createdAt === 'number' ? made.createdAt : now;
   return {
     ...place,

@@ -20,12 +20,13 @@ import { PR_STEPS, type PRStep, workflowActive, workflowSignature, workflowSteps
 import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/workflows';
 import type { WorkflowActions } from '../workflows/runner.ts';
 import { PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/reviews';
-import { isPRRun, prRecordOf, type PRWorkflowRecord } from './pr-runs.ts';
+import { isPRRun, prRecordOf, type PRWorkflowRecord, type RunGrant } from './pr-runs.ts';
+import { GRANT_TAKEN_BACK, OPENING_TAKEN_BACK } from './run-grant.ts';
 import { CommitRequired, type PRForm, type PublishOptions } from './create.ts';
 import { afterFailure, asked, fixedNotes, isQuiet, quiet, repairMessage, type RepairSkip } from './repair.ts';
-import { failureOf, ForTheUser, Passing } from './step-failure.ts';
+import { failureOf, ForTheUser, NotAllowed, Passing } from './step-failure.ts';
 import { isIdle } from '@kestrel/agent-contract/sessions';
-import type { PullRequest } from '@kestrel/agent-contract/core';
+import type { PullRequest, RunAuthority, RunPolicy } from '@kestrel/agent-contract/core';
 import type { Review } from '@kestrel/factories';
 import type { HostKind } from '@kestrel/agent-contract/core';
 
@@ -40,6 +41,8 @@ export interface PRActionDeps {
   closeFailedReview?(session: SessionView, review: Review): Promise<void>;
   pullRequest(id: string, number: number): PullRequest | undefined;
   autopilot(id: string, merge: boolean, watch: boolean, number: number, workflowId?: string): Promise<string | void>;
+  /** What the user lets the run behind `flow.grant` do now; asked right before each step that rests on it. */
+  granted?(grant: RunGrant): Promise<Pick<RunPolicy, 'open' | 'autopilot' | 'merge'>>;
   cancelOwned?(id: string, flow: PRWorkflowRecord): Promise<void>;
   /** A person's Stop of the run from Factories: the card's cancel (workflow.ts, `stopRun`). */
   stopRun?(run: Run, reason: string): Promise<void>;
@@ -64,7 +67,7 @@ export interface PRActionDeps {
 }
 
 /** How a request is published when the step is tried again (create.ts `publishPR`). */
-export type PublishHow = Pick<PublishOptions, 'again' | 'guard' | 'skip'>;
+export type PublishHow = Pick<PublishOptions, 'again' | 'guard' | 'skip' | 'allowed'>;
 
 /** Waiting for a sibling: what its step says meanwhile. */
 const WAIT_REVIEW = 'Waiting for the review of another pull request of this session to finish.';
@@ -332,6 +335,8 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
   const siblings = list.filter((other) => other.id !== flow.id && !other.cancelled && workflowActive(other));
   const next = (change: Partial<PRWorkflowRecord> = {}, skipped?: RepairSkip) => save({ retry: undefined, ...(flow.repair ? { repair: undefined, tried: fixedNotes(flow.repair, flow.tried, clock(deps), skipped) } : {}), ...change, index: flow.index + 1, status: 'working', line: ctx.followingLine });
   const needs = (line: string) => save({ status: 'needs your input', line });
+  // A workflow a run started by itself goes on only as far as the user allows at this moment, whatever it was started with.
+  const allows = async (what: RunAuthority): Promise<boolean> => !flow.grant || (await deps.granted?.(flow.grant))?.[what] === true;
   const blocked = (stop: AutopilotStop | undefined) => {
     // The host refused the merge itself: that is this step's failure, repaired like any.
     if (stop?.kind === 'merge') throw new Error(stop.error ?? stop.why);
@@ -345,7 +350,12 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
   const apHolder = isWanted(ap) ? siblings.find((other) => other.autopilotRun && (ap.runId === other.autopilotRun || ap.repairOf === other.autopilotRun)) : undefined;
   const startAutopilot = async (number: number, merge: boolean, watch: boolean) => {
     if (apHolder) return save({ status: 'working', line: waitAutopilot(apHolder.number), ...(flow.repair ? { repair: flow.repair } : {}) });
-    const started = await deps.autopilot(session.id, merge, watch, number, flow.id);
+    if (!(await allows('autopilot')) || (step === 'merge' && !(await allows('merge')))) {
+      // Turned on by the user since: their own Autopilot is what this workflow goes on with.
+      if (step === 'ci' && isWanted(ap) && ap.number === number && ap.workflowId !== flow.id) return save({ autopilotRun: ap.runId, retry: undefined, status: 'working', line: PR_STEPS.ci });
+      return needs(GRANT_TAKEN_BACK);
+    }
+    const started = await deps.autopilot(session.id, merge && (await allows('merge')), watch, number, flow.id);
     const runId = started ?? (await workspace.autopilot(session.id))?.runId;
     if (!runId) throw new Error('Autopilot did not start.');
     await save({ autopilotRun: runId, retry: undefined });
@@ -362,6 +372,7 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
     const prepared = flow.form ? { form: flow.form, branch: flow.branch } : await ctx.prepare?.();
     if (!prepared) throw new ForTheUser('The pull request form is missing.');
     if (!(await still())) return;
+    if (!(await allows('open'))) return void (await needs(OPENING_TAKEN_BACK));
     const { repair } = flow;
     // Used up before it is acted on: whatever comes of this push, the choice does not count for another.
     const skip = repair?.skip && await ctx.useSkip?.() ? repair.skip : undefined;
@@ -369,7 +380,12 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
       ...(repair || flow.retry ? { again: repair ? { since: repair.since } : {} } : {}),
       ...(repair?.check?.hook ? { guard: repair.check.hook } : {}),
       ...(skip ? { skip: { commit: skip.commit, hook: skip.hook } } : {}),
+      ...(flow.grant ? { allowed: () => allows('open') } : {}),
+    }).catch((error: unknown) => {
+      if (error instanceof NotAllowed) return null;
+      throw error;
     });
+    if (!opened) return void (await needs(OPENING_TAKEN_BACK));
     await next({ ...opened, branch: prepared.branch, title: prepared.form.title, form: undefined }, skip);
   } else if (step === 'review') {
     if (flow.number !== undefined && !pr) return;

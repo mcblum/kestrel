@@ -2,11 +2,12 @@
 // and 9.1). A head is what one machine says about one of its sessions; this computer keeps the heads of
 // the others in its replica and draws them beside its own. What another machine sends is read through
 // the parsers here and nowhere else: it is sealed under the account key, but it is still outside data.
-import type { Agent, ChangedFile, ChatMessage, FilingStatus, ImportedFrom, LivePatch, SessionQueue, SessionSettings, SessionState } from '../core/model.ts';
+import type { Agent, ChangedFile, ChatMessage, FilingStatus, ImportedFrom, LivePatch, RequestRef, SessionQueue, SessionSettings, SessionState } from '../core/model.ts';
 import { asHeadLink, asHeadWorkstream, type HeadLink, type HeadWorkstream } from '../delegation/account-workstreams.ts';
 import { asReviewMark, type ReviewMark } from '../reviews/review-requests.ts';
 import { isPermissionLevel } from '../core/permissions.ts';
 import type { PullRequestState } from '../core/details.ts';
+import { asLastReply, type LastReply } from '../sessions/last-reply.ts';
 import { SETTLED_MAX, type OpenCards } from '../sessions/open-cards.ts';
 import { ASIDE_KEY_MAX, sanitizeAside, SUBJECT_NAME_MAX, SUBJECT_SUMMARY_MAX, type AsideOf } from '../sessions/asides.ts';
 
@@ -40,6 +41,8 @@ export interface AccountHead {
   /** References only. The cards and the actions on them belong to the session's conversation. */
   openCards?: OpenCards;
   pendingInputIds?: readonly string[];
+  /** The end of its last turn's reply, of a session another session started. Absent from an older machine's head. */
+  lastReply?: LastReply;
   /** Its project on that machine: that machine's id for it, and its name. Null for a session with no project. */
   project: { id: string; name: string } | null;
   /** Set on a guest: the session whose worktree it works in. */
@@ -60,6 +63,8 @@ export interface AccountHead {
   branch: string | null;
   /** The last-seen state of its newest pull request, or null. */
   request: PullRequestState | null;
+  /** That request, to name and open it. Absent from an older machine's head. */
+  requestRef?: RequestRef;
   stopped?: boolean;
   completedAt?: number;
   /**
@@ -187,6 +192,14 @@ function asHeldImport(raw: unknown): HeldImport | null {
   return { origin, at, ...(continuedAt !== null ? { continuedAt } : {}), ...(filedAt !== null ? { filedAt } : {}) };
 }
 
+/** A request's address as sent: a web page, nothing else a click could open. */
+function asRequestRef(raw: unknown): RequestRef | null {
+  const r = obj(raw);
+  const url = r && text(r.url);
+  if (!r || !url || url.length > 2000 || !/^https?:\/\//i.test(url) || !Number.isInteger(r.number) || (r.number as number) < 1 || (r.host !== 'github' && r.host !== 'gitlab')) return null;
+  return { host: r.host, number: r.number as number, url };
+}
+
 function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const r = obj(raw);
   if (!r) return null;
@@ -206,6 +219,8 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
   const review = asReviewMark(r.review);
   const openCards = r.archived === true ? undefined : asOpenCards(r.openCards);
   const pendingInputIds = r.archived !== true && Array.isArray(r.pendingInputIds) ? r.pendingInputIds.filter(headId) : [];
+  const lastReply = r.archived === true ? null : asLastReply(r.lastReply);
+  const requestRef = asRequestRef(r.requestRef);
   const ran = obj(r.ranBy);
   const ranId = text(ran?.id);
   const ranVersion = ran && Number.isInteger(ran.version) && (ran.version as number) > 0 ? (ran.version as number) : null;
@@ -218,6 +233,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     note: text(r.note) ?? '',
     ...(openCards ? { openCards } : {}),
     ...(pendingInputIds.length ? { pendingInputIds } : {}),
+    ...(lastReply ? { lastReply } : {}),
     project: p && projectId ? { id: projectId, name: text(p.name) ?? '' } : null,
     ...(r.guide === 'onboarding' || r.guide === 'onboarding-live' ? { guide: r.guide } : {}),
     ...(r.scheduledWorkspace === true ? { scheduledWorkspace: true as const } : {}),
@@ -231,6 +247,7 @@ function asHead(raw: unknown, runsOn: string): AccountHead | null {
     filing: FILINGS.includes(r.filing as FilingStatus) ? (r.filing as FilingStatus) : p && projectId ? 'started' : 'unscoped',
     branch: text(r.branch) || null,
     request: REQUESTS.includes(r.request as PullRequestState) ? (r.request as PullRequestState) : null,
+    ...(requestRef ? { requestRef } : {}),
     ...(r.stopped === true ? { stopped: true } : {}),
     ...(count(r.completedAt) !== null ? { completedAt: r.completedAt as number } : {}),
     ...(r.archived === true ? { archived: true as const } : {}),

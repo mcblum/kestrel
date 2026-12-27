@@ -7,7 +7,7 @@ import type { Attachment } from '@kestrel/agent-contract/sessions';
 import { unknownNestedField, type ConnectOp } from '@kestrel/agent-contract/connect';
 import { userSaidOf } from '@kestrel/agent-contract/sessions';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
-import { NO_USER_SAID, startThere, type StartThere } from './start.ts';
+import { cannotStartFromBase, NO_FROM_BASE, NO_USER_SAID, startThere, type StartThere } from './start.ts';
 import { fakeFunnel } from '../held/test-funnel.ts';
 
 const mini = { id: 'mini', name: 'Mac mini' };
@@ -25,7 +25,7 @@ function attempt(answer: (op: ConnectOp, args: Record<string, unknown>) => Remot
     answered: () => {},
     now: () => 0,
   };
-  return { asked, run: (link?: StartThere['link']) => startThere({ ...s, link }, deps) };
+  return { asked, run: (link?: StartThere['link'], more: Partial<StartThere> = {}) => startThere({ ...s, link, ...more }, deps) };
 }
 
 describe('the user\'s words, started on another computer', () => {
@@ -66,4 +66,11 @@ describe('the user\'s words, started on another computer', () => {
     expect(starts[1]!.args).not.toHaveProperty('userSaid');
     expect(starts[1]!.args).not.toHaveProperty('attachments');
   });
+});
+
+it('never asks an older computer to start without the base it must start from', async () => {
+  const { asked, run } = attempt((_op, args) => (args.fromBase ? { ok: false, reached: true, reason: NO_FROM_BASE } : { ok: true, result: { sessionId: startId } }));
+  const link = { parentId: 'parent-1', parentTitle: 'Run', computer: 'MacBook Pro', kind: 'delegate' as const, depth: 1 };
+  expect(await run(link, { said: null, fromBase: true })).toBe(cannotStartFromBase('Mac mini'));
+  expect(asked.map((a) => [a.op, a.args.fromBase])).toEqual([['session.start', true]]);
 });

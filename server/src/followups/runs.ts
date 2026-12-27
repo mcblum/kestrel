@@ -4,21 +4,28 @@ import type { SessionRuntime } from '../runtime.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, type FollowupRow } from '@kestrel/factories';
+import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, runInstructions, type FollowupRow } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { FollowupsService } from './service.ts';
 import type { RunComputer } from './computers.ts';
+import { usualRunInstructions } from './run-instructions.ts';
 import { PlanEngine } from './plan-engine.ts';
+import { RunCombiner } from './combiner.ts';
+import { RunOrchestrator } from './orchestrator.ts';
+import { UnaskedCombiner } from './unasked.ts';
 import { FollowupPlans, PLAN_STARTS_ITS_OWN } from './plans.ts';
 
 export const COMPLETE_ITEM = 'Complete my assigned followup item.';
 export const RUN_GONE = 'The session that ran this followup was deleted, and the computer that ran it no longer keeps the list. Make a new followup from it to run it again.';
+export const RUN_HAS_INSTRUCTIONS = 'This list has a plan already. Review it again with these instructions, or change what the run may do on its plan.';
 type Run = { id: string; machine: string | null; /** The user named the computer when the list was run (a phone asks), so a plan keeps to it. */ chosen?: true; snapshot: FollowupRow; folder: string | undefined; agent?: Agent };
 type RunAnswer = { sessionId: string } | { computers: Computer[] };
 type Computer = RunComputer;
 
 /** What a run asks before it starts here; a run already here is only answered. Each throws the reason it may not. */
 export interface StartChecks {
+  /** How the user wants this run to go; absent or blank: by their default. */
+  instructions?: string;
   /** Asked by a client that lets the user choose among several computers first (a phone); anywhere else the plan says where each part runs. */
   chooses?: boolean;
   /** For a run asked from another device: whether this computer takes starts from one. */
@@ -36,14 +43,23 @@ export class FollowupRuns {
   /** The plan of each run (plans.ts), and what starts its work (plan-engine.ts). A run from before plans has neither. */
   readonly plans: FollowupPlans;
   readonly engine: PlanEngine;
+  /** What tells the run's session what came of its work (orchestrator.ts). */
+  readonly orchestrator: RunOrchestrator;
+  /** What brings its finished work together (combiner.ts). */
+  readonly combiner: RunCombiner;
+  /** What brings it together when the run's session did not (unasked.ts). */
+  readonly unasked: UnaskedCombiner;
 
   constructor(private readonly db: Persistence, private readonly workspace: Workspace, private readonly runtime: SessionRuntime, private readonly lists: FollowupsService) {
     this.plans = new FollowupPlans(workspace, runtime, lists, this);
     this.engine = new PlanEngine(workspace, runtime, lists, this);
+    this.combiner = new RunCombiner(workspace, runtime, lists, this);
+    this.orchestrator = new RunOrchestrator(db, workspace, runtime, lists, this);
+    this.unasked = new UnaskedCombiner(workspace, lists, this);
   }
 
   async close(): Promise<void> {
-    await Promise.all([this.plans.close(), this.engine.close()]);
+    await Promise.all([this.plans.close(), this.engine.close(), this.orchestrator.close(), this.combiner.close(), this.unasked.close()]);
   }
 
   isStarting(id: string): boolean {
@@ -86,7 +102,7 @@ export class FollowupRuns {
     return { sessionId: runner.session };
   }
 
-  private async launch(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>, { chooses, mayStart, claim, publish }: StartChecks): Promise<RunAnswer> {
+  private async launch(id: string, choice: unknown, discover: (row: FollowupRow) => Promise<Computer[]>, { chooses, mayStart, claim, publish, instructions: own }: StartChecks): Promise<RunAnswer> {
     const row = (await this.lists.view()).rows.find(entry => entry.id === id);
     const state = await this.workspace.state();
     const sessions = [...state.sessions, ...state.archived.sessions];
@@ -94,6 +110,7 @@ export class FollowupRuns {
     if (row.followupArchived) throw new Refused('Restore this followup before running it.');
     let run = row.runSessionId ? await this.runById(row.runSessionId) : null;
     const isThere = run !== null && sessions.some(session => session.id === run!.id);
+    if (row.plan && own && own !== row.plan.instructions?.text) throw new Refused(RUN_HAS_INSTRUCTIONS);
     if (run && isThere && row.plan) return { sessionId: run.id };
     if (run && isThere) {
       if (hasUnassignedWork(row)) {
@@ -116,7 +133,8 @@ export class FollowupRuns {
     }
     const source = sessions.find(session => session.id === row!.sessionId);
     const reviewer = await this.reviewer(row);
-    await this.plans.brief(row);
+    const instructions = runInstructions(own || null, await usualRunInstructions(this.workspace.settings));
+    await this.plans.brief(row, instructions);
     let on: Pick<Run, 'machine' | 'chosen' | 'agent' | 'folder'> | null = run;
     if (!on) {
       const computers = await discover(row);
@@ -131,9 +149,9 @@ export class FollowupRuns {
     // The claim read the account's book: the list may have changed since it was looked at.
     const latest = (await this.lists.view()).rows.find(entry => entry.id === id);
     if (!latest || latest.followupArchived) throw new Refused('Restore this followup before running it.');
-    const context = await this.plans.brief(latest);
+    const context = await this.plans.brief(latest, instructions);
     const runId = latest.runSessionId ?? randomUUID();
-    const snapshot = await this.lists.patch(latest, { runSessionId: runId, review: true, ...(runner ? { runner } : {}) });
+    const snapshot = await this.lists.patch(latest, { runSessionId: runId, review: true, instructions, ...(runner ? { runner } : {}) });
     run = { id: runId, ...on, snapshot };
     await this.db.putSetting('followup.run.session.' + run.id, JSON.stringify(run));
     await publish?.(snapshot);
@@ -145,7 +163,7 @@ export class FollowupRuns {
    * Who plans the list: the user's Orchestrate choice in Who does what, the first that can start here. With none, the
    * agent of the session the followup came from, else the first that can, on its own default model.
    */
-  private async reviewer(row: FollowupRow): Promise<Pick<ModelPreset, 'agent'> & Partial<Pick<ModelPreset, 'model' | 'effort' | 'fast'>>> {
+  async reviewer(row: FollowupRow): Promise<Pick<ModelPreset, 'agent'> & Partial<Pick<ModelPreset, 'model' | 'effort' | 'fast'>>> {
     const state = await this.workspace.state();
     const source = [...state.sessions, ...state.archived.sessions].find(session => session.id === row.sessionId);
     const { available } = await this.runtime.agentAvailability();

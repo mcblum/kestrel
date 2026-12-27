@@ -451,19 +451,43 @@ describe('open cards on a session\'s row', () => {
     await runtime.shutdown();
   });
 
+  it('says how the last reply ended, of a session another one started only, and drops it when the next one wrote nothing', async () => {
+    const { db, workspace, runtime, script } = await setup();
+    script.turn = (_o, emit) => {
+      emit({ type: 'message', id: 'm1', text: 'Which database should I use?', delta: '', done: true });
+      emit({ type: 'done', reason: 'complete' });
+    };
+    const lead = await runtime.start({ agent: 'claude', projectId: null, prompt: 'lead' });
+    await runtime.idle(lead.id);
+    const child = await runtime.start({ agent: 'claude', projectId: null, prompt: 'work' });
+    await db.insertLink({ id: 'l1', parentId: lead.id, childId: child.id, kind: 'delegate' });
+    await runtime.idle(child.id);
+    const said = async (id: string) => (await workspace.state()).sessions.find((s) => s.id === id)?.lastReply?.text;
+    expect(await said(child.id)).toBe('Which database should I use?');
+    expect(await said(lead.id)).toBeUndefined();
+    script.turn = (_o, emit) => emit({ type: 'done', reason: 'complete' });
+    await runtime.reply(child.id, 'SQLite');
+    await runtime.idle(child.id);
+    expect(await said(child.id)).toBeUndefined();
+    await runtime.shutdown();
+  });
+
   it('reads the cards already open after a restart, for the sessions in a tree first', async () => {
     const stored: Record<string, ChatMessage[]> = {
       lead: [],
-      child: [{ id: 'n', author: 'agent', time: '', text: '', next: { recap: 'Ready.', replies: ['Go'] } }],
+      child: [{ id: 'r', author: 'agent', time: '', text: 'Which one?' }, { id: 'n', author: 'agent', time: '', text: '', next: { recap: 'Ready.', replies: ['Go'] } }],
       alone: [{ id: 'n', author: 'agent', time: '', text: '', next: { recap: 'Ready.', replies: ['Go'] } }],
     };
     const set = vi.fn();
+    const replies = vi.fn();
     const workspace = {
       state: async () => ({ sessions: Object.keys(stored).map((id) => ({ id })), links: [{ parentId: 'lead', childId: 'child' }] }),
       storedDetail: async (id: string) => ({ messages: stored[id] }),
       setOpenCards: set,
+      setLastReply: replies,
     } as unknown as Workspace;
     await seedOpenCards(workspace);
+    expect(replies.mock.calls).toEqual([['lead', undefined], ['child', { id: 'r', text: 'Which one?' }], ['alone', undefined]]);
     expect(set.mock.calls).toEqual([['lead', undefined], ['child', { next: 'n' }], ['alone', { next: 'n' }]]);
   });
 });

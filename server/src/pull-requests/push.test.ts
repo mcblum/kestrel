@@ -11,7 +11,7 @@ import { publishPR } from './create.ts';
 import { PRWorkflow } from './workflow.ts';
 import { execRunner, githubCommands } from './github.ts';
 import { gitlabCommands } from './gitlab.ts';
-import { CheckRefused, failureOf } from './step-failure.ts';
+import { NotAllowed, CheckRefused, failureOf } from './step-failure.ts';
 import { branchHead, prePushHook, pushBranch, remoteHead } from './push.ts';
 import type { CommandRunner, RepoCommand } from './types.ts';
 
@@ -161,6 +161,25 @@ describe('pushBranch', () => {
     repo.prePush(`echo x >> "${repo.ran.replaceAll('\\', '/')}"`);
     await pushBranch(repo.command, 'feat', { again: true });
     expect(repo.timesRun()).toBe(0);
+  });
+
+  it('pushes nothing when it is taken back while a retry asks the host what it has', async () => {
+    const repo = repository();
+    const old = repo.commit('one');
+    await pushBranch(repo.command, 'feat');
+    repo.commit('two');
+    let granted = true;
+    const ran: string[] = [];
+    const command: RepoCommand = async (bin, args) => {
+      ran.push(args[0]!);
+      const said = await repo.command(bin, args);
+      if (args[0] === 'ls-remote') granted = false;
+      return said;
+    };
+    await expect(pushBranch(command, 'feat', { again: true, allowed: async () => granted })).rejects.toBeInstanceOf(NotAllowed);
+    expect(ran).toContain('ls-remote');
+    expect(ran).not.toContain('push');
+    expect(await remoteHead(repo.command, 'feat')).toBe(old);
   });
 
   it('lets git try when the host cannot be asked what it has', async () => {

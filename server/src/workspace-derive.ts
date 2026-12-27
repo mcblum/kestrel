@@ -6,7 +6,7 @@ import { fileSession, listedNowhere } from './filing.ts';
 import { buildTree } from '@kestrel/agent-contract/core';
 import { isElsewhereLink } from '@kestrel/agent-contract/delegation';
 import { resolveStartedFolder } from '@kestrel/agent-contract/projects';
-import { requestStatesBySession } from './shared/request-state.ts';
+import { newestRequestBySession } from './shared/request-state.ts';
 import { partView } from '@kestrel/agent-contract/delegation';
 import type { Group, Link, LinkKind, Project, Session, SessionRequestLink, SessionView, TagRow, TrailEntry, TreeNode, WorkspaceState } from '@kestrel/agent-contract/core';
 
@@ -35,7 +35,7 @@ export function deriveState(
   autopilot: ReadonlyMap<string, AutopilotRecord> = new Map(),
 ): Omit<WorkspaceState, 'archived' | 'pins' | 'workstreams' | 'archivedWorkstreams'> {
   const tags = tagsBySession(tagRows);
-  const requests = requestStatesBySession(requestRows);
+  const requests = newestRequestBySession(requestRows);
   const projectById = new Map(projects.map((p) => [p.id, p]));
   // Index links once; filing each session against the full list would be quadratic.
   const byChild = new Map<string, Link>();
@@ -52,7 +52,8 @@ export function deriveState(
     const folderId = resolveStartedFolder(projectById.get(s.startedIn ?? ''), s, repoOf)?.id ?? null;
     const pilot = autopilot.get(s.id);
     const part = partView(s);
-    return { ...s, filing: fileSession(s, own), folderId, tags: tags.get(s.id) ?? NO_TAGS, request: requests.get(s.id) ?? null, ...(pilot ? { autopilot: pilot } : {}), ...(part ? { part } : {}) };
+    const request = requests.get(s.id);
+    return { ...s, filing: fileSession(s, own), folderId, tags: tags.get(s.id) ?? NO_TAGS, request: request?.state ?? null, ...(request ? { requestRef: { host: request.host, number: request.number, url: request.url } } : {}), ...(pilot ? { autopilot: pilot } : {}), ...(part ? { part } : {}) };
   });
   const idsByGroup = new Map<string, string[]>();
   for (const s of views) {

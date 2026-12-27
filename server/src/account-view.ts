@@ -84,6 +84,7 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     note: head.note,
     ...(head.openCards ? { openCards: head.openCards } : {}),
     ...(head.pendingInputIds ? { pendingInputIds: head.pendingInputIds } : {}),
+    ...(head.lastReply ? { lastReply: head.lastReply } : {}),
     startedIn: projectId,
     startedFolderId: null,
     landedIn: head.filing === 'landed' ? projectId : null,
@@ -110,6 +111,7 @@ function viewOf(head: AccountHead, projectId: string | null, arranged: ReturnTyp
     folderId: null,
     tags: arranged.tags ?? NO_TAGS,
     request: head.request,
+    ...(head.requestRef ? { requestRef: head.requestRef } : {}),
   };
 }
 

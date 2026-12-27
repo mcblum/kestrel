@@ -698,7 +698,7 @@ describe('what is sent, and when', () => {
     const child = {
       id: 'child', project: 'p1',
       messages: [...messages, { ...base, id: 'job', suggestion: privateJob }],
-      extra: { state: 'attention', note: 'Needs you · Review findings', pendingInputIds: ['permission'] },
+      extra: { state: 'attention', note: 'Needs you · Review findings', pendingInputIds: ['permission'], lastReply: { id: 'next', text: 'Which one?' }, requestRef: { host: 'gitlab', number: 3, url: 'https://git.example.test/3' } },
     };
     const source = stubSource({ sessions: [child, reviewer] });
     const held = uploader(service, keys, source.source);
@@ -712,6 +712,8 @@ describe('what is sent, and when', () => {
     const remote = await sync();
     expect(remote.openCards).toEqual(openCardsOf(messages));
     expect(remote.pendingInputIds).toEqual(['permission']);
+    expect(remote).toMatchObject({ lastReply: { id: 'next', text: 'Which one?' }, requestRef: { number: 3 } });
+    for (const field of ['lastReply', 'requestRef']) expect(opened(service, keys, `index|${MAC}`).sessions[0]).not.toHaveProperty(field);
     expect(mirroredCards('lead', [remote], new Set(['child'])).map(c => c.id)).toEqual(['approval', 'next', 'list']);
     expect(opened(service, keys, `index|${MAC}`).sessions[0]).not.toHaveProperty('openCards');
     expect(opened(service, keys, `index|${MAC}`).sessions[0]).not.toHaveProperty('pendingInputIds');
@@ -720,6 +722,7 @@ describe('what is sent, and when', () => {
     const closed = await sync();
     expect(closed.openCards).toBeUndefined();
     expect(closed.pendingInputIds).toBeUndefined();
+    expect(closed.lastReply).toBeUndefined();
   });
 
   it('sends a head again once when it was sent before cards said their kind, and not again after', async () => {

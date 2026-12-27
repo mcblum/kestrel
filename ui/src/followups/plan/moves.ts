@@ -1,6 +1,6 @@
 // Where work in a plan can go from the page, by drag, by arrow key or by name, and the words between the boxes. Pure:
 // a move is the change the server is asked for (@kestrel/factories `PlanChange`), and null is a place it cannot go.
-import { ANOTHER_TRACK, boxesOf, type LaidBox, type LaidItem, type LaidTrack, type PlanChange, type PlanLayout, type PlanStand } from '@kestrel/factories';
+import { ANOTHER_TRACK, boxesOf, trackName, type LaidBox, type LaidItem, type LaidTrack, type PlanChange, type PlanLayout } from '@kestrel/factories';
 
 /** What is being moved. */
 export type Moving = { box: string } | { item: string };
@@ -98,7 +98,7 @@ export function boxPlaces(layout: PlanLayout, box: LaidBox): PlaceChoice[] {
       const next = others[at];
       const here = own === at;
       const move = here ? null : moveToTrack(layout, { box: box.id }, track.id, next?.id);
-      return here || move ? { value: `${track.id}/${at}`, label: `Track ${track.number} · Step ${at + 1}`, move } : null;
+      return here || move ? { value: `${track.id}/${at}`, label: `${trackName(track)} · Step ${at + 1}`, move } : null;
     }).flatMap((c) => c ?? []);
   });
   const alone = moveToTrack(layout, { box: box.id }, ANOTHER_TRACK);
@@ -110,7 +110,7 @@ export function itemPlaces(layout: PlanLayout, item: string): PlaceChoice[] {
   const from = spotOf(layout, { item });
   if (!from) return [];
   const into = boxesOf(layout).filter((b) => b.id !== from.box.id).map((b): PlaceChoice => ({ value: `box/${b.id}`, label: `With “${b.name}”`, move: moveInto(layout, { item }, b.id) }));
-  const own = layout.tracks.map((t): PlaceChoice => ({ value: `track/${t.id}`, label: `On its own, last in track ${t.number}`, move: moveToTrack(layout, { item }, t.id) }));
+  const own = layout.tracks.map((t): PlaceChoice => ({ value: `track/${t.id}`, label: `On its own, last in ${trackName(t)}`, move: moveToTrack(layout, { item }, t.id) }));
   return [...into, ...own, { value: ANOTHER_TRACK, label: 'On its own, in a new track', move: moveToTrack(layout, { item }, ANOTHER_TRACK) }].filter((c) => c.move);
 }
 
@@ -118,8 +118,8 @@ export function itemPlaces(layout: PlanLayout, item: string): PlaceChoice[] {
 export function placeWords(layout: PlanLayout, moving: Moving): string {
   const at = spotOf(layout, moving);
   if (!at) return '';
-  if (!at.item) return `${at.box.name}, track ${at.track.number}, step ${at.boxAt + 1} of ${at.track.boxes.length}`;
-  return `${at.item.text}, in ${at.box.name}, track ${at.track.number}, item ${at.itemAt + 1} of ${at.box.items.length}`;
+  if (!at.item) return `${at.box.name}, ${trackName(at.track)}, step ${at.boxAt + 1} of ${at.track.boxes.length}`;
+  return `${at.item.text}, in ${at.box.name}, ${trackName(at.track)}, item ${at.itemAt + 1} of ${at.box.items.length}`;
 }
 
 export interface Wait {
@@ -157,7 +157,7 @@ export function bridgesOf(layout: PlanLayout, track: LaidTrack, box: LaidBox): B
     const free = above.items.some((i) => !i.checked) && above.items.every((i) => i.checked || box.skip?.includes(i.key));
     out.push(free ? { text: `Does not wait for “${above.name}”` } : own.length ? { text: own[0]!.why, more: own.map(waitWords).join('\n') } : { text: `After “${above.name}”` });
   }
-  for (const w of waits) if (w.at!.track !== track && !w.on.checked) out.push({ text: `Waits for #${w.on.number} in track ${w.at!.track.number}`, more: waitWords(w) });
+  for (const w of waits) if (w.at!.track !== track && !w.on.checked) out.push({ text: `Waits for #${w.on.number} in ${trackName(w.at!.track)}`, more: waitWords(w) });
   return out;
 }
 
@@ -181,15 +181,6 @@ export function startWords(layout: PlanLayout): string {
 export const laterItems = (layout: PlanLayout): LaidItem[] => boxesOf(layout).flatMap((b) => b.items.filter((i) => !i.locked && i.pick === 'off'));
 /** Items chosen and not confirmed yet: what Start confirms. */
 export const chosenItems = (layout: PlanLayout): LaidItem[] => boxesOf(layout).flatMap((b) => b.items.filter((i) => !i.locked && i.pick === 'on'));
-
-/** How a run stands, in one line. `stands`: each box's. */
-export function runWords(layout: PlanLayout, stands: ReadonlyMap<string, PlanStand>): { done: string; rest: string } {
-  const items = boxesOf(layout).flatMap((b) => b.items);
-  const later = laterItems(layout).length;
-  const boxes = (stand: PlanStand) => [...stands.values()].filter((s) => s === stand).length;
-  const parts: [number, string][] = [[boxes('working'), 'working'], [boxes('needs'), 'waiting for you'], [boxes('stopped'), 'stopped'], [boxes('room'), 'waiting for a free session'], [boxes('computer'), 'waiting for a computer'], [later, 'saved for later']];
-  return { done: `${items.filter((i) => i.checked).length} of ${items.length - later} items complete`, rest: parts.filter(([n]) => n).map(([n, words]) => `${n} ${words}`).join(' · ') };
-}
 
 /** What the page finds a box's or an item's grip by, to keep the focus on it over a move. */
 export const gripId = (moving: Moving): string => ('item' in moving ? `item:${moving.item}` : `box:${moving.box}`);

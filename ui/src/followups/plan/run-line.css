@@ -1,0 +1,11 @@
+/* A run in its workstream's sidebar row (RunLine.tsx): the row's second line, at its size. Narrow, what needs the user is
+   its dot and number alone. */
+.kestrel .studio-sidebar .workstream-label:has(.run-line) { flex: 1 1 auto; }
+.kestrel .studio-sidebar .workstream-label .tree-where.run-line { display: flex; align-items: center; gap: 6px; min-width: 0; container-type: inline-size; }
+.kestrel .run-line-open { position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; gap: 2px; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--s-ink); font: inherit; font-weight: 500; cursor: pointer; }
+.kestrel .run-line-open:hover { opacity: .75; }
+.kestrel .run-line-open:focus-visible { outline: 2px solid var(--s-focus, var(--s-muted)); outline-offset: 1px; }
+.kestrel .studio-sidebar .run-line-open svg { width: 10px; height: 10px; color: inherit; }
+.kestrel .run-line-needs { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.kestrel .run-line-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 119px) { .kestrel .run-line-words { display: none; } }

@@ -1,4 +1,5 @@
 import { isMoveBy, MOVE_BY_REFUSAL, OUT_OF_SCOPE_LINE_MAX, OUT_OF_SCOPE_MAX, SCOPE_REMOVE_MAX } from '../delegation/scope-of-work.ts';
+import { RUN_INSTRUCTIONS_MAX } from '../core/followup-plan.ts';
 import { validTimeoutMinutes, TIMEOUT_PROBLEM } from '../core/session-timeout.ts';
 // Kestrel Connect: the closed list of what a paired phone may ask of this computer, and the envelope
 // every frame between two devices travels in (docs/designs/kestrel-connect.md, sections 4 and 6).
@@ -201,7 +202,7 @@ export interface ConnectOpArgs {
    * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
   'project.stash': { projectId: string; folderId: string; revision: string };
-  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; effort?: string; fast?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; role?: string; title?: string; userSaid?: WireUserSaid };
+  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; effort?: string; fast?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; fromBase?: boolean; role?: string; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   /** What "/" offers in a New session box aimed at this computer: its agent's commands, in its project and folder (by its own ids). */
@@ -275,6 +276,8 @@ export interface ConnectOpArgs {
   'session.lessonFacts': { sessionId: string };
   /** What only the computer that runs a session knows of its `session_status` row: files changed, its last message. */
   'session.statusHere': { sessionId: string };
+  /** Where a session's own branch is, for bringing finished work together (followups/branch-state.ts). `push`: to the project's remote first, never forced. */
+  'session.branch': { sessionId: string; push?: boolean };
   'session.snapshot': { sessionId: string };
   /** A Details source: git status, a row's change counts, the repository link, usage, or the pull requests (`refresh`: ask the host now). */
   'session.details': { sessionId: string; section: SessionSection; refresh?: boolean };
@@ -332,7 +335,7 @@ export interface ConnectOpArgs {
    * `machine`: where its workers run, one of the computers an earlier answer offered (null: the one that runs the
    * orchestrator). `phone`: asked from a phone; set by the dispatcher of the computer the phone asked, never trusted from it.
    */
-  'followups.run': { id: string; machine?: string | null; phone?: boolean };
+  'followups.run': { id: string; machine?: string | null; phone?: boolean; /** How this run is to go; absent: by the user's default. */ instructions?: string };
   /**
    * Desk only: one thing asked of the plan a followup's list is worked through by (review again, cancel the review, move,
    * choose, settings, start, retry), on the computer that runs the list. Its meaning is checked there (server followups/plans.ts).
@@ -920,6 +923,11 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'session_status naming a session another computer runs (delegation.ts statusHere)', who: 'desk', fields: ['sessionId'],
     check: (a) => all({ sessionId: id(a, 'sessionId') }),
   },
+  'session.branch': {
+    held: { kind: 'session', by: 'sessionId' },
+    mapsTo: 'the finished work of a followup’s run, brought together (followups/branch-state.ts branchStateHere)', who: 'desk', fields: ['sessionId', 'push'],
+    check: (a) => all({ sessionId: id(a, 'sessionId'), push: optional(a, 'push', flag) }),
+  },
   'session.watch': { notHeld: 'a subscription, not an operation: the computer that runs the session pushes its live patches straight to the watching device by that device\'s id, so the device asks that computer itself (the session\'s runsOn in the account state); a forwarded watch would subscribe the forwarding computer instead', mapsTo: 'the watch message and live patches', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.unwatch': { notHeld: 'a subscription, not an operation: the computer that runs the session pushes its live patches straight to the watching device by that device\'s id, so the device asks that computer itself (the session\'s runsOn in the account state); a forwarded watch would subscribe the forwarding computer instead', mapsTo: 'the unwatch message', fields: ['sessionId'], check: (a) => all({ sessionId: id(a, 'sessionId') }) },
   'session.attach': {
@@ -1008,7 +1016,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
     // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
     // with it, the draft's pictures are theirs, in order, not the first message's.
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'effort', 'fast', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'role', 'title', 'userSaid', 'timeoutMinutes'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'effort', 'fast', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'fromBase', 'role', 'title', 'userSaid', 'timeoutMinutes'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
@@ -1018,6 +1026,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       if (a.link !== undefined && a.startId === undefined) return fail('A start that carries a link needs startId.');
       // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
       if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
+      if (a.fromBase !== undefined && (a.link === undefined || a.from !== undefined)) return fail('fromBase goes with link, and without from: it says where a delegated start begins.');
       if (a.role !== undefined && a.presetId !== undefined && a.link === undefined) return fail('A role with an explicit preset needs a delegation link.');
       if (a.userSaid !== undefined && a.startId === undefined) return fail('userSaid goes with startId: it is a start by another session\'s.');
       const said = a.userSaid === undefined ? undefined : checkWireSaid(a.userSaid);
@@ -1027,6 +1036,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         localWork: optional(a, 'localWork', checkedLocalWork),
         link: optional(a, 'link', elsewhereLink),
         from: optional(a, 'from', elsewhereFrom),
+        // From the base branch of the folder it starts in, as the receiving computer finds it.
+        fromBase: optional(a, 'fromBase', flag),
         // By id: a built-in role, or one the user added, which every computer of the account holds the same (shared/account-agents.ts).
         role: optional(a, 'role', id),
         title: optional(a, 'title', text(200)),
@@ -1253,8 +1264,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'followups.run': {
     held: { kind: 'followup', by: 'id' },
     mapsTo: 'POST /api/followups/run (FollowupRuns.start; a new start from another device by that computer\'s switch, never Bypass)',
-    fields: ['id', 'machine', 'phone'],
-    check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), machine: a.machine === null ? { ok: true, value: null } : optional(a, 'machine', id), phone: optional(a, 'phone', flag) }),
+    fields: ['id', 'machine', 'phone', 'instructions'],
+    check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), machine: a.machine === null ? { ok: true, value: null } : optional(a, 'machine', id), phone: optional(a, 'phone', flag), instructions: optional(a, 'instructions', text(RUN_INSTRUCTIONS_MAX)) }),
   },
   'followups.plan': {
     held: { kind: 'followup', by: 'id' },
@@ -1750,7 +1761,7 @@ export function checkRequest(raw: unknown): Checked<ConnectRequest> {
 }
 
 /** The fields of `session.start` only a computer of the keyring may send: a delegated start's. */
-const DELEGATED_FIELDS = ['localWork', 'link', 'from', 'role', 'title', 'userSaid'];
+const DELEGATED_FIELDS = ['localWork', 'link', 'from', 'fromBase', 'role', 'title', 'userSaid'];
 /**
  * The fields only a computer of the keyring may send: one session acting on another (`stop_session`,
  * `compact_session`). A phone asks these as the user, with none of them.

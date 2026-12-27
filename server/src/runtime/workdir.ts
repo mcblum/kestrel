@@ -128,6 +128,8 @@ export interface Launch {
   /** Where its worktree starts when the checkout is not on the default branch (shared/start-base.ts); as today when absent. */
   base?: BaseChoice;
   startBranch?: string;
+  /** From the project's base branch and nothing else (`StartRequest.fromBase`). */
+  fromBase?: true;
   origin?: ChildOrigin;
   /** The commit the worktree starts at and its base, given by the caller (a review); the project's HEAD or its latest base when absent. */
   start?: WorktreeStart;
@@ -196,8 +198,9 @@ export async function prepareWorkdir(deps: WorkdirDeps, req: WorkdirRequest): Pr
     if (req.generate) deps.titler.begin(job);
     return { directory: req.folder, branch: null, base: null };
   }
-  // The fetch runs while the title is awaited; it never throws.
+  // The fetch runs while the title is awaited. A start that is refused is thrown where it is awaited below.
   const fresh = deps.freshStart ? deps.freshStart(req.repo) : Promise.resolve<FreshStart>({ notice: null });
+  fresh.catch(() => undefined);
   const title = req.generate ? await deps.titler.decide(job, req.signal) : req.title;
   if (req.signal?.aborted) throw new Abandoned();
   const prefix = deps.branchPrefix ? await deps.branchPrefix() : DEFAULT_PREFIX;

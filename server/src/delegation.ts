@@ -95,6 +95,7 @@ const STEP_CALLS: Record<StepTool, (tools: DelegationTools, args: any) => Promis
 const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was done on the old answer.';
 
 import { COMPLETE_ITEM } from './followups/runs.ts';
+import { PLAN_STARTS_ITS_OWN } from './followups/plans.ts';
 import { recordScopeChanges } from './scope-of-work/recorded.ts';
 
 export type ChildOrigin = 'handoff' | 'delegate' | 'spawn';
@@ -913,6 +914,7 @@ export class Delegation {
   private async delegateOrFollowup(callerId: string, tasks: DelegateTask[], named: { name?: string; objective?: string }): Promise<ToolResult> {
     const runs = this.rt.followupRuns;
     const run = await runs?.shouldConstrain(callerId);
+    if (runs && !run && await runs.orchestrator.runOf(callerId)) throw new Refused(PLAN_STARTS_ITS_OWN);
     if (!runs || !run) return this.delegate(callerId, tasks, named);
     if (tasks.length !== 1) throw new Refused('Assign one followup item per delegate call.');
     const task = tasks[0]!;
@@ -961,9 +963,9 @@ export class Delegation {
    * runs in Auto like an item's own Start session: its parent only reviewed the list, so its mode says nothing of the
    * work, and in Ask every step would stop at its first command. Throws the reason it did not start.
    */
-  async startPlanned(parentId: string, w: { id: string; title: string; brief: string; project: Project | null; folder?: string; machine: import('@kestrel/agent-contract/computers').Machine | null; agent: Agent; picked: PickedRun; linked: (id: string) => Promise<void>; validate: () => Promise<void> }): Promise<void> {
+  async startPlanned(parentId: string, w: { id: string; title: string; brief: string; project: Project | null; folder?: string; machine: import('@kestrel/agent-contract/computers').Machine | null; /** With `machine`: the project’s folder there, by its id there, in place of its default. */ folderThere?: string; agent: Agent; picked: PickedRun; /** From the project’s base branch as its remote has it, whatever its checkout is on. */ fromBase?: true; linked: (id: string) => Promise<void>; validate: () => Promise<void> }): Promise<void> {
     const result = w.project
-      ? await this.delegate(parentId, [{ project: w.project.name, ...(w.machine ? { machine: w.machine.name } : w.folder ? { folder: w.folder } : {}), agent: w.agent, title: w.title, brief: w.brief, completion: 'record' }], {}, { id: w.id, linked: w.linked, validate: w.validate, projectId: w.project.id, ...(w.machine ? { machine: w.machine } : {}), confirmed: true, parentPermission: PLAN_PERMISSION, picked: w.picked })
+      ? await this.delegate(parentId, [{ project: w.project.name, ...(w.machine ? { machine: w.machine.name } : w.folder ? { folder: w.folder } : {}), agent: w.agent, title: w.title, brief: w.brief, completion: 'record' }], {}, { id: w.id, linked: w.linked, validate: w.validate, projectId: w.project.id, ...(w.machine ? { machine: w.machine, ...(w.folderThere ? { folderThere: w.folderThere } : {}) } : {}), confirmed: true, parentPermission: PLAN_PERMISSION, picked: w.picked, ...(w.fromBase ? { fromBase: true as const } : {}) })
       : await this.delegateScratch(parentId, w.id, w.title, w.brief, w.linked, w.validate, { agent: w.agent, picked: w.picked });
     if (result.isError) throw new Refused(startProblem(result.text));
   }
@@ -987,7 +989,7 @@ export class Delegation {
     return result.ok ? { text: `Started “${title}” (${id}). Its reports will reach you automatically.` } : { isError: true, text: result.reason };
   }
 
-  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('@kestrel/agent-contract/computers').Machine; projectId: string; validate: () => Promise<void>; /** The user confirmed this very start on the plan of a followup: no card asks again. */ confirmed?: true; /** The mode its child's comes from, in place of the caller's. */ parentPermission?: PermissionLevel; picked?: PickedRun }, fromQueue?: QueuedPart): Promise<ToolResult> {
+  private async delegate(callerId: string, given: DelegateTask[], named: { name?: string; objective?: string } = {}, assignment?: { id: string; linked: (id: string) => Promise<void>; machine?: import('@kestrel/agent-contract/computers').Machine; folderThere?: string; projectId: string; validate: () => Promise<void>; /** The user confirmed this very start on the plan of a followup: no card asks again. */ confirmed?: true; /** The mode its child's comes from, in place of the caller's. */ parentPermission?: PermissionLevel; picked?: PickedRun; fromBase?: true }, fromQueue?: QueuedPart): Promise<ToolResult> {
     const caller = await this.session(callerId);
     if (given.length === 0) throw new Refused(limitMessage.noTasks());
     // A review task naming a session reads that session's work (issue 140): started at once, or the card for its own.
@@ -1020,7 +1022,7 @@ export class Delegation {
     const awayAt = tasks.flatMap((_, i) => (placed[i] ? [i] : []));
     if (buildHold && (assignment || awayAt.some((i) => kindOf(tasks[i]!.role, roleDefs) === 'build'))) throw new Refused(buildHold.refusal);
     const allResolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true, assignment?.projectId, false);
-    const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! })), assignment?.projectId) : [];
+    const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! })), assignment?.projectId, assignment?.fromBase === true) : [];
     awayAt.forEach((i, n) => { if (routed[i]!.load) remote[n]!.routedAt = routed[i]!.load; });
     const allTitles = hereAt.map((i) => checked.titles[i] ?? null);
     const awayTitles = awayAt.map((i) => checked.titles[i] ?? null);
@@ -1052,6 +1054,7 @@ export class Delegation {
     const chooseModel = who !== null && [...resolved, ...remote, ...queuedResolved].some((task) => inAskMode(task.role));
     // A part started from the queue was approved when it was queued: it asks nothing again.
     if (assignment?.picked) for (const task of allResolved) task.picked = assignment.picked;
+    if (assignment?.folderThere) for (const task of remote) task.folderThere = assignment.folderThere;
     if (assignment?.picked?.model) for (const task of remote) task.model = assignment.picked.model;
     if (assignment?.picked?.presetId) for (const task of remote) task.presetId = assignment.picked.presetId;
     // Not a preset of the account (an agent's own runner): that computer cannot look it up, so the whole choice goes.
@@ -1269,7 +1272,9 @@ export class Delegation {
   }
 
   /** The tasks of a `delegate` that start on this computer, started; what the tool answer says of them. */
-  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, pushedFrom: ElsewhereFrom | null, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel; workflow?: true }, fromQueue?: QueuedPart): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+  private async startHere(callerId: string, caller: Session, resolved: Awaited<ReturnType<Delegation['resolveTasks']>>, titles: readonly (string | null)[], named: { name?: string; objective?: string }, said: UserSaid, pushedFrom: ElsewhereFrom | null, assignment?: { id: string; linked: (id: string) => Promise<void>; parentPermission?: PermissionLevel; workflow?: true; fromBase?: true }, fromQueue?: QueuedPart): Promise<{ report: object[]; workstream: { name: string; created: boolean } | null; guestWrites: boolean }> {
+    // Found before anything is made: work that must be from the base is refused where there is none.
+    const bases = await Promise.all(resolved.map(async (t) => (assignment?.fromBase && t.folder?.isGit ? this.rt.startFromBase(t.project.id, t.folder.path) : undefined)));
     // Parts in worktrees of their own: the caller's changed files committed once, on its branch, and all start from that
     // commit: the one pushed for this call's parts elsewhere (`pushedFrom`), when there are any.
     const ownAt = resolved.findIndex((t) => t.own);
@@ -1291,9 +1296,9 @@ export class Delegation {
     })).catch((error: unknown) => console.error('[kestrel] could not note a part in the Scope of Work', error instanceof Error ? error.message : error));
     // A stage under a lead an input started runs in Auto whatever the lead's mode (a read-only first stage included).
     const permission = assignment?.parentPermission ?? (await this.rt.permissionOf(callerId));
-    const results = await Promise.all(children.map((child, i) => {
+    const results = await Promise.all(children.map(async (child, i) => {
       const own = ownOf(resolved[i]!);
-      return this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said, own ? { callerTitle: caller.title, from: own.from } : undefined), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion, own ? ownStart(own.from) : undefined);
+      return this.rt.launchChild(child, resolved[i]!.project, resolved[i]!.folder, firstMessage(resolved[i]!, said, own ? { callerTitle: caller.title, from: own.from } : undefined), 'delegate', this.modelOf(callerId, caller, resolved[i]!), permission, speedOf(resolved[i]!), resolved[i]!.hosted ?? undefined, roleRunOf(resolved[i]!, resolved[i]!.brief), null, carriedOf(said, callerId, resolved[i]!.role), resolved[i]!.completion, own ? ownStart(own.from) : bases[i]);
     }));
     for (const t of resolved) if (t.passed && t.preset && t.role) this.rt.notice(callerId, fallbackNotice(t.role, t.passed, NOT_CONNECTED, t.preset, false, this.rt.modelName), 'warning');
     for (const t of resolved) if (t.moved && t.preset && t.role) this.rt.notice(callerId, routedNotice(t.role, t.preset, t.moved, this.rt.modelName), 'info');
@@ -2739,7 +2744,8 @@ export class Delegation {
     const own = new Set((await this.ws.state()).sessions.map((s) => s.id));
     const away = await this.away.recipient(target.id, from.sessionId, 'asker', own);
     if (away) {
-      await this.away.reportTo(target, away, text, [], false, undefined, settled);
+      // No turn ended: nothing of its branch is pushed or said.
+      await this.rt.elsewhereReports.send(target.id, away, text, [], false, undefined, settled);
       // Its relation goes unless a turn it asked for is still to be reported.
       return workToCome ? undefined : this.away.askersTold(target.id, [from.sessionId]);
     }
@@ -2845,6 +2851,7 @@ export class Delegation {
 
   /** Check the reviewed commit again at merge time. CI repairs can move the request after sign-off. */
   async mayMerge(sessionId: string, number: number, head: string): Promise<boolean> {
+    if (!(await this.rt.grantLetsMerge(sessionId, head))) return false;
     if (this.rt.reviewUnderWay(sessionId)) return false;
     // A workflow review's sign-off is the run's from its first look, whether or not Watch CI got to say so first.
     await this.adoptVerification(sessionId, number);
@@ -3720,7 +3727,7 @@ export class Delegation {
     const below = unsignedLine(raised.filter((d) => d.result.designerId !== fromId).map((d) => d.result.title));
     if (below) looks.push(below);
     // A part on another computer (shared/own-worktree.ts): its parent is told it comes back by merge_part.
-    if (a.as === 'parent' && a.branch && (await this.ws.elsewhere()).children.some((c) => c.childId === fromId && c.part)) looks.push(partElsewhereReportLine(MERGE_TOOL));
+    if (a.branch && (await this.ws.elsewhere()).children.some((c) => c.childId === fromId && c.parentId === toId && c.part)) looks.push(partElsewhereReportLine(MERGE_TOOL));
     const shown = card && looks.length ? { ...card, metadata: [card.metadata, ...looks].join('\n') } : card;
     // A pass carried up that raised no card (signed off, nothing new) is nothing to act on: it wakes nobody.
     const record = a.completion === 'record' && raised.length === 0;

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { RequestLink } from '@kestrel/agent-contract/core';
 import type { PullRequestState } from '@kestrel/agent-contract/core';
 import type { HostKind } from '@kestrel/agent-contract/core';
-import { isPullRequestState, newestRequestState, requestStatesBySession } from './request-state.ts';
+import { isPullRequestState, newestRequestBySession, newestRequestState } from './request-state.ts';
 
 const link = (number: number, state: PullRequestState | undefined, linkedAt = 1, host: HostKind = 'github'): RequestLink => ({ host, number, url: `u${number}`, branch: 'b', linkedAt, ...(state ? { state } : {}) });
 
@@ -34,14 +34,14 @@ describe('the newest linked request', () => {
 
 describe('per session', () => {
   it('groups the rows by session; a session with none is not listed', () => {
-    const states = requestStatesBySession([
+    const newest = newestRequestBySession([
       { ...link(1, 'open'), sessionId: 'a' },
       { ...link(2, 'closed'), sessionId: 'b' },
       { ...link(3, 'open'), sessionId: 'b' },
     ]);
-    expect([...states]).toEqual([
-      ['a', 'open'],
-      ['b', 'open'],
+    expect([...newest].map(([id, request]) => [id, request.number, request.state])).toEqual([
+      ['a', 1, 'open'],
+      ['b', 3, 'open'],
     ]);
   });
 

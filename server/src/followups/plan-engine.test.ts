@@ -64,10 +64,16 @@ it('gives a box one session, which checks its items one by one, and asks for no 
   // The review ran in Ask; the work the user confirmed does not stop at its first command.
   expect(d.fake.starts.at(-1)!.options.permission).toBe('auto');
   const tools = d.fake.starts.at(-1)!.options.tools;
-  expect((await tools.followupCheck({ followup: id, item: 0 })).isError).toBeFalsy();
+  const key = async (text: string) => keyOf(await rowOf(d, id), text);
+  expect(d.fake.starts.at(-1)!.prompt).toContain(`{"key":"${await key('Index')}","text":"Index"}`);
+  // The list shifts under it: the number it might have used is another of its items now, so only keys are taken.
+  const before = await rowOf(d, id);
+  await d.service.saveManual(id, { original: { title: before.title, items: before.items }, edit: { title: before.title, items: [{ text: 'Added', checked: false }, ...before.items.map(({ text, checked }) => ({ text, checked }))] }, itemOrigins: [null, 0, 1, 2] });
+  expect((await tools.followupCheck({ followup: id, item: 1 })).text).toMatch(/key/);
+  expect((await tools.followupCheck({ followup: id, item: await key('Schema') })).isError).toBeFalsy();
   await settle(d);
   expect(await started(d)).toEqual(['Database']);
-  await tools.followupCheck({ followup: id, item: 1 });
+  await tools.followupCheck({ followup: id, item: await key('Index') });
   await settle(d);
   expect(await started(d)).toEqual(['Database', 'Screen']);
   expect(choice).not.toHaveBeenCalled();
@@ -164,7 +170,7 @@ it('tries a stopped session again in a new one, and keeps the first try on the b
   const { work } = await box(d, id, 'Schema');
   expect(work.map((w) => w.id)).toEqual([first, expect.not.stringMatching(first)]);
   expect((await rowOf(d, id)).items[0]!.launchedSessionId).toBe(work[1]!.id);
-  expect(d.fake.turns.at(-1)!.text).toContain(first);
+  expect(d.fake.turns.findLast((t) => t.text.includes('Item key:'))!.text).toContain(first);
 });
 
 it('takes up a start Kestrel stopped under, once, whether or not its session was made', async () => {
@@ -279,8 +285,10 @@ it('asks a factory for a box, says when it waits on the user, and checks its ite
   expect((await box(d, id, 'Runner')).work[0]).toMatchObject({ state: 'done' });
   expect((await box(d, id, 'Runner')).work[0]).not.toHaveProperty('asked');
   expect(await started(d)).toEqual(['Screen']);
-  // Only the new session had a turn: the run's own was not woken for it.
-  expect(d.fake.turns).toHaveLength(turns + 1);
+  // The new session had a turn, and the run's own one: to judge what came back, with the request's own answer.
+  const after = d.fake.turns.slice(turns).map((t) => t.text);
+  expect(after.filter((t) => !t.includes('You orchestrate'))).toHaveLength(1);
+  expect(after.filter((t) => t.includes('You orchestrate'))[0]).toContain('"step-done"');
 });
 
 it('stops at a request that failed, sends another when tried again, and takes a later end of the first for it', async () => {

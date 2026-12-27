@@ -134,6 +134,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.checkTurn': { sessionId: 's1' },
   'session.lessonFacts': { sessionId: 's1' },
   'session.statusHere': { sessionId: 's1' },
+  'session.branch': { sessionId: 's1', push: true },
   'session.restoreBy': { sessionId: 's1', by: { sessionId: 'p1', title: 'Release' }, reason: 'one more fix' },
   'session.snapshot': { sessionId: 's1' },
   'session.details': { sessionId: 's1', section: 'pull-requests', refresh: true },
@@ -213,7 +214,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
 };
 
 /** Every operation only a desktop of the keyring may ask (Matt, 2026-11-27, and onboarding.md 19.6). */
-const DESK_ONLY = ['followups.plan', 'project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.fileCopy', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.status', 'mcp.values', 'mcp.value.set', 'mcp.value.share', 'mcp.setup', 'mcp.found', 'mcp.bring', 'mcp.cover', 'mcp.use', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
+const DESK_ONLY = ['followups.plan', 'session.branch', 'project.stash', 'job.preflight', 'job.run', 'setup.values', 'setup.values.withdraw', 'vault.poll', 'session.checkTurn', 'session.lessonFacts', 'session.statusHere', 'session.restoreBy', 'session.snapshot', 'session.details', 'session.context', 'session.files', 'session.file', 'session.document', 'session.documentPlace', 'session.raw', 'session.fileCopy', 'session.attachFile', 'session.rename', 'session.delete', 'session.role', 'session.stopReview', 'session.reviewOf', 'session.review', 'session.fork', 'session.aside', 'session.followup', 'background.stop', 'command.output', 'command.retry', 'command.stop', 'pr.prepare', 'pr.create', 'pr.mergePreview', 'pr.merge', 'node.update', 'node.settings.set', 'node.restart', 'computer.settings.set', 'computer.worktrees.remove', 'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.status', 'mcp.values', 'mcp.value.set', 'mcp.value.share', 'mcp.setup', 'mcp.found', 'mcp.bring', 'mcp.cover', 'mcp.use', 'project.change', 'project.read', 'hook.signing', 'project.fileAdd', 'project.remove', 'session.report', 'session.fold', 'session.refold', 'session.detachFold', 'session.ask', 'session.note', 'session.wait', 'session.commands', 'session.unqueue', 'session.reviewBy', 'workstream.setStatus', 'design.approved', 'factory.request', 'run.note', 'run.stop', 'run.control', 'session.terminal', 'factory.draft', 'arrival.answer', 'run.move', 'run.start', 'run.lead', 'run.ticket', 'workstream.stop', 'workstream.delete', 'workstream.removeSession', 'workstream.addSession', 'session.discardPreview', 'session.discard', 'session.draftSummary', 'session.moveToProject', 'session.diff'];
 
 describe('the operations', () => {
   it('are the ones in the spec, each saying what it maps to', () => {
@@ -457,6 +458,7 @@ describe('session.start for work delegated from another computer (worker-nodes.m
   it.each([
     [{ text: 'go', link: LINK }, 'A start that carries a link needs startId.'],
     [{ text: 'go', startId: START, from: { branch: 'b', sha: SHA40 } }, /from goes with link/],
+    [{ text: 'go', startId: START, fromBase: true }, /fromBase goes with link/],
     [{ text: 'go', startId: START, role: 'build', presetId: 'p' }, 'A role with an explicit preset needs a delegation link.'],
     [{ text: 'go', startId: START, link: { ...LINK, kind: 'handoff' } }, /link/],
     [{ text: 'go', startId: START, link: { ...LINK, depth: 99 } }, /depth/],

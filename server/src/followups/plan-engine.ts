@@ -319,8 +319,10 @@ export class PlanEngine {
     const { agent, picked } = await this.runsOn(box, project, machine?.id ?? null);
     const folder = await this.folder(row, box, machine);
     const start = this.runtime.delegation.startPlanned(row.runSessionId!, {
-      id: work.id, title: this.title(box.name), brief: boxPrompt(row, box, t.items, await this.told(t)), project, machine, agent, picked,
+      id: work.id, title: this.title(box.name), brief: boxPrompt(row, box, t.items, { ...(await this.told(t)), elsewhere: machine !== null }), project, machine, agent, picked,
       ...(folder ? { folder } : {}),
+      // Its work goes into a pull request to the base, so it holds nothing else the project's checkout is on.
+      ...(row.plan?.policy ? { fromBase: true as const } : {}),
       linked: () => this.link(t),
       validate: () => this.stillWanted(t, machine, left),
     });
@@ -336,11 +338,16 @@ export class PlanEngine {
     return ('title' in checked && checked.title) || 'A step of the followup';
   }
 
+  /** Who does Build work in a project on a computer, for work of the run that is no box of its plan. */
+  builder(project: Project, machine: string | null): Promise<{ agent: Agent; picked: PickedRun }> {
+    return this.runsOn({}, project, machine);
+  }
+
   /**
    * The agent and model of a box: the ones chosen for it, else the user's Build choice, the same on whichever computer it
    * runs; with no Build choice that can run there, what a New session starts with on that computer.
    */
-  private async runsOn(box: PlanBox, project: Project | null, machine: string | null): Promise<{ agent: Agent; picked: PickedRun }> {
+  private async runsOn(box: Pick<PlanBox, 'agent' | 'model'>, project: Project | null, machine: string | null): Promise<{ agent: Agent; picked: PickedRun }> {
     const [ui, who, offers] = await Promise.all([this.workspace.getUiState(), this.runtime.whoDoesWhat.current(), this.workspace.accountOffers.view()]);
     const start = remoteStartRun(box.agent ? { agent: box.agent } : {}, who.presets, ui, 'this computer');
     const there = machine === null ? undefined : offers[machine]?.offers;

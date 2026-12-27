@@ -8,6 +8,8 @@ import { useMemo } from 'react';
 import { SessionTicketChip } from './TicketChip.tsx';
 import { useProjectTint } from '../colours.ts';
 import { FamilyChip } from './FamilyChip.tsx';
+import { RunChip } from '../followups/plan/RunChip.tsx';
+import { useRunLedBy } from '../followups/plan/RunLine.tsx';
 import { ExternalLink, Folder, Monitor, Plug, TriangleAlert, FolderGit2 } from 'lucide-react';
 import { paneOnItsOwnScreen } from '@kestrel/agent-contract/computers';
 import { useMachineName } from '../machines.ts';
@@ -149,6 +151,7 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
   const workstreams = useApp((s) => s.workspace?.workstreams);
   const prefs = useAttentionPrefs();
   const requestTree = useMemo(() => sessionRequestTree(session, links ?? [], sessions, lookups, workstreams, prefs), [session, links, sessions, lookups, workstreams, prefs]);
+  const leadsRun = useRunLedBy(session.id) !== undefined;
   const descendantRequests = requestTree.children.length > 0;
 
   const branch = tree.tree?.branch ?? null;
@@ -162,7 +165,7 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
       {/* Line one: the title, and the pane icons. */}
       <div className="bar-line bar-line-title">
         <span className="bar-title" title={session.title}>
-          {session.title}
+          {session.title}{leadsRun && ' · Run orchestrator'}
         </span>
         <ToolsMissing detail={detail} />
         <McpServersMark detail={detail} />
@@ -203,8 +206,9 @@ export function SessionBar({ session, detail, panes, browserTitle, git, pullRequ
           after={<OutputsButton sessionId={session.id} />}
         />
       </div>
-      {/* Line two, quieter: where it works, the work it is part of (its workstream, or the sessions it started) with their requests, and its git state. Tags are in Details. */}
+      {/* Line two, quieter: the run it works for, where it works, the work it is part of (its workstream, or the sessions it started) with their requests, and its git state. Tags are in Details. */}
       <div className="bar-line bar-line-where">
+        <RunChip sessionId={session.id} />
         {machine && (
           <span className="bar-item" title={`This session runs on ${machine}. Its files, shells and agent are there; its terminal opens here`}>
             <Monitor aria-hidden />

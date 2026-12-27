@@ -11,7 +11,7 @@ import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import { type FollowupRunner, type LetGo, factoryOfFollowup, letGoOf, bookWithChange, bookWithHead, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
 import { bookWithByHand, bookWithPlan, byHandsOf, planOf, plansOf } from '../shared/followup-plan-fields.ts';
 import { byHandStands, heldBy, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
-import { EMPTY_PLAN, type ByHand, type Followup, type FollowupPlan } from '@kestrel/agent-contract/core';
+import { EMPTY_PLAN, type ByHand, type Followup, type FollowupPlan, type RunInstructions } from '@kestrel/agent-contract/core';
 import type { FollowupRuns } from './runs.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 
@@ -199,7 +199,7 @@ export class FollowupsService {
       const written = bookWithChange(bookLinkedByHand(book, row.id, current.followup.items, body, availability, now), row.id, current.followup, next, now);
       const saved = next.followupArchived && !current.followup.followupArchived ? bookPinPassedOn(written, row.id, state, now) : written;
       // A run begins with the review of its list, in the very write that names its session: never a run with no plan.
-      const begun = internal && body.review === true ? bookWithPlan(saved, row.id, planOf(saved, row.id), { ...EMPTY_PLAN, at: now }, now) : saved;
+      const begun = internal && body.review === true ? bookWithPlan(saved, row.id, planOf(saved, row.id), { ...EMPTY_PLAN, at: now, ...(body.instructions ? { instructions: body.instructions as RunInstructions } : {}) }, now) : saved;
       return { book: internal && typeof body.runner === 'string' && next.runSessionId ? bookWithRunner(begun, row.id, { session: next.runSessionId, machine: body.runner }, now) : begun, answer: next };
     });
     const latest = (await this.view()).rows.find((entry) => entry.id === row.id);
@@ -251,13 +251,19 @@ export class FollowupsService {
    * step, so nothing decided on an older look is written; the same plan back writes nothing, null takes it away.
    */
   async plan(id: string, change: (plan: FollowupPlan | null, followup: Followup) => FollowupPlan | null): Promise<FollowupPlan | null> {
+    return this.run(id, (plan, list) => ({ plan: change(plan, list), list }));
+  }
+
+  /** The same, for a change of the list and its plan together: both are stored in this one write, or neither. */
+  async run(id: string, change: (plan: FollowupPlan | null, list: Followup) => { plan: FollowupPlan | null; list: Followup }): Promise<FollowupPlan | null> {
     await this.taken();
     return this.deps.book.change((book, now) => {
       const current = followupOf(book, id);
       if (!current || current.followup.followupArchived) throw new Refused('Restore this followup before running it.');
       const before = planOf(book, id);
       const after = change(before, current.followup);
-      return { book: bookWithPlan(book, id, before, after, now), answer: after };
+      const listed = after.list === current.followup ? book : bookWithChange(book, id, current.followup, after.list, now);
+      return { book: bookWithPlan(listed, id, before, after.plan, now), answer: after.plan };
     });
   }
 

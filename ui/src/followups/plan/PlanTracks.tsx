@@ -1,19 +1,26 @@
-// The tracks of a plan side by side, each a column of boxes in order (docs/designs/kestrel.md, "The plan of a followup's
-// run"). A box is one Listing: its header is the first row, so checkboxes, names, icons and grips share one set of
+// The tracks of a plan side by side, each one card: its header, then its boxes in order with what stands between them
+// (docs/designs/kestrel.md, "The plan of a followup's run"). A box is one Listing: its header is the first row, so checkboxes, names, icons and grips share one set of
 // columns, and what stands in a checkbox's place while work runs moves nothing.
 import { useEffect, useRef } from 'react';
-import { ArrowDown, CalendarDays, ChevronRight, Factory, GripVertical, MessagesSquare, Settings2, UserRound } from 'lucide-react';
-import { ANOTHER_TRACK, boxStand, dayOf, itemStand, ownItem, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts } from '@kestrel/factories';
+import { ArrowDown, ArrowUpRight, CalendarDays, ChevronRight, Factory, GripVertical, MessagesSquare, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
+import { ANOTHER_TRACK, boxStand, NEW_TRACK, dayOf, itemStand, itemsToStart, ownItem, trackName, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanStand } from '@kestrel/factories';
 import { InboxPick } from '../../components/InboxList.tsx';
 import { Listing } from '../../components/Listing.tsx';
 import { ListingCheckbox, type RowSelection } from '../../components/ListingSelection.tsx';
 import { SelectAll } from '../../components/SelectAll.tsx';
 import { useFactories } from '../../factories/factoryData.ts';
-import { openSession, openView } from '../../route.ts';
+import { actionClick, openSession, openView } from '../../route.ts';
 import { useApp } from '../../store.ts';
 import { BoxSettings } from './BoxSettings.tsx';
 import { bridgesOf, itemPlaces, moveInto, moveToTrack, waitsOf, type Moving } from './moves.ts';
 import { StandChip, StandDot } from './PlanStand.tsx';
+import { needsId, Said, SessionLink } from './RunNeeds.tsx';
+import { ItemRequest } from './RunResults.tsx';
+import type { TermsOf } from './run-terms.ts';
+import { ReplyField, ReplySent } from './RunReply.tsx';
+import { useRunReplies } from './run-replies.ts';
+import { isWithoutChanges } from './run-work.ts';
+import { canReply, repliesTo } from './run-words.ts';
 import { inUpperHalf, type MovingWork } from './useMoving.ts';
 import type { PlanView } from './usePlan.ts';
 import type { PlanComputers } from './usePlanComputers.ts';
@@ -39,6 +46,25 @@ export interface TracksProps {
   /** An empty track the user asked for: it is part of the plan once something is in it. */
   adding: boolean;
   stopAdding: () => void;
+  /** Where each step stands, by its id. */
+  stands: ReadonlyMap<string, PlanStand>;
+  termsOf: TermsOf;
+  /** Asks what to add to a track of the run. */
+  addTo: (track: string) => void;
+  /** Asks before an item that has not started leaves the run. */
+  remove: (item: LaidItem, place: string) => void;
+}
+
+/** The run goes on and is only looked at, or added to. */
+const isGoing = (p: TracksProps): boolean => p.running && !p.editing;
+
+/** Goes to the panel of what a step asks, above the tracks. */
+function showNeeds(box: string): void {
+  const panel = document.getElementById(needsId(box));
+  panel?.scrollIntoView({ block: 'center' });
+  const folded = panel?.querySelector<HTMLElement>('.run-question > [aria-expanded=false]');
+  folded?.click();
+  (panel?.querySelector<HTMLElement>('.run-card button:not(:disabled), .run-card input') ?? panel)?.focus();
 }
 
 const free = (items: readonly LaidItem[]): LaidItem[] => items.filter((i) => !i.locked);
@@ -80,14 +106,33 @@ function Grip({ moving, of, name }: { moving: MovingWork; of: Moving; name: stri
   return <button type="button" className="icon-button inbox-row-menu plan-grip" {...moving.grip(of, name)}><GripVertical aria-hidden /></button>;
 }
 
+/** The step is the user's own work and can be done now. */
+const isYours = (p: TracksProps, box: LaidBox): boolean => p.view.needs.steps[box.id]?.needs.some((n) => n.kind === 'yours') ?? false;
+
 function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: LaidItem }) {
   const waits = waitsOf(p.view.layout, box).filter((w) => w.item === item);
   const places = p.editing && !item.locked ? itemPlaces(p.view.layout, item.key) : [];
-  const mine = !item.checked && (p.running ? item.pick === 'go' : false) && (box.by === 'you' || item.own?.stand === 'needs' || (box.open !== null && workStand(box.open, p.view.facts) === 'idle'));
+  // The first of the user's own has the button in its step's last row.
+  const isFirst = box.by === 'you' && isYours(p, box) && itemsToStart(box)[0] === item;
+  const mine = !isFirst && !item.checked && (p.running ? item.pick === 'go' : false) && (box.by === 'you' || item.own?.stand === 'needs' || (box.open !== null && workStand(box.open, p.view.facts) === 'idle'));
+  const last = p.view.needs.steps[box.id]?.reply;
+  // The end of what its session said: a question it only wrote is found here.
+  const said = last && (item.own ? item.own.session === last.session : box.work.some((w) => w.id === last.session && w.items.includes(item.key))) ? last : null;
+  const session = item.own ? item.own.session : [...box.work].reverse().find((w) => w.kind === 'session' && !w.over && w.items.includes(item.key))?.id ?? null;
+  // What still needs the user is written back to in its panel, above the tracks.
+  const hasPanel = p.view.needs.steps[box.id]?.needs.some((n) => n.session === said?.session && n.kind !== 'request') ?? false;
+  const reply = useRunReplies().get(session ?? '');
+  const result = item.checked ? p.view.needs.items[item.key]?.result ?? null : null;
+  const replied = reply?.from === 'item' && p.view.facts.sessionOf(session!)?.status === 'working' ? reply : null;
   return <li className="plan-detail">
     {item.under && <small>Under “{item.under}”</small>}
-    {item.context ? <p>{item.context}</p> : !item.under && !waits.length && <small>No more details were saved with this item.</small>}
+    {item.context ? <p>{item.context}</p> : !item.under && !waits.length && !said && !result && <small>No more details were saved with this item.</small>}
     {waits.map((w) => <small key={w.on.key}><span className="plan-todo">Waits for #{w.on.number} {w.on.text}</span>{w.why}</small>)}
+    {result && <p className="run-result-said"><strong>Result</strong>{result}</p>}
+    {said && <Said reply={said.said} session={said.session} />}
+    {said && !hasPanel && canReply(said.session, p.view.facts) && <ReplyField session={said.session} from="item" />}
+    {replied && <ReplySent session={session!} reply={replied} />}
+    {session && <div className="plan-detail-actions"><SessionLink id={session} />{item.checked && <ItemRequest view={p.view} box={box} item={item} termsOf={p.termsOf} />}</div>}
     {(places.length > 0 || mine) && <div className="plan-detail-actions">
       {places.length > 0 && <InboxPick label={`Move ${item.text}`} any="Move to…" value="" choices={places} onChange={(value) => p.moving.move({ item: item.key }, places.find((c) => c.value === value)?.move ?? null)} />}
       {mine && <button type="button" className="secondary-button small" data-plan-done={item.key} onClick={() => void p.markDone(item)}>Mark done</button>}
@@ -95,7 +140,7 @@ function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: Laid
   </li>;
 }
 
-function Item({ p, box, item, stand }: { p: TracksProps; box: LaidBox; item: LaidItem; stand: BoxStand }) {
+function Item({ p, track, box, item, stand }: { p: TracksProps; track: LaidTrack; box: LaidBox; item: LaidItem; stand: BoxStand }) {
   const { layout } = p.view;
   const expanded = p.opened.has(item.key);
   const at = itemStand(box, item, stand.stand);
@@ -119,6 +164,7 @@ function Item({ p, box, item, stand }: { p: TracksProps; box: LaidBox; item: Lai
         {!p.editing && later && <span className="inbox-meta">For later</span>}
       </button>
       {p.editing && <Grip moving={p.moving} of={{ item: item.key }} name={`#${item.number} ${item.text}`} />}
+      {isGoing(p) && !item.locked && <button type="button" className="icon-button inbox-row-menu" title="Remove from this run…" aria-label={`Remove #${item.number} ${item.text} from this run`} onClick={() => p.remove(item, `${trackName(track)} · ${box.name}`)}><Trash2 aria-hidden /></button>}
     </li>
     {expanded && <ItemDetail p={p} box={box} item={item} />}
   </>;
@@ -126,7 +172,14 @@ function Item({ p, box, item, stand }: { p: TracksProps; box: LaidBox; item: Lai
 
 function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox }) {
   const { layout, facts, act } = p.view;
-  const stand = boxStand(layout, box, facts);
+  const own = boxStand(layout, box, facts);
+  const stand: BoxStand = { ...own, stand: p.stands.get(box.id) ?? own.stand };
+  const needs = p.view.needs.steps[box.id]?.needs ?? [];
+  const asks = isGoing(p) && needs.some((n) => n.kind === 'asks' || n.kind === 'factory');
+  // Its session can be written back to, in the panel, which can start the work over too.
+  const answers = isGoing(p) && needs.some((n) => n.kind === 'open' && repliesTo(n, facts) !== null);
+  const yours = isGoing(p) && isYours(p, box) ? itemsToStart(box)[0] : undefined;
+  const nothing = box.by === 'session' && stand.stand === 'done' && isWithoutChanges(p.view.plan, box);
   const items = free(box.items);
   const settings = p.editing && p.settings === box.id;
   const place = useWorkPlace(box, p.focusYours);
@@ -145,7 +198,7 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
     return move && { move, mark: { on: `box:${box.id}`, side: upper ? 'before' : 'after' } };
   });
   const close = () => { p.setSettings(null); gear.current?.focus(); };
-  return <section className="plan-box" aria-label={box.name} data-stand={chip ? stand.stand : undefined} data-target={mark} {...drop}>
+  return <section className="plan-box" aria-label={box.name} data-plan-box={box.id} tabIndex={-1} data-stand={chip ? stand.stand : undefined} data-target={mark} {...drop}>
     {chip && (stand.stand === 'working' || stand.stand === 'needs') && <span className="working-trace" aria-hidden />}
     <Listing layout="list">
       <li className="inbox-row plan-head">
@@ -161,21 +214,30 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
       {settings && <li className="plan-detail"><BoxSettings view={p.view} box={box} computers={p.computers} move={(to) => p.moving.move({ box: box.id }, to)} done={close} /></li>}
       {chip && (stand.note || failed || stand.stand === 'room') && <li className="plan-detail plan-note" role={failed ? 'status' : undefined}>
         <small>{stand.note ?? (stand.stand === 'room' ? 'It starts by itself when a session is free.' : null)}</small>
-        {failed && <button type="button" className="secondary-button small" disabled={p.view.busy} onClick={() => void act({ do: 'retry', box: box.id })}>Try again</button>}
+        {answers ? <button type="button" className="secondary-button small" onClick={() => showNeeds(box.id)}>Reply</button> : failed && <button type="button" className="secondary-button small" disabled={p.view.busy} onClick={() => void act({ do: 'retry', box: box.id })}>Try again</button>}
       </li>}
-      {box.items.map((item) => <Item key={item.key} p={p} box={box} item={item} stand={stand} />)}
+      {box.items.map((item) => <Item key={item.key} p={p} track={track} box={box} item={item} stand={own} />)}
+      {isGoing(p) && nothing && <li className="plan-detail plan-note"><small>No code changes · No {p.termsOf(box.project).short} needed</small></li>}
+      {asks && <li className="plan-detail plan-note"><small>Waiting for your answer</small><button type="button" className="secondary-button small" onClick={() => showNeeds(box.id)}>Answer</button></li>}
+      {yours && <li className="plan-detail plan-note"><small>#{yours.number} is yours to do</small><button type="button" className="secondary-button small" data-plan-done={yours.key} aria-label={`Mark #${yours.number} done`} onClick={() => void p.markDone(yours)}>Mark done</button></li>}
+      {isGoing(p) && !next && track.id !== NEW_TRACK && <li className="inbox-row plan-item plan-add">
+        <span className="inbox-indicator"><Plus aria-hidden /></span>
+        <button type="button" className="inbox-open" aria-label={`Add work to ${trackName(track)}`} onClick={() => p.addTo(track.id)}><span className="inbox-title">Add work</span></button>
+      </li>}
     </Listing>
   </section>;
 }
 
 function TrackHead({ p, track }: { p: TracksProps; track: LaidTrack }) {
   const all = track.boxes.flatMap((b) => b.items);
-  const items = free(all);
+  const isChoosing = p.editing && free(all).length > 0;
   const wanted = all.filter((i) => i.locked || i.pick !== 'off');
+  const lead = p.running && !p.editing ? p.view.plan.orchestrators?.[track.id] : undefined;
   return <header className="plan-track-head">
-    {p.editing && items.length ? <SelectAll label={`Select track ${track.number}`} selection={{ keys: items.map((i) => i.key), state: stateOf(items) }} onChange={p.view.pick} /> : <StandDot stand={trackStand(p.view.layout, track, p.view.facts)} />}
-    <h2>Track {track.number}</h2>
-    <span>{p.editing ? `${wanted.length} of ${all.length}` : `${all.filter((i) => i.checked).length} of ${wanted.length} done`}</span>
+    <h2>{trackName(track)}</h2>
+    <span className="plan-track-count">{!isChoosing && <StandDot stand={track.boxes.some((b) => p.stands.get(b.id) === 'needs') ? 'needs' : trackStand(p.view.layout, track, p.view.facts)} />}{p.editing ? `${wanted.length} of ${all.length}` : `${all.filter((i) => i.checked).length} of ${wanted.length} done`}</span>
+    {lead && <p className="run-track-lead">{lead.state === 'refused' ? <small title={lead.why}>The run’s orchestrator has this track.</small> : lead.state === 'starting' ? <small>Starting its orchestrator…</small>
+      : <button type="button" className="link-button run-link" {...actionClick((newTab) => openSession(lead.id, newTab))}><span>Track orchestrator</span><ArrowUpRight aria-hidden /></button>}</p>}
   </header>;
 }
 
@@ -185,7 +247,7 @@ function Track({ p, track }: { p: TracksProps; track: LaidTrack }) {
     const move = moveToTrack(layout, moving, track.id);
     return move && { move, mark: { on: `end:${track.id}`, side: 'before' } };
   });
-  return <section className="plan-track" aria-label={`Track ${track.number}`}>
+  return <section className="plan-track" aria-label={trackName(track)}>
     <TrackHead p={p} track={track} />
     {track.boxes.map((box) => {
       // Between two boxes an item gets a box of its own.
@@ -200,7 +262,7 @@ function Track({ p, track }: { p: TracksProps; track: LaidTrack }) {
         <Box p={p} track={track} box={box} />
       </div>;
     })}
-    <div className="plan-track-end" data-target={p.moving.mark?.on === `end:${track.id}` ? 'before' : undefined} {...end} />
+    {p.moving.dragging && <div className="plan-track-end" data-target={p.moving.mark?.on === `end:${track.id}` ? 'before' : undefined} {...end} />}
   </section>;
 }
 
@@ -218,9 +280,9 @@ function NewTrack({ p }: { p: TracksProps }) {
   });
   const adding = p.adding;
   useEffect(() => { if (adding) ref.current?.querySelector('select')?.focus(); }, [adding]);
-  return <section ref={ref} className="plan-track" aria-label="New track" {...drop}>
-    <header className="plan-track-head"><span /><h2>New track</h2>{adding && <button type="button" className="link-button" onClick={p.stopAdding}>Cancel</button>}</header>
-    <div className="plan-empty" data-target={p.moving.mark?.on === 'new-track' ? 'in' : undefined}>
+  return <section ref={ref} className="plan-track plan-track-new" aria-label="New track" data-target={p.moving.mark?.on === 'new-track' ? 'in' : undefined} {...drop}>
+    <header className="plan-track-head"><h2>New track</h2>{adding && <button type="button" className="link-button" onClick={p.stopAdding}>Cancel</button>}</header>
+    <div className="plan-empty">
       <p>Drag work here to run it beside the other tracks.</p>
       {adding && (choices.length ? <InboxPick label="Work for the new track" any="Choose a step…" value="" choices={choices} onChange={(value) => p.moving.move({ box: value }, choices.find((c) => c.value === value)?.move ?? null)} />
         : <p>Every step has a track of its own already.</p>)}

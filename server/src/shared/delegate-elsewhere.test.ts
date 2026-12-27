@@ -15,6 +15,7 @@ import {
   notReached,
   parentLinks,
   reportVerdict,
+  withPartElsewhere,
   startLine,
   stoppedLine,
   stoppedPhrase,
@@ -175,6 +176,25 @@ describe('the records each computer keeps', () => {
     expect(reportVerdict(after, MINI.id, report)).toEqual({ deliver: false, already: true });
     expect(reportVerdict(record, NODE.id, report)).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
     expect(reportVerdict(record, MINI.id, { ...report, toId: 'someone' })).toEqual({ deliver: false, refusal: NOBODY_TO_TELL });
+  });
+
+  it('keeps the branch any report names with the part it is of, and only from the computer that has it', () => {
+    const part = { intoId: 'p1', from: { branch: 'lead', sha: 'a'.repeat(40) }, branch: 'part', head: 'a'.repeat(40), pushed: true };
+    const branch = { name: 'part', sha: 'b'.repeat(40), pushed: false };
+    const child = { ...CHILD, childId: 'c1', parentId: 'p1', machine: MINI, part };
+    const told = (toId: string, as: 'asker' | 'waiter', machine = MINI) => reportVerdict(withExpect(withChild(NO_ELSEWHERE, child), { ...EXPECT, targetId: 'c1', whoId: toId, as, machine }), machine.id, { reportId: 'r1', fromId: 'c1', toId, as, text: 'done', branch });
+    for (const verdict of [told('p1', 'asker'), told('p1', 'waiter'), told('someone', 'asker')]) {
+      expect(verdict).toMatchObject({ deliver: true, record: { children: [{ parentId: 'p1', part: { ...part, head: branch.sha, pushed: false } }] } });
+    }
+    expect(told('p1', 'asker', NODE)).toMatchObject({ deliver: true, record: { children: [{ part }] } });
+  });
+
+  it('keeps a head reported while an earlier one was being merged', () => {
+    const [old, newer] = ['a'.repeat(40), 'b'.repeat(40)];
+    const part = { intoId: 'p1', from: { branch: 'lead', sha: old }, branch: 'part', head: old, pushed: true };
+    const record = withChild(NO_ELSEWHERE, { ...CHILD, part: { ...part, head: newer } });
+    const merge = { status: 'merged' as const, head: old, into: old, at: 1 };
+    expect(withPartElsewhere(record, CHILD.childId, { ...part, merge })?.children[0]?.part).toEqual({ ...part, head: newer, merge });
   });
 
   it('accepts an asker\'s or waiter\'s report once, and the expectation goes with it', () => {

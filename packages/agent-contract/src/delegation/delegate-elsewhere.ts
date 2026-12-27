@@ -485,9 +485,12 @@ export function asElsewhereRecord(raw: unknown): ElsewhereRecord {
   return { ...(releases.length ? { releases } : {}), ...(left.length ? { left } : {}), ...(removals.length ? { removals } : {}), ...(leadOutbox.length ? { leadOutbox } : {}), ...(leadDelivered.length ? { leadDelivered } : {}), ...(answeredFactory.length ? { answeredFactory } : {}), ...(ticketOutbox.length ? { ticketOutbox } : {}), ...(ticketAnswers.length ? { ticketAnswers } : {}), children: children.slice(-ELSEWHERE_MAX), parents: parents.slice(-ELSEWHERE_MAX), listeners: listeners.slice(-ELSEWHERE_MAX), expects: expects.slice(-ELSEWHERE_MAX), outbox: boundOutbox(outbox), delivered };
 }
 
+/** What its last report said of its branch: a merge that was under way when that came leaves it. */
+const reportedOf = (part: PartElsewhere | undefined): Partial<PartElsewhere> => (part?.head ? { head: part.head, ...(part.branch ? { branch: part.branch } : {}), ...(part.pushed !== undefined ? { pushed: part.pushed } : {}) } : {});
+
 /** `record` with a part's record changed (how a merge went); the same record when there is no such part. */
 export const withPartElsewhere = (record: ElsewhereRecord, childId: string, part: PartElsewhere): ElsewhereRecord | null =>
-  record.children.some((c) => c.childId === childId && c.part) ? { ...record, children: record.children.map((c) => (c.childId === childId ? { ...c, part } : c)) } : null;
+  record.children.some((c) => c.childId === childId && c.part) ? { ...record, children: record.children.map((c) => (c.childId === childId ? { ...c, part: { ...part, ...reportedOf(c.part) } } : c)) } : null;
 
 /**
  * The sessions as a window draws them, each part on another computer with where it stands (`part`, by `partState`
@@ -576,8 +579,11 @@ export const NOBODY_TO_TELL = 'No session here started, asked or waits on that s
  */
 export function reportVerdict(record: ElsewhereRecord, device: string, a: { reportId: string; fromId: string; toId: string; as: ReportAs; text: string; asks?: readonly string[]; waitId?: string; branch?: ReportedBranch }): ReportVerdict {
   if (record.delivered.includes(a.reportId)) return { deliver: false, already: true };
+  // Its branch and head are kept with a part this computer started there, whoever here the report is for, so `merge_part`
+  // fetches exactly that commit (shared/own-worktree.ts). It is a fact of the part: who may merge it stays as it was.
+  const branched = (c: ChildElsewhere): ChildElsewhere => (a.branch && c.part && c.childId === a.fromId && c.machine.id === device ? { ...c, part: withReportedBranch(c.part, a.branch) } : c);
   const waitNamed = (e: ExpectElsewhere) => a.waitId !== undefined && e.as === 'waiter' && e.waitId === a.waitId && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device;
-  const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, ...(next.expects.some(waitNamed) ? { expects: next.expects.filter((e) => !waitNamed(e)) } : {}), delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
+  const done = (next: ElsewhereRecord): ReportVerdict => ({ deliver: true, record: { ...next, children: a.branch ? next.children.map(branched) : next.children, ...(next.expects.some(waitNamed) ? { expects: next.expects.filter((e) => !waitNamed(e)) } : {}), delivered: [...next.delivered, a.reportId].slice(-DELIVERED_MAX) } });
   if (a.as === 'parent') {
     const child = record.children.find((c) => c.childId === a.fromId && c.parentId === a.toId && c.machine.id === device);
     if (!child) {
@@ -585,8 +591,7 @@ export function reportVerdict(record: ElsewhereRecord, device: string, a: { repo
       const approved = record.expects.some((e) => e.as === 'fold' && e.targetId === a.fromId && e.whoId === a.toId && e.machine.id === device);
       return approved ? done(record) : { deliver: false, refusal: NOBODY_TO_TELL };
     }
-    // A part's report names its branch and head: kept, so `merge_part` fetches exactly that commit (shared/own-worktree.ts).
-    return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text, ...(c.part && a.branch ? { part: withReportedBranch(c.part, a.branch) } : {}) } : c)) });
+    return done({ ...record, children: record.children.map((c) => (c === child ? { ...c, lastReport: a.text } : c)) });
   }
   // Whether that session started the other is checked before this (Delegation.feedbackFromElsewhere): it may be a link here.
   if (a.as === 'feedback') return done(record);

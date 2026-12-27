@@ -33,6 +33,13 @@ export interface PRWorkflowRecord extends Omit<PRWorkflowProgress, 'repair'> {
   endedByUserAt?: number;
   /** Started or resumed over Kestrel Connect: its Mark session complete touches only what that device may (runtime.ts). */
   connectGuard?: true;
+  /** Started by what the user granted a followup's run, and only as long as they do: the followup and the combination it opens. */
+  grant?: RunGrant;
+}
+
+export interface RunGrant {
+  followup: string;
+  combine: string;
 }
 
 /** A row of the built-in pull request workflow. */

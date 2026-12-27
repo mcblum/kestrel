@@ -606,7 +606,13 @@ export class ConnectDispatcher {
   /** The state as GET /api/state gives it, with the seen record as GET /api/seen gives it. */
   private async stateAnswer(): Promise<StateAnswer> {
     const ws = this.deps.workspace;
-    const [state, allSeen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView, scopesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view(), ws.scopes.view()]);
+    const [whole, allSeen, view, orders, colours, heads, book, jobs, workflowsView, factoriesView, scopesView] = await Promise.all([ws.state(), ws.seen.view(), ws.view(), ws.arrangement.orders(), this.deps.runtime.colours.current(), ws.account.heads(), ws.arrangement.book(), this.deps.runtime.jobActions?.accountView(), this.deps.runtime.workflows.view(), this.deps.runtime.factories.view(), ws.scopes.view()]);
+    // No phone draws the end of a worker's reply: it reads the conversation.
+    const state: WorkspaceState = { ...whole, sessions: whole.sessions.map((s) => {
+      if (!s.lastReply) return s;
+      const { lastReply: _reply, ...rest } = s;
+      return rest;
+    }) };
     // The pins in sight in the window's view, in the account's order: a pinned session of another computer is listed too.
     // The sidebar's orders and colours are the account's arrangement, so a phone draws the same sidebar, and so are the
     // archives: those of other computers' sessions it would not learn from their sleeping computer, and why one was set back.

@@ -6,13 +6,15 @@
 // What a review came to is read from its session, never from a timer: when its turn is over and no plan was accepted, the
 // review failed and says why. Every write goes through `FollowupsService.plan`, on the plan as the book has it then.
 import { randomUUID } from 'node:crypto';
-import { EMPTY_PLAN, Refused, statusOf, type Followup, type FollowupPlan, type SessionView } from '@kestrel/agent-contract/core';
+import { EMPTY_PLAN, Refused, RUN_AUTHORITIES, statusOf, type Followup, type FollowupPlan, type RunInstructions, type SessionView } from '@kestrel/agent-contract/core';
 import type { ToolResult } from '@kestrel/agent-contract';
-import { asPlanAsk, changePlan, isRunning, itemsToPlan, planFromProposal, reviewContext, dayOf, type FollowupRow, type PlanAsk, type PlanFacts, type PlanSession, type PlanSessionOf } from '@kestrel/factories';
+import { asPlanAsk, changeRun, DEFAULT_POLICY, isRunning, itemsToPlan, planFromProposal, planSessionOf, policyFromReview, reviewContext, runInstructions, dayOf, type FollowupRow, type PlanAsk, type PlanFacts, type PlanSession, type PlanSessionOf, type RunChange, type RunState } from '@kestrel/factories';
+import { usualRunInstructions } from './run-instructions.ts';
 import { Runner } from '../background/runner.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
-import { checkComputers, checkPlaces, checkSettings, planComputers, planWorld, settingsHere } from './plan-places.ts';
+import { outlineFits } from '../shared/account-followups.ts';
+import { checkComputers, checkPlaces, checkSettings, checkWords, planComputers, planWorld, settingsHere } from './plan-places.ts';
 import type { FollowupRuns } from './runs.ts';
 import type { FollowupsService } from './service.ts';
 
@@ -24,12 +26,14 @@ export const PLAN_STARTS_ITS_OWN = 'Kestrel starts the work of this plan itself,
 export const REVIEW_NO_PLAN = 'The agent finished without proposing a plan. Open its session to see what it said.';
 export const REVIEW_DID_NOT_START = 'The review did not start. Try again.';
 
+export const LIST_IS_FULL = 'This list is as long as a followup can be. Finish or remove some items first.';
+
 const SETTLE_MS = 100;
 
 /** Every session of the account as a plan reads it, archived ones too. */
 export async function planSessions(workspace: Pick<Workspace, 'view'>): Promise<PlanSessionOf> {
   const view = await workspace.view();
-  const seen = (sessions: readonly SessionView[], archived: boolean): [string, PlanSession][] => sessions.map((s) => [s.id, { status: statusOf(s), archived }]);
+  const seen = (sessions: readonly SessionView[], archived: boolean): [string, PlanSession][] => sessions.map((s) => [s.id, planSessionOf(s, archived)]);
   const known = new Map([...seen(view.archived.sessions, true), ...seen(view.sessions, false)]);
   return (id) => known.get(id) ?? null;
 }
@@ -66,10 +70,10 @@ export class FollowupPlans {
   }
 
   /** What the reviewing agent is told. Refused when the list has nothing to plan. */
-  async brief(row: FollowupRow): Promise<string> {
+  async brief(row: FollowupRow, instructions: RunInstructions): Promise<string> {
     const { sessionOf } = await this.facts(row);
     if (!itemsToPlan(row, sessionOf).length) throw new Refused(NOTHING_TO_RUN);
-    return reviewContext(row, (await planWorld(this.runtime, this.workspace, row)).places, sessionOf, dayOf(Date.now()));
+    return reviewContext(row, (await planWorld(this.runtime, this.workspace, row)).places, sessionOf, dayOf(Date.now()), instructions);
   }
 
   /** Runs `work` with the review marked as being asked, so nothing reads its session's earlier end as this review's. */
@@ -102,18 +106,23 @@ export class FollowupPlans {
         wanted(current);
         const next = made(followup);
         checkPlaces(next, world);
-        return { ...next, ...(computers?.length ? { computers } : {}) };
+        // What the user asked of the run is read from the plan as it was started, never from what the agent hands in.
+        return { ...next, ...(current?.instructions ? { instructions: current.instructions } : {}), policy: current?.instructions ? policyFromReview(raw.policy, current.instructions) : DEFAULT_POLICY, ...(computers?.length ? { computers } : {}) };
       });
       const boxes = Object.keys(plan!.boxes).length;
-      return { text: `The plan is saved: ${boxes} ${boxes === 1 ? 'step' : 'steps'} in ${Object.keys(plan!.tracks).length} ${Object.keys(plan!.tracks).length === 1 ? 'track' : 'tracks'}. The user looks at it now. Nothing starts until they confirm it. Say in two or three sentences how you grouped the work, then end your turn.` };
+      const notes = plan!.policy?.notes?.length ? ` About the run: ${plan!.policy.notes.join(' ')}` : '';
+      return { text: `The plan is saved: ${boxes} ${boxes === 1 ? 'step' : 'steps'} in ${Object.keys(plan!.tracks).length} ${Object.keys(plan!.tracks).length === 1 ? 'track' : 'tracks'}. The user looks at it now. Nothing starts until they confirm it.${notes} Say in two or three sentences how you grouped the work, then end your turn.` };
     } catch (error) {
       if (error instanceof Refused) return { isError: true, text: error.message };
       throw error;
     }
   }
 
-  /** One thing asked of a plan by the user. `mayStart`: throws when the device that asks may start nothing here. */
-  async ask(id: string, raw: unknown, mayStart: () => Promise<unknown> = async () => undefined): Promise<void> {
+  /**
+   * One thing asked of a plan by the user. `mayStart`: throws when the device that asks may start nothing here. `guard`:
+   * throws when the plan, as the write finds it, may not be changed like this.
+   */
+  async ask(id: string, raw: unknown, mayStart: () => Promise<unknown> = async () => undefined, guard: (plan: FollowupPlan) => void = () => undefined): Promise<void> {
     const given: PlanAsk = asPlanAsk(raw);
     if (given.do === 'hold') return this.lists.holdByHand(id, given.item, given.attempt);
     if (given.do === 'release') return this.lists.releaseByHand(id, given.item, given.attempt);
@@ -123,30 +132,67 @@ export class FollowupPlans {
       case 'cancel': return this.cancel(row);
       case 'review':
         await mayStart();
-        return this.reviewAgain(row);
+        return this.reviewAgain(row, given.instructions);
       case 'resume':
         await mayStart();
         return this.runs.revive(row);
+      case 'combine':
+        await mayStart();
+        if (given.items && !given.items.length) throw new Refused('Choose at least one item.');
+        await this.runs.revive(row);
+        await this.runs.combiner.combine(id, { project: given.project, track: given.track ?? null, ...(given.items ? { items: given.items } : {}) }, 'user');
+        return;
       case 'start': case 'retry':
         await mayStart();
         break;
+      case 'restore':
+        // Put back as it was, it may start at once, as it would have.
+        if (given.pick === 'go') await mayStart();
+        break;
+      case 'policy':
+        // Another device may take authority back at any time, and give it only where it may start work.
+        if (RUN_AUTHORITIES.some((a) => given.set[a])) await mayStart();
+        break;
+      case 'add': case 'add-track':
+        if (given.start) await mayStart();
+        break;
       default:
     }
-    const needsWorld = given.do === 'box' || given.do === 'computers' || given.do === 'start';
-    const [world, facts] = await Promise.all([needsWorld ? planWorld(this.runtime, this.workspace, row) : null, this.facts(row)]);
-    const asked: PlanAsk = given.do === 'box' ? { ...given, set: settingsHere(given.set, world!.projects) } : given;
-    const change = (plan: FollowupPlan | null, followup: Parameters<typeof changePlan>[1]): FollowupPlan => {
-      if (!plan) throw new Refused('This followup has no plan yet. Run the list first.');
-      if (asked.do === 'box') checkSettings(asked.set, plan.boxes[asked.box], world!);
-      if (asked.do === 'computers') checkComputers(asked.computers, plan.computers, world!);
-      return changePlan(plan, followup, asked, { ...facts, mint: randomUUID, ...(world ? { canTake: world.canTake } : {}) });
-    };
-    if (asked.do === 'start' || asked.do === 'retry') {
+    const change = await this.changeOf(row, given, guard);
+    const asked = given;
+    if (asked.do === 'start' || asked.do === 'retry' || ((asked.do === 'add' || asked.do === 'add-track') && asked.start)) {
       // What cannot be confirmed is refused before anything is touched; its session is there before anything is confirmed.
       change(row.plan, row);
       await this.runs.revive(row);
     }
-    await this.lists.plan(id, change);
+    await this.lists.run(id, change);
+  }
+
+  /** Whether a change could be made now, with nothing written: throws why not. */
+  async check(id: string, asked: RunChange): Promise<void> {
+    const row = await this.row(id);
+    (await this.changeOf(row, asked))(row.plan ?? null, row);
+  }
+
+  /** The write of a change, everything it names looked up beforehand. */
+  private async changeOf(row: FollowupRow, given: RunChange, guard: (plan: FollowupPlan) => void = () => undefined): Promise<(plan: FollowupPlan | null, list: Followup) => RunState> {
+    checkWords(given);
+    const adds = given.do === 'add' || given.do === 'add-track';
+    const needsWorld = given.do === 'box' || given.do === 'computers' || given.do === 'start' || (adds && (given.start || given.project != null));
+    const [world, facts] = await Promise.all([needsWorld ? planWorld(this.runtime, this.workspace, row) : null, this.facts(row)]);
+    const asked: RunChange = given.do === 'box' ? { ...given, set: settingsHere(given.set, world!.projects) }
+      : adds && given.project != null ? { ...given, project: settingsHere({ project: given.project }, world!.projects).project! } : given;
+    return (plan, list) => {
+      if (!plan) throw new Refused('This followup has no plan yet. Run the list first.');
+      guard(plan);
+      if (asked.do === 'box') checkSettings(asked.set, plan.boxes[asked.box], world!);
+      if ((asked.do === 'add' || asked.do === 'add-track') && asked.project != null) checkSettings({ project: asked.project }, undefined, world!);
+      if (asked.do === 'computers') checkComputers(asked.computers, plan.computers, world!);
+      const next = changeRun(plan, list, asked, { ...facts, mint: randomUUID, ...(world ? { canTake: world.canTake } : {}) });
+      // Too large for one record, the list would leave the account's other computers.
+      if (next.list.items.length > list.items.length && outlineFits(row.id, list) && !outlineFits(row.id, next.list)) throw new Refused(LIST_IS_FULL);
+      return next;
+    };
   }
 
   private async cancel(row: FollowupRow): Promise<void> {
@@ -157,14 +203,17 @@ export class FollowupPlans {
     await this.runtime.stop(row.runSessionId!);
   }
 
-  private async reviewAgain(row: FollowupRow): Promise<void> {
+  private async reviewAgain(row: FollowupRow, own: string | null | undefined): Promise<void> {
     if (row.plan!.state === 'reviewing') return;
     if (isRunning(row.plan!)) throw new Refused('Work of this plan has started, so it is not reviewed again. Change the plan instead.');
     await this.whileAsking(row.id, async () => {
-      const brief = await this.brief(row);
+      const before = row.plan!.instructions;
+      // What was written for this run stays with it; a default is read again, since nothing was confirmed by it yet.
+      const instructions = runInstructions(own === undefined ? (before?.from === 'run' ? before.text : null) : own, await usualRunInstructions(this.workspace.settings));
+      const brief = await this.brief(row, instructions);
       await this.lists.plan(row.id, (plan) => {
         if (plan && isRunning(plan)) throw new Refused('Work of this plan has started, so it is not reviewed again. Change the plan instead.');
-        return { ...EMPTY_PLAN, at: Date.now(), ...(plan?.computers ? { computers: plan.computers } : {}) };
+        return { ...EMPTY_PLAN, at: Date.now(), instructions, ...(plan?.computers ? { computers: plan.computers } : {}) };
       });
       await this.runs.reviewIn(row, brief).catch(async (error: unknown) => {
         await this.failed(row.id, error instanceof Refused ? error.message : REVIEW_DID_NOT_START);

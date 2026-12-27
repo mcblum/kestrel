@@ -1,0 +1,149 @@
+/* A run while it goes on (#/followup/<id>): what needs the user, the form that adds work, and what else stands around
+   the tracks of plan.css. */
+.kestrel .run-needs { display: grid; gap: 12px; min-width: 0; }
+.kestrel .run-need:focus-visible, .kestrel .plan-box:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
+/* Inside its track's card. */
+.kestrel .plan-box:focus-visible { outline-offset: -2px; }
+.kestrel .run-need:focus:not(:focus-visible), .kestrel .plan-box:focus:not(:focus-visible) { outline: 0; }
+.kestrel .run-need[data-stand=needs] { border-color: color-mix(in srgb, var(--s-amber) 45%, var(--s-line)); }
+.kestrel .run-need > .status-dot { justify-self: center; margin-top: 6px; }
+.kestrel .run-need > svg.run-stopped { color: light-dark(#b33832, #ed8b84); }
+.kestrel .run-need > div { min-width: 0; }
+.kestrel .run-need > .plan-panel-actions { align-self: center; gap: 6px 12px; }
+.kestrel .run-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--s-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.kestrel .run-link { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 260px; padding: 0; font-size: 12px; }
+.kestrel .run-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kestrel .run-link > svg { flex: none; width: 12px; height: 12px; }
+.kestrel .run-question { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 30px; margin-top: 4px; }
+.kestrel .run-question > strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.kestrel .run-question > button { flex: none; }
+.kestrel .run-card { min-width: 0; margin-top: 8px; }
+.kestrel .run-card .card-bare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.kestrel .run-receipt { display: flex; align-items: center; gap: 8px; margin: 0; padding-inline: calc(var(--listing-inset) + 1px); color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .run-receipt > svg { flex: none; width: 14px; height: 14px; }
+/* The end of a reply: enough to see what it asks, with its session a click away. */
+.kestrel .run-said { max-height: 180px; overflow-y: auto; margin-top: 4px; font-size: 12px; color: var(--s-ink); overflow-wrap: anywhere; }
+
+/* Beside Send reply, as Cancel request is beside Submit. */
+.kestrel .run-again { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 30px; }
+.kestrel .run-again > .link-button { padding: 0; font-size: 12px; }
+.kestrel .run-card .interaction-card-actions > button { white-space: nowrap; }
+.kestrel .plan-detail > .run-receipt { padding-inline: 0; }
+
+.kestrel .run-add > .plan-settings > strong { font-weight: 600; line-height: 20px; }
+.kestrel .run-add .form-control { width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+.kestrel .run-add textarea.form-control { resize: vertical; }
+.kestrel .run-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 12px; }
+
+.kestrel .plan-page > .plan-uses { padding-inline: calc(var(--listing-inset) + 1px); color: var(--s-muted); font-size: 12px; }
+.kestrel .plan-page > .plan-uses small { font-size: 12px; }
+.kestrel .plan-outside .link-button { margin-inline-start: 8px; }
+.kestrel .plan-add .inbox-title { font-weight: 500; }
+/* Its own row of the last step: the plus stands under the marks, the words under the numbers. */
+.kestrel .plan-item.plan-add > .inbox-open { display: block; }
+.kestrel .run-need[data-stand=stopped] > div:not(.plan-panel-actions) { display: flex; flex-wrap: wrap; }
+
+/* A session's card inside its panel, which is its frame already. */
+.kestrel .run-card .card-bare .decision-box { margin: 0; padding: 0; border: 0; background: none; }
+.kestrel .run-card .choice-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; margin: 0; }
+.kestrel .plan-panel .run-said p { margin: 0; color: inherit; }
+.kestrel .plan-panel .run-said p + p { margin-top: 6px; }
+.kestrel .plan-panel .run-said strong { margin: 0; }
+
+/* Removing an item is undone with a click, so its dialog has the app's own primary action, not the merge's green. */
+.pr-merge-dialog.run-remove .pr-merge-emblem { background: var(--s-soft); color: var(--s-ink); }
+.pr-merge-dialog.run-remove .pr-merge-actions :is(.split-button button, .pr-merge-confirm) { background: var(--s-ink); color: var(--s-bg); border-color: var(--s-ink); }
+.pr-merge-dialog.run-remove .pr-merge-actions .split-button button:last-child { border-inline-start-color: color-mix(in srgb, var(--s-bg) 45%, var(--s-ink)); }
+.pr-merge-dialog.run-remove .pr-merge-body p + p { margin-top: 8px; }
+.pr-merge-dialog.run-remove .pr-merge-body p { overflow-wrap: anywhere; }
+
+/* A link that opens something in place turns its mark. */
+.kestrel .run-reveal { display: inline-flex; align-items: center; gap: 4px; padding: 0; font-size: 12px; white-space: nowrap; }
+.kestrel .run-reveal svg { width: 13px; height: 13px; flex: none; }
+.kestrel .run-reveal[aria-expanded=true] svg { rotate: 90deg; }
+.kestrel .plan-panel > .run-reveal { align-self: center; }
+.kestrel .run-activity { grid-column: 2 / -1; list-style: none; display: grid; gap: 6px; margin: 8px 0 0; padding: 10px 0 0; border-top: 1px solid var(--s-line); color: var(--s-muted); font-size: 12px; }
+.kestrel .run-activity li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.kestrel .run-activity li > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Finished work, a panel for each pull request it goes into. */
+.kestrel .run-works > .page-section-header { padding-inline: calc(var(--listing-inset) + 1px); }
+.kestrel .run-work:focus { outline: 0; }
+.kestrel .run-work:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
+.kestrel .run-work > svg.run-stopped { color: light-dark(#b33832, #ed8b84); }
+.kestrel .run-work-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.kestrel .run-work-head > strong { font-weight: 600; overflow-wrap: anywhere; }
+.kestrel .run-work-head > span { display: inline-flex; align-items: center; gap: 6px; }
+.kestrel .run-work-text > p { margin-top: 2px; color: var(--s-muted); font-size: 12px; }
+.kestrel .run-work > .plan-panel-actions { align-self: center; gap: 6px 12px; }
+.kestrel .run-blocks { grid-column: 2 / -1; list-style: none; display: grid; gap: 4px; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.kestrel .run-blocks li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.kestrel .run-blocks li > span { min-width: 0; overflow-wrap: anywhere; }
+.kestrel .run-work-reply { grid-column: 2 / -1; min-width: 0; }
+/* The list reaches the panel's edges, so its rows keep the inset every listing has. */
+.kestrel .run-work-list { grid-column: 1 / -1; min-width: 0; margin: 8px calc(-1 * var(--listing-inset)) -12px; border-top: 1px solid var(--s-line); border-radius: 0 0 9px 9px; overflow: clip; }
+.kestrel .run-work-list > .listing-controls { margin: 0; }
+.kestrel .run-source:last-child { border-bottom: 0; }
+.kestrel .run-cells { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24%) minmax(120px, 22%); align-items: center; gap: 4px 16px; min-width: 0; }
+.kestrel .run-cells .inbox-title { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.kestrel .run-cells .inbox-title > svg { flex: none; width: 12px; height: 12px; }
+.kestrel .run-cells .inbox-open:hover .inbox-title { text-decoration: none; }
+.kestrel .run-cells code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s-muted); font-size: 11px; background: none; padding: 0; }
+.kestrel .run-still { cursor: default; }
+.kestrel .run-cell-note { display: flex; min-width: 0; color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .run-cell-note[data-tone=red] { color: light-dark(#b33832, #ed8b84); }
+.kestrel .run-none { padding: 12px var(--listing-inset); list-style: none; }
+
+/* What became of each item. */
+.kestrel .run-result { padding-block: 12px; align-items: start; }
+.kestrel .run-result > :first-child { margin-top: 5px; }
+.kestrel .run-result-cells { grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(148px, 20%) minmax(110px, 16%); align-items: start; gap: 6px 20px; min-width: 0; font-size: 13px; padding-inline-start: var(--inbox-open-padding); }
+.kestrel .run-result-cells strong { font-weight: 600; overflow-wrap: anywhere; }
+.kestrel .run-result-cells strong > .plan-number { margin-inline-end: 6px; font-weight: 400; }
+.kestrel .run-result-cells p { margin: 3px 0 0; color: var(--s-muted); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kestrel .run-result-cells small { color: var(--s-muted); font-size: 12px; }
+.kestrel .run-result-owner { display: grid; justify-items: start; gap: 2px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .run-result-owner > code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; color: var(--s-muted); font-size: 11px; }
+.kestrel .run-result-request { display: grid; justify-items: end; text-align: end; min-width: 0; }
+.kestrel .run-result-request .run-link { max-width: 100%; }
+.kestrel .run-result-said > strong { margin-inline-end: 8px; font-weight: 600; }
+
+/* How the run works. What lets agents reach outside the user's computers has the colour of what needs a look. */
+.kestrel .run-policy[data-granting] { border-color: color-mix(in srgb, var(--s-amber) 52%, var(--s-line)); }
+.kestrel .run-policy dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 12px 0 0; }
+.kestrel .run-policy dt { color: var(--s-muted); }
+.kestrel .run-policy dd { display: grid; justify-items: start; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.kestrel .run-policy dd[data-authority] > span { font-weight: 600; }
+.kestrel .run-policy dd > .form-control { width: 100%; max-width: 420px; height: 30px; font-size: 12px; }
+.kestrel .run-policy dl[data-changing] dt { line-height: 30px; }
+.kestrel .run-notes { margin: 12px 0 0; padding-inline-start: 18px; font-size: 12px; overflow-wrap: anywhere; }
+.kestrel .run-notes li + li { margin-top: 4px; }
+.kestrel .run-grant { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; }
+.kestrel .run-grant > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--s-amber); }
+.kestrel .run-grant > strong { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+
+.kestrel .run-track-lead { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--s-muted); }
+
+/* The pages where a run's instructions are written. */
+.kestrel .run-text textarea.form-control { width: 100%; max-width: none; height: auto; box-sizing: border-box; padding-block: 9px; resize: vertical; line-height: 1.55; font-weight: 400; }
+.kestrel .run-text .page-section > p, .kestrel .run-words > p { margin: 0; color: var(--s-muted); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* In Settings the built-in text belongs to the row above it, not to a setting of its own. */
+.kestrel .run-text-setting { display: grid; gap: 12px; }
+.kestrel .run-text-setting .page-section .page-section-header > h2 { font-size: 12px; font-weight: 500; }
+.kestrel .run-text-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+@container (max-width: 800px) {
+  .kestrel .run-work { grid-template-columns: var(--listing-check) minmax(0, 1fr); }
+  .kestrel .run-work > .plan-panel-actions, .kestrel .run-policy > .plan-panel-actions { grid-column: 2; justify-self: start; }
+  .kestrel .run-policy { grid-template-columns: var(--listing-check) minmax(0, 1fr); }
+  .kestrel .run-result-cells { grid-template-columns: minmax(0, 1fr) auto; }
+  .kestrel .run-result-cells > :first-child { grid-column: 1 / -1; }
+}
+@container (max-width: 620px) {
+  .kestrel .run-policy dl, .kestrel .run-cells { grid-template-columns: minmax(0, 1fr); }
+  .kestrel .run-policy dl { gap: 2px; }
+  .kestrel .run-policy dd { margin-bottom: 8px; }
+  .kestrel .run-cells > :not(:first-child) { padding-inline-start: var(--inbox-open-padding); }
+  .kestrel .run-summary { grid-template-columns: var(--listing-check) minmax(0, 1fr); }
+  .kestrel .plan-panel > .run-reveal { grid-column: 2; justify-self: start; }
+}

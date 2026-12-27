@@ -11,7 +11,8 @@ import { rollupLabel } from './useRowDot.ts';
 //     chevron folds the sessions under it; folded, the row carries one dot for each kind of state
 //     among its sessions (working, then waiting on you, then new), and unfolded the lead's own.
 //     The workstream's own things are the two buttons at the row's end: ↗ its page, … its menu
-//     (Rename there renames the workstream, on the second line).
+//     (Rename there renames the workstream, on the second line). Where the lead runs a followup, the second line is the
+//     way to the run and how it stands instead (followups/plan/RunLine.tsx), and ↗ opens the run's page.
 //     After the lead's marks, the count of the open requests of the sessions under it
 //     (shared/brought-in-requests.ts), so a folded workstream cannot hide one that needs you.
 //   - Under it, joined by the parent-to-child line, are the sessions the lead started (each with
@@ -44,7 +45,7 @@ import { COMPLETED_PAGE, completedListed } from '@kestrel/navigation';
 import { byWorkstreamRecency, delegatedText, isComplete, workstreamShape, workstreamSummary } from '@kestrel/agent-contract/delegation';
 import { WORKSTREAM_MIME } from '../labels.ts';
 import { cardTrigger } from '../hoverCardState.ts';
-import { openSession, openView, type Route } from '../route.ts';
+import { activeRoute, openSession, openView, type Route } from '../route.ts';
 import { actions, useApp } from '../store.ts';
 import { tabActions, useSessionOrder, useTabs } from '../tabsStore.ts';
 import { CompletedSwitch, Heading, useSectionOpen } from './SidebarHeading.tsx';
@@ -58,6 +59,7 @@ import { listedWorkstreams, type WorkstreamHomes } from '@kestrel/navigation';
 import { SESSION_MIME } from '../labels.ts';
 import { openPath, pathStep } from './sidebarPath.ts';
 import { rowDotClass, waitsClass } from './useRowDot.ts';
+import { RunLine, useRunLedBy } from '../followups/plan/RunLine.tsx';
 import { useBroughtIn } from '../broughtIn.ts';
 import { BroughtInMark } from './BroughtInRequests.tsx';
 import { workstreamRequestsDescription } from '@kestrel/code-review';
@@ -113,7 +115,9 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
   // The row stands for the lead's conversation: it is the highlighted row when that was opened from
   // here (or the workstream's page is open), and only marks it as open when it was opened elsewhere.
   const leadOpen = lead !== undefined && activeId === lead.id;
-  const state = onPage || (leadOpen && viaReference) ? ' active' : leadOpen ? ' open-elsewhere' : '';
+  const run = useRunLedBy(shape.leadId);
+  const onRun = useTabs((v) => { const view = activeRoute(v)?.view; return run !== undefined && view?.kind === 'followup' && view.id === run.id; });
+  const state = onPage || onRun || (leadOpen && viaReference) ? ' active' : leadOpen ? ' open-elsewhere' : '';
   // The workstream's own colour, if it has one: its icon and the connectors to its immediate children (colours.ts).
   const tint = useWorkstreamTint(id);
   const openLead = (newTab: boolean) => {
@@ -148,7 +152,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
               {/* After the title, as a project's chevron follows its name (Matt, 2026-11-22). */}
               <FoldToggle open={open} toggle={toggle} label={`the sessions of ${name}`} />
             </span>
-            <span className="tree-where">
+            {run && !renaming ? <RunLine row={run} isComplete={isComplete(workstream)} /> : <span className="tree-where">
               {renaming ? (
                 <RenameInput label="Workstream name" value={name} onDone={(next) => next !== name && void actions.renameWorkstream(id, next)} />
               ) : (
@@ -158,7 +162,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
                   {lead ? `${name} · ${delegated}` : delegated}
                 </>
               )}
-            </span>
+            </span>}
           </span>
           {/* The row's end marks, in one box at least as wide as the ↗ and … that take their place on hover or
               focus (organize.css), so the title does not move between the two. */}
@@ -170,7 +174,7 @@ export function WorkstreamBlock({ workstream, present, pinned = false, kept = fa
             {broughtIn && <BroughtInMark rollup={broughtIn} description={workstreamRequestsDescription(broughtIn)} />}
           </span>
         </div>
-        <RowOpen view={{ kind: 'workstream', id }} name={name} what="workstream" />
+        {run ? <RowOpen view={{ kind: 'followup', id: run.id }} name={run.title} what="run" /> : <RowOpen view={{ kind: 'workstream', id }} name={name} what="workstream" />}
         <RowMore kind="workstream" id={id} name={name} />
       </div>
       {open && under.length > 0 && (

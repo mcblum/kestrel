@@ -1071,6 +1071,17 @@ describe('the Code reviews and Tickets lists on a phone', () => {
     expect(await d.ok('tickets.read')).toEqual({ on: true, view, sourcesOff: ['Jira Cloud is switched off in Settings → Tickets.', 'GitHub issues are switched off in Settings → Tickets.'] });
   });
 
+  it('sends a phone no end of a worker’s reply', async () => {
+    const d = await desk();
+    const session = await d.start('claude', 'fix the build');
+    await d.settle();
+    const state = await d.workspace.state();
+    vi.spyOn(d.workspace, 'state').mockResolvedValue({ ...state, sessions: state.sessions.map((s) => ({ ...s, lastReply: { id: 'm', text: 'Which bucket?' } })) });
+    const read = await d.ok('state.read');
+    expect(read.sessions.map((s: { id: string }) => s.id)).toEqual([session.id]);
+    expect(JSON.stringify(read)).not.toContain('Which bucket?');
+  });
+
   it('sends the state again, seen and all, when the seen record changes, only to a device that read the state', async () => {
     const d = await desk();
     const session = await d.start('claude', 'fix the build');
@@ -2300,8 +2311,9 @@ describe('followups from a phone, as the window changes them (Matt, 2026-12-23)'
     const [row] = await d.page();
     const original = { title: row!.title, items: row!.items };
     await d.lists.patch(row!, { item: 0, checked: true }, false);
-    const edit = { title: 'Release', items: [{ text: 'Only this', checked: false }] };
-    expect(await d.ask('session.followupItem', { ...d.change, original, edit, itemOrigins: [0] })).toEqual({ ok: false, reason: 'This followup changed. Reopen the editor to load the latest version.' });
+    await d.lists.patch(row!, { original: { title: original.title, items: (await d.page())[0]!.items }, edit: { title: 'Launch day', items: (await d.page())[0]!.items }, itemOrigins: [0, 1] }, false);
+    const edit = { title: 'Release day', items: [{ text: 'Only this', checked: false }] };
+    expect(await d.ask('session.followupItem', { ...d.change, original, edit, itemOrigins: [0] })).toEqual({ ok: false, reason: expect.stringContaining('The title was changed while you were editing it.') });
     expect(await d.ask('session.followupItem', { ...d.change, item: 1, checked: true, outline: [['Merge the server', 0]] })).toEqual({ ok: false, reason: 'The checklist changed. Try again on the updated item.' });
     expect(await d.ask('session.followupItem', { ...d.change, turn: 'nope', item: 0, checked: true, outline: OUTLINE })).toEqual({ ok: false, reason: 'Followup not found.' });
     const now = (await d.page())[0]!;

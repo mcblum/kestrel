@@ -1,7 +1,8 @@
 // Every change to the plan of a followup's run (followup-plan.ts has what a plan means): moving, choosing, a box's
 // settings, settling what is in the way, confirming, trying again. One pure function makes the next plan or throws the
 // reason it may not; the server writes what differs, field by field. Started work is never moved or changed.
-import { PLAN_DOERS, Refused, type Agent, type Followup, type FollowupPlan, type PlanBox, type PlanDoer } from '@kestrel/agent-contract/core';
+import { PLAN_DOERS, Refused, type Agent, type Followup, type FollowupPlan, type PlanBox, type PlanDoer, type RunPolicy } from '@kestrel/agent-contract/core';
+import { changedPolicy } from './followup-run-policy.ts';
 import { boxesNowhere, boxesOf, conflictsOf, heldBy, layoutOf, NEW_BOX, NEW_TRACK, nowhereText, planItems, wanted, workStand, type CanTake, type LaidBox, type LaidItem, type PlanConflict, type PlanFacts, type PlanLayout } from './followup-plan.ts';
 
 /** Names a track that does not exist yet. */
@@ -36,15 +37,19 @@ export type PlanChange =
   | { do: 'anyway'; pairs: PlanPair[] }
   /** Undo: boxes and items back where they were. */
   | { do: 'place'; items: Record<string, { box: string; at: number }>; boxes: Record<string, { track: string; at: number }> }
-  /** Confirms the chosen items: `items` are the ones the user saw chosen. */
-  | { do: 'start'; items: string[] }
-  | { do: 'retry'; box: string };
+  /**
+   * Confirms the chosen items: `items` are the ones the user saw chosen, `policy` what the plan showed them of what its
+   * orchestrator may do, which is granted with the first start. Without it the work is confirmed and no authority is.
+   */
+  | { do: 'start'; items: string[]; policy?: RunPolicy }
+  /** What the run's orchestrator may do. Before Start it is only proposed; after, the user's own change of it is the grant. */
+  | { do: 'policy'; set: PolicyChange }
+  | { do: 'retry'; box: string }
+  /** A track's name; null: its number again. */
+  | { do: 'track'; track: string; name: string | null };
 
-/** Everything a window may ask of a plan: a change to it, another review, stopping the review, or taking the run up again. */
-export type PlanAsk = PlanChange | { do: 'review' } | { do: 'cancel' } | { do: 'resume' } | HoldAsk;
-
-/** The user's own start of an item, by its attempt: held before its session is made, let go when that did not start. */
-export type HoldAsk = { do: 'hold'; item: string; attempt: string } | { do: 'release'; item: string; attempt: string };
+/** Parts of a policy to change; the rest stays. */
+export type PolicyChange = Partial<Pick<RunPolicy, 'orchestrators' | 'combine' | 'review' | 'open' | 'autopilot' | 'merge'>>;
 
 export interface ChangeContext extends PlanFacts {
   mint: () => string;
@@ -52,12 +57,11 @@ export interface ChangeContext extends PlanFacts {
   canTake?: CanTake;
 }
 
+export const TRACK_NAME_MAX = 80;
 const STARTED_BOX = 'That box has started. Put this in a box of its own, after it.';
 const STARTED = 'That work has started, so it stays where it is.';
 export const NO_COMPUTER = 'Choose at least one computer.';
-/** More computers than an account has: past it, a list is not one. */
-const COMPUTERS_MAX = 200;
-const GONE = 'The plan changed. Look at it again and try once more.';
+export const PLAN_CHANGED = 'The plan changed. Look at it again and try once more.';
 
 const patch = <T>(record: Record<string, T>, key: string, value: T): Record<string, T> => ({ ...record, [key]: value });
 
@@ -71,7 +75,8 @@ function placesAt(others: readonly { id: string; at: number }[], id: string, pos
   return Object.fromEntries([...others.slice(0, position).map((o) => o.id), id, ...others.slice(position).map((o) => o.id)].map((each, i) => [each, i]));
 }
 
-const nameOf = (text: string): string => (text.length <= BOX_NAME_MAX ? text : `${text.slice(0, BOX_NAME_MAX - 1).trimEnd()}…`);
+/** A box's name made of its item's words. */
+export const boxNameOf = (text: string): string => (text.length <= BOX_NAME_MAX ? text : `${text.slice(0, BOX_NAME_MAX - 1).trimEnd()}…`);
 
 /** The plan with the box of added items made a real one, so it can be changed like any other; and the ids it has now. */
 function settled(plan: FollowupPlan, list: Followup, ctx: ChangeContext): { plan: FollowupPlan; ids: Record<string, string> } {
@@ -89,17 +94,17 @@ function settled(plan: FollowupPlan, list: Followup, ctx: ChangeContext): { plan
 }
 
 const found = <T>(value: T | undefined): T => {
-  if (value === undefined) throw new Refused(GONE);
+  if (value === undefined) throw new Refused(PLAN_CHANGED);
   return value;
 };
 
 function withBoxAt(plan: FollowupPlan, layout: PlanLayout, box: PlanBox, to: { track: string; before?: string }, ctx: ChangeContext): FollowupPlan {
   const track = to.track === ANOTHER_TRACK ? ctx.mint() : to.track;
   const known = layout.tracks.find((t) => t.id === track);
-  if (to.track !== ANOTHER_TRACK && !known && plan.tracks[track] === undefined) throw new Refused(GONE);
+  if (to.track !== ANOTHER_TRACK && !known && plan.tracks[track] === undefined) throw new Refused(PLAN_CHANGED);
   const others = (known?.boxes ?? []).filter((b) => b.id !== box.id);
   const position = to.before === undefined ? others.length : others.findIndex((b) => b.id === to.before);
-  if (position < 0) throw new Refused(GONE);
+  if (position < 0) throw new Refused(PLAN_CHANGED);
   if (others[position]?.started) throw new Refused('That box has started, so nothing can go before it.');
   const at = placesAt(others, box.id, position);
   const boxes = { ...plan.boxes, [box.id]: { ...box, track } };
@@ -122,14 +127,14 @@ function moved(plan: FollowupPlan, layout: PlanLayout, change: Extract<PlanChang
     // Alone in its box, the box itself moves, with its name and settings.
     if (from.items.length === 1) return withBoxAt(plan, layout, found(plan.boxes[from.id]), to, ctx);
     const { skip: _skip, ...like } = found(plan.boxes[from.id]);
-    const box = { ...like, id: ctx.mint(), name: nameOf(item.text) };
+    const box = { ...like, id: ctx.mint(), name: boxNameOf(item.text) };
     return withBoxAt({ ...plan, places: patch(plan.places, item.key, { box: box.id, at: 0 }) }, layout, box, to, ctx);
   }
   const into = found(boxesOf(layout).find((b) => b.id === to.box));
   if (into.started) throw new Refused(STARTED_BOX);
   const others = into.items.filter((i) => i.key !== item.key).map((i, n) => ({ id: i.key, at: plan.places[i.key]?.at ?? n }));
   const position = to.before === undefined ? others.length : others.findIndex((o) => o.id === to.before);
-  if (position < 0) throw new Refused(GONE);
+  if (position < 0) throw new Refused(PLAN_CHANGED);
   const places = { ...plan.places };
   for (const [key, at] of Object.entries(placesAt(others, item.key, position))) places[key] = { box: into.id, at };
   return { ...plan, places };
@@ -209,7 +214,7 @@ function inWorkableOrder(given: FollowupPlan, list: Followup, ctx: ChangeContext
     const places = { ...plan.places };
     rest.forEach((item, i) => {
       const id = ctx.mint();
-      boxes[id] = { ...base, id, name: nameOf(item.text), at: base.at + (i + 1) / (rest.length + 2) };
+      boxes[id] = { ...base, id, name: boxNameOf(item.text), at: base.at + (i + 1) / (rest.length + 2) };
       places[item.key] = { box: id, at: 0 };
     });
     plan = { ...plan, boxes, places };
@@ -264,6 +269,14 @@ export function changePlan(given: FollowupPlan, list: Followup, asked: PlanChang
       if (box.locked && !onlyName) throw new Refused('That box has started, so only its name can change.');
       return { ...plan, boxes: patch(plan.boxes, box.id, withSettings(plan.boxes[box.id]!, asked.set)) };
     }
+    case 'track': {
+      const track = found(layout.tracks.find((t) => t.id === id(asked.track))).id;
+      const name = asked.name?.replace(/\s+/g, ' ').trim() ?? '';
+      if (name.length > TRACK_NAME_MAX) throw new Refused(`Name the track in up to ${TRACK_NAME_MAX} characters.`);
+      const { [track]: _was, ...others } = plan.names ?? {};
+      return { ...plan, names: name ? { ...others, [track]: name } : others };
+    }
+    case 'policy': return { ...plan, policy: changedPolicy(plan, asked.set, ctx.now) };
     case 'computers': {
       const { computers: _computers, ...rest } = plan;
       if (asked.computers && !asked.computers.length) throw new Refused(NO_COMPUTER);
@@ -322,84 +335,4 @@ export function undoOf(before: FollowupPlan, after: FollowupPlan): Extract<PlanC
   const items = Object.fromEntries(Object.entries(before.places).filter(([key, p]) => after.places[key] !== undefined && (after.places[key]!.box !== p.box || after.places[key]!.at !== p.at)));
   const boxes = Object.fromEntries(Object.entries(before.boxes).filter(([key, b]) => after.boxes[key] && (after.boxes[key]!.track !== b.track || after.boxes[key]!.at !== b.at)).map(([key, b]) => [key, { track: b.track, at: b.at }]));
   return { do: 'place', items, boxes };
-}
-
-// ---- reading a change from a request -----------------------------------------------------------------------------------
-
-const ID_MAX = 300;
-const object = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Refused('That is not a change to a plan.');
-  return value as Record<string, unknown>;
-};
-const name = (value: unknown): string => {
-  if (typeof value !== 'string' || !value || value.length > ID_MAX) throw new Refused('That is not a change to a plan.');
-  return value;
-};
-const names = (value: unknown): string[] => {
-  if (!Array.isArray(value) || value.length > 1000) throw new Refused('That is not a change to a plan.');
-  return value.map(name);
-};
-const place = (value: unknown): number => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Refused('That is not a change to a plan.');
-  return value;
-};
-const pairsOf = (value: unknown): PlanPair[] => {
-  if (!Array.isArray(value) || !value.length || value.length > 1000) throw new Refused('That is not a change to a plan.');
-  return value.map((p) => {
-    const [before, after] = names(p);
-    return [name(before), name(after)];
-  });
-};
-/** A set of computers, each once; null where the choice is left to the plan, or to the computer that runs the list. */
-const computersOf = (value: unknown): string[] | null => {
-  if (value === null) return null;
-  const ids = [...new Set(names(value))];
-  if (ids.length > COMPUTERS_MAX) throw new Refused('That is not a change to a plan.');
-  return ids;
-};
-const textOrNull = (value: unknown): string | null => (value === null ? null : name(value));
-const entries = (value: unknown): [string, Record<string, unknown>][] => Object.entries(object(value)).slice(0, 1000).map(([k, v]) => [name(k), object(v)]);
-
-function settingsOf(raw: Record<string, unknown>): BoxSettings {
-  const known = ['name', 'by', 'project', 'machines', 'agent', 'model', 'factory'];
-  if (!Object.keys(raw).length || Object.keys(raw).some((k) => !known.includes(k))) throw new Refused('That is not a setting of a box.');
-  return {
-    ...(raw.name !== undefined ? { name: name(raw.name) } : {}), ...(raw.by !== undefined ? { by: name(raw.by) as PlanDoer } : {}),
-    ...(raw.project !== undefined ? { project: textOrNull(raw.project) } : {}), ...(raw.machines !== undefined ? { machines: computersOf(raw.machines) } : {}),
-    ...(raw.agent !== undefined ? { agent: textOrNull(raw.agent) as Agent | null } : {}), ...(raw.model !== undefined ? { model: textOrNull(raw.model) } : {}),
-    ...(raw.factory !== undefined ? { factory: textOrNull(raw.factory) } : {}),
-  };
-}
-
-/** A change as a window or another computer sent it, rebuilt from the fields it may have. */
-export function asPlanChange(raw: unknown): PlanChange {
-  const c = object(raw);
-  switch (c.do) {
-    case 'move': {
-      const to = object(c.to);
-      const before = to.before === undefined ? {} : { before: name(to.before) };
-      if ((c.item === undefined) === (c.box === undefined) || (to.track === undefined) === (to.box === undefined)) throw new Refused('Move one box or one item, to one place.');
-      return { do: 'move', ...(c.item !== undefined ? { item: name(c.item) } : { box: name(c.box) }), to: to.box !== undefined ? { box: name(to.box), ...before } : { track: name(to.track), ...before } };
-    }
-    case 'pick': return { do: 'pick', items: names(c.items), on: c.on === true };
-    case 'box': return { do: 'box', box: name(c.box), set: settingsOf(object(c.set)) };
-    case 'computers': return { do: 'computers', computers: computersOf(c.computers) };
-    case 'forget': return { do: 'forget', item: name(c.item), key: name(c.key) };
-    case 'fix': return { do: 'fix', pairs: pairsOf(c.pairs) };
-    case 'anyway': return { do: 'anyway', pairs: pairsOf(c.pairs) };
-    case 'place': return {
-      do: 'place', items: Object.fromEntries(entries(c.items).map(([k, v]) => [k, { box: name(v.box), at: place(v.at) }])),
-      boxes: Object.fromEntries(entries(c.boxes).map(([k, v]) => [k, { track: name(v.track), at: place(v.at) }])),
-    };
-    case 'start': return { do: 'start', items: names(c.items) };
-    case 'retry': return { do: 'retry', box: name(c.box) };
-    default: throw new Refused('That is not a change to a plan.');
-  }
-}
-
-/** Whatever a window may ask, rebuilt from the fields it may have. */
-export function asPlanAsk(raw: unknown): PlanAsk {
-  const { do: asked, item, attempt } = object(raw);
-  if (asked === 'hold' || asked === 'release') return { do: asked, item: name(item), attempt: name(attempt) };
-  return asked === 'review' || asked === 'cancel' || asked === 'resume' ? { do: asked } : asPlanChange(raw);
 }

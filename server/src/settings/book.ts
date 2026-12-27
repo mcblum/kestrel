@@ -7,6 +7,7 @@
 // with the time it is taken in, and only the fields that differ from the default: a computer with the defaults writes
 // nothing, so it cannot overwrite a setting changed on another. The old keys are kept, for a downgrade, and read no more
 // (except a setting's `local` properties, which stay this computer's own).
+import { RUN_INSTRUCTIONS_KEY } from '../followups/run-instructions.ts';
 import { stampSet } from '@kestrel/agent-contract/sidebar';
 import { changesOfSetting, migrationOfSetting, settingOfFields, type AccountSetting, type ProjectNames } from '../shared/account-settings.ts';
 import { DEFAULT_ATTENTION_PREFS } from '@kestrel/agent-contract/sessions';
@@ -48,6 +49,7 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
   { key: LOAD_ROUTING_KEY, area: 'workflow', shape: 'object', fallback: DEFAULT_LOAD_ROUTING },
   { key: 'review-rounds', area: 'workflow', shape: 'object', fallback: { rounds: DEFAULT_REVIEW_ROUNDS } },
   { key: 'commands-kept', area: 'workflow', shape: 'value', fallback: DEFAULT_COMMANDS_KEPT },
+  { key: RUN_INSTRUCTIONS_KEY, area: 'workflow', shape: 'value', fallback: '' },
   { key: 'tag-suggestions', area: 'workflow', shape: 'object', fallback: DEFAULT_TAG_PREFS },
   { key: 'knowledge-base', area: 'workflow', shape: 'object', fallback: asKnowledgeSettings(null), projects: { prop: 'projectId', kind: 'one' } },
   // New session's session presets, one field per preset; a plain folder's stay on their computer.

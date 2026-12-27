@@ -19,6 +19,8 @@ export interface StartThere {
   /** The project as this computer lists it, and its id on that computer. */
   project: Project;
   projectThere: string;
+  /** The project's folder there, by its id there; that computer's default when absent. */
+  folderId?: string;
   /** This computer's repository keys for the project, for the provisional head. */
   repos: string[];
   startId: string;
@@ -36,12 +38,18 @@ export interface StartThere {
   /** The link (a delegate child); absent for a spawn, which is not linked. */
   link?: ElsewhereLink;
   from: ElsewhereFrom | null;
+  /** From the base branch of the folder it starts in, which that computer looks up, whatever its checkout is on; without `from` only. */
+  fromBase?: true;
   /** The user's own words the caller had (shared/user-said.ts), and this computer's name, where their pictures stay when they cannot go. */
   said?: { said: UserSaid; here: string; bytes: (image: Attachment) => Buffer | null } | null;
 }
 
 /** What an older computer, which does not know the user's words, answers a start that carries them. */
 export const NO_USER_SAID = 'session.start takes no userSaid.';
+
+/** What an older computer answers a start that must be from the base. It is never asked without: it would start from its checkout. */
+export const NO_FROM_BASE = 'session.start takes no fromBase.';
+export const cannotStartFromBase = (machine: string): string => `${machine} has an older Kestrel, which cannot start work from the project’s base branch, so nothing was started there. Update Kestrel there, or choose another computer.`;
 
 /**
  * The user's words as they leave this computer: each line with a key shape left out, and their pictures sent ahead into
@@ -103,6 +111,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     text: s.text,
     ...(s.timeoutMinutes !== undefined ? { timeoutMinutes: s.timeoutMinutes } : {}),
     projectId: s.projectThere,
+    ...(s.folderId ? { folderId: s.folderId } : {}),
     mode: s.mode,
     startId: s.startId,
     title: s.title,
@@ -111,6 +120,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     ...(s.presetId ? { presetId: s.presetId } : { agent: s.agent, ...(s.settings ? { model: s.model ?? '', modelPicked: true, ...s.settings } : s.model ? { model: s.model } : {}) }),
     ...(s.link ? { link: s.link } : {}),
     ...(s.from ? { from: s.from } : {}),
+    ...(s.fromBase ? { fromBase: true } : {}),
   };
   try {
     const startDeps = { held: deps.held, ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}) };
@@ -130,7 +140,9 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     }
     if (!went.ok) {
       await deps.withdraw(s.startId);
-      return (went.answer.body as { error?: string } | undefined)?.error ?? `${s.machine.name} did not start it, and did not say why.`;
+      const reason = (went.answer.body as { error?: string } | undefined)?.error;
+      if (s.fromBase && reason?.includes(NO_FROM_BASE)) return cannotStartFromBase(s.machine.name);
+      return reason ?? `${s.machine.name} did not start it, and did not say why.`;
     }
     const made = (went.result as { sessionId?: unknown } | null)?.sessionId;
     if (made !== s.startId) {

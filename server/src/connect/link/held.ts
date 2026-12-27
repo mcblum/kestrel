@@ -573,7 +573,7 @@ export class HeldConversations {
     const groupsOff = new Set((state.archived.groups ?? []).map((g) => g.id));
     const projectsOff = new Set((state.archived.projects ?? []).map((p) => p.id));
     const inContainer = new Set(archivedNow.filter((s) => (s.groupId != null && groupsOff.has(s.groupId)) || projectsOff.has(s.filing?.projectId ?? s.startedIn ?? '')).map((s) => s.id));
-    const archivedHeads = (await this.entries(state, archivedNow, published, elsewhere)).sessions.map(({ contextNote: _note, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...head }) => {
+    const archivedHeads = (await this.entries(state, archivedNow, published, elsewhere)).sessions.map(({ contextNote: _note, marks: _marks, openCards: _cards, pendingInputIds: _inputs, lastReply: _reply, ...head }) => {
       const top = withTop.get(head.id);
       // Out of sight with its archived project or group only: said, so a field of the session never draws it back elsewhere.
       const withContainer = inContainer.has(head.id);
@@ -824,6 +824,9 @@ export class HeldConversations {
         ...(s.purpose === 'scheduled-workspace' ? { scheduledWorkspace: true as const } : {}),
         ...(openCards ? { openCards } : {}),
         ...(s.pendingInputIds?.length ? { pendingInputIds: s.pendingInputIds } : {}),
+        // From the session's row, not the queue's file, which holds no conversation text.
+        ...(s.lastReply ? { lastReply: s.lastReply } : {}),
+        ...(s.requestRef ? { requestRef: s.requestRef } : {}),
         ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published, elsewhere), ...this.contextOf(s, contexts) };
     });
     return { sessions, contexts };
@@ -924,7 +927,7 @@ export class HeldConversations {
   /** The whole list in one record, which the iPhone app reads until it reads heads. */
   private indexContent(desk: { id: string; name: string }, { sessions }: HeldEntries): { content: object; h: string } {
     // The model and mode, the link and the workstream are for the other computers' heads only: the index a phone reads is as it was.
-    const content = { v: 1, kind: 'index', desk, sessions: phoneHeld(sessions).map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, ...entry }) => entry), deliveries: this.q.deliveries };
+    const content = { v: 1, kind: 'index', desk, sessions: phoneHeld(sessions).map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, lastReply: _reply, requestRef: _ref, ...entry }) => entry), deliveries: this.q.deliveries };
     return { content, h: hash(JSON.stringify(content)) };
   }
 

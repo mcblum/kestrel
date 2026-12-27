@@ -4,8 +4,10 @@
 //
 // The layout is made from the followup's items, not from the plan, so no item is ever lost or drawn twice, whatever was
 // edited or merged: an item no longer on the list leaves the plan, one checked anywhere is done here, and an open one the
-// plan has no place for is in a last box of its own (`NEW_BOX`), left for later until the user picks it.
+// plan has no place for is in a last box of its own (`NEW_BOX`), left for later until the user picks it, or, when the user
+// took it out of the run, listed beside it (`outside`).
 import type { ByHand, Followup, FollowupPlan, PlanBox, PlanNeed, PlanPick, PlanWork, StatusKey } from '@kestrel/agent-contract/core';
+import type { SessionHas } from './followup-plan-needs.ts';
 import { hasSubsteps } from './followups.ts';
 
 /** The box and track that hold the items added since the plan was made. They exist only until one of them is changed. */
@@ -32,6 +34,8 @@ type Item = Followup['items'][number];
 export interface PlanSession {
   status: StatusKey;
   archived: boolean;
+  /** What it has for the user (followup-plan-needs.ts `planSessionOf`); absent where only its stand is asked for. */
+  has?: SessionHas;
 }
 export type PlanSessionOf = (id: string) => PlanSession | null;
 
@@ -86,15 +90,20 @@ export interface LaidBox extends PlanBox {
 export interface LaidTrack {
   id: string;
   number: number;
+  /** Given by the review or the user; absent: it reads as its number. */
+  name?: string;
   boxes: LaidBox[];
 }
 
-/** An item the plan does not cover: finished before it, or already given to a session of its own. */
+/** What a track is called, wherever it is named. */
+export const trackName = (track: Pick<LaidTrack, 'name' | 'number'>): string => track.name ?? `Track ${track.number}`;
+
+/** An item the run does not cover: finished before it, already given to a session of its own, or taken out of it and left for later. */
 export interface OutsideItem {
   key: string;
   number: number;
   text: string;
-  why: 'done' | 'session';
+  why: 'done' | 'session' | 'later';
   session?: string;
 }
 
@@ -191,6 +200,8 @@ export function layoutOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): 
     if (box) return void inBox.set(box, [...(inBox.get(box) ?? []), { item: laid, at: place && place.box === box ? place.at : held?.at ?? 0 }]);
     if (item.checked) return void outside.push({ key: item.key, number: laid.number, text: item.text, why: 'done' });
     if (heldElsewhere(item, facts.sessionOf)) return void outside.push({ key: item.key, number: laid.number, text: item.text, why: 'session', session: item.launchedSessionId! });
+    // Off by the user's own choice and with no place: taken out of the run. One nobody chose anything about yet is new.
+    if (plan.picks[item.key] === 'off' && !own) return void outside.push({ key: item.key, number: laid.number, text: item.text, why: 'later' });
     loose.push(laid);
   });
   const boxes = Object.values(plan.boxes).flatMap((box): LaidBox[] => {
@@ -209,7 +220,7 @@ export function layoutOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): 
   const tracks = [...new Set(boxes.map((b) => b.track))]
     .map((id) => ({ id, at: id === NEW_TRACK ? Infinity : plan.tracks[id] ?? Number.MAX_VALUE }))
     .sort(byPlace)
-    .map(({ id }, i): LaidTrack => ({ id, number: i + 1, boxes: boxes.filter((b) => b.track === id).sort((a, b) => Number(b.started) - Number(a.started) || byPlace(a, b)) }));
+    .map(({ id }, i): LaidTrack => ({ id, number: i + 1, ...(plan.names?.[id] ? { name: plan.names[id] } : {}), boxes: boxes.filter((b) => b.track === id).sort((a, b) => Number(b.started) - Number(a.started) || byPlace(a, b)) }));
   return { tracks, outside };
 }
 
@@ -365,8 +376,8 @@ export interface BoxStand {
   note: string | null;
 }
 
-function openNote(box: LaidBox, facts: PlanFacts): string | null {
-  const work = box.open!;
+/** Why a try is not under way, in a few words; null when its stand says it all. */
+export function workNote(work: PlanWork, facts: PlanFacts): string | null {
   const at = workStand(work, facts);
   if (at === 'idle') return work.kind === 'request' ? 'The request came back, and items are still open.' : 'The session finished its turn, and items are still open.';
   if (at === 'needs') return work.asked ?? null;
@@ -383,7 +394,7 @@ export function boxStand(layout: PlanLayout, box: LaidBox, facts: PlanFacts): Bo
   if (box.items.every((i) => i.checked)) return { stand: 'done', note: null };
   if (box.open) {
     const at = workStand(box.open, facts);
-    return { stand: at === 'idle' ? 'needs' : at, note: openNote(box, facts) };
+    return { stand: at === 'idle' ? 'needs' : at, note: workNote(box.open, facts) };
   }
   const own = ownItem(box);
   if (own) return { stand: own.own.stand, note: own.own.session === null ? `A session of its own is being started for #${own.number}.` : `#${own.number} is done by a session of its own.` };

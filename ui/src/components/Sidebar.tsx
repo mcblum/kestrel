@@ -42,7 +42,7 @@ import { item } from '@kestrel/agent-contract/core';
 import { runMenuAction } from '../commands.ts';
 import { StatusArea } from './StatusArea.tsx';
 import { UpdateNotice } from './UpdateNotice.tsx';
-import { CompletedSwitch, Heading } from './SidebarHeading.tsx';
+import { CompletedSwitch, Heading, useSectionOpen } from './SidebarHeading.tsx';
 import { SidebarImported } from './SidebarImported.tsx';
 import { importedMark } from '@kestrel/imported-sessions';
 import { SidebarTags } from './SidebarTags.tsx';
@@ -960,8 +960,14 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
     openRowMenu(el?.dataset.menuKind, el?.dataset.menuId ?? '', { x: event.clientX, y: event.clientY, open: destinationOf(event) }, false, nestedPin);
   };
 
-  const nav = (view: View, label: string, icon: React.ReactNode, count?: React.ReactNode) => (
-    <button className={`side-link${isView(route, view) ? ' active' : ''}`} data-menu-kind={view.kind === 'overview' ? 'overview' : undefined} {...opener((newTab) => openView(view, newTab))}>
+  // A run's page belongs to its workstream's row while that is in sight, else to Bearings.
+  const runLead = useApp((s) => { const view = route?.view; return view?.kind === 'followup' ? s.followups?.rows.find((r) => r.id === view.id)?.runSessionId : undefined; });
+  const workstreamsOpen = useSectionOpen('workstreams');
+  const runWorkstream = runLead === undefined ? undefined : homes.workstreams.drawnBy.get(runLead);
+  const onRunRow = runWorkstream !== undefined && (workstreamsOpen || homes.workstreams.pinnedWorkstreams.has(runWorkstream));
+
+  const nav = (view: View, label: string, icon: React.ReactNode, count?: React.ReactNode, isElsewhere = false) => (
+    <button className={`side-link${isView(route, view) && !isElsewhere ? ' active' : ''}`} data-menu-kind={view.kind === 'overview' ? 'overview' : undefined} {...opener((newTab) => openView(view, newTab))}>
       {icon}
       <span className="link-label">{label}</span>
       {count}
@@ -972,7 +978,7 @@ function SidebarBody({ workspace, homes, collapsed, route, activeId, onSwitch }:
   const menuRows: Record<MenuItem, React.ReactNode> = {
     overview: nav({ kind: 'overview' }, 'Overview', <LayoutDashboard aria-hidden />),
     feed: <FeedLink active={isView(route, { kind: 'feed' })} />,
-    bearings: nav({ kind: 'bearings' }, 'Bearings', <Compass aria-hidden />, <FollowupCount />),
+    bearings: nav({ kind: 'bearings' }, 'Bearings', <Compass aria-hidden />, <FollowupCount />, onRunRow),
     'new-session': (
       <button className="side-link" {...opener((newTab) => void runMenuAction(item.newSession().action!, newTab))}>
         <Plus aria-hidden />

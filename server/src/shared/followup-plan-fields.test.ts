@@ -7,7 +7,7 @@ import { bookWithByHand, bookWithPlan, byHandsOf, planOf } from './followup-plan
 const ID = '["s1","t1"]';
 const names = (off: string[] = []): FollowupNames => ({ sessionStays: () => false, project: (id) => (off.includes(id) ? null : `account:${id}`), projectIn: (name) => name.replace('account:', 'mine:'), noProjectStays: false, me: 'mac' });
 const plan: FollowupPlan = {
-  state: 'ready', at: 5, tracks: { t1: 0, t2: 1 },
+  state: 'ready', at: 5, tracks: { t1: 0, t2: 1 }, names: { t2: 'Mail | and: more' },
   boxes: {
     b1: { id: 'b1', track: 't1', at: 0, name: 'Fix mail', by: 'session', project: 'p1', machines: ['m1', 'm2'], agent: 'codex', model: 'x', skip: ['k2'] },
     b2: { id: 'b2', track: 't2', at: 0.5, name: 'Ask them', by: 'factory', project: null, factory: 'f1' },
@@ -16,6 +16,13 @@ const plan: FollowupPlan = {
   needs: { k1: [{ key: 'wf~a|b/ü', why: 'Needs it', waived: true }] }, dates: { k1: '2027-01-12' },
   work: { b1: [{ id: 's9', kind: 'session', items: ['k1'], at: 7, machine: 'm1', state: 'refused', why: 'No room', over: true }, { id: 'a1', kind: 'request', items: ['k1'], at: 8, state: 'started', asked: 'Which?', arrival: 'r9' }] },
   computers: ['m2', 'm3'], holds: { b1: 'It is asleep.' },
+  orchestrators: { t1: { id: 'o1', at: 3, state: 'started' }, t2: { id: 'o2', at: 4, state: 'refused', why: 'No room.' } },
+  instructions: { text: 'Merge when green.', from: 'default' },
+  policy: { orchestrators: 'track', combine: 'track', review: false, open: true, autopilot: true, merge: true, because: { merge: 'authority to merge' }, notes: ['Unclear.'], granted: 9 },
+  combines: {
+    c1: { id: 'c1', project: 'p1', track: 't1', by: 'user', at: 11, state: 'offered', machine: 'm1', parts: [{ session: 's9', items: ['k1'], branch: 'x/y', sha: 'abc', did: ['Fix mail'] }], left: [{ session: 's8', items: [], why: 'unchanged', settled: true }], why: 'It said so.', opened: true },
+    c2: { id: 'c2', project: 'p1', track: null, by: 'kestrel', at: 12, state: 'blocked', parts: [], left: [], blocked: [{ session: 's7', items: ['k1'], why: 'It is asleep.' }] },
+  },
 };
 const checklist = { title: 'Launch', items: [{ key: 'k1', text: 'One', checked: false }, { key: 'wf~a|b/ü', text: 'Two', checked: false }] };
 const book = (p: FollowupPlan | null = plan): Fields => bookWithPlan(bookWithNew({}, ID, { session: null, turn: 't1', project: null, replyId: null, at: 1 }, checklist, 10), ID, null, p, 20);
@@ -23,6 +30,14 @@ const book = (p: FollowupPlan | null = plan): Fields => bookWithPlan(bookWithNew
 describe('the plan in the followups book', () => {
   it('comes back whole through JSON, whatever is in a key', () => {
     expect(planOf(JSON.parse(JSON.stringify(book())), ID)).toEqual(plan);
+  });
+
+  it('never reads more authority than a stored policy says whole', () => {
+    const field = Object.keys(book()).find((k) => k.endsWith('p:r:policy'))!;
+    const read = (value: unknown) => planOf({ ...book(), [field]: [20, value] } as Fields, ID)!.policy;
+    expect(read({ merge: true, autopilot: true })).toMatchObject({ open: false, autopilot: false, merge: false });
+    expect(read({ open: 'yes', merge: 1 })).toMatchObject({ open: false, merge: false });
+    expect(read('all of it')).toBeUndefined();
   });
 
   it('keeps the user’s own start of an item through any write of the plan, and before there is one', () => {
@@ -93,7 +108,10 @@ describe('the plan in the followups book', () => {
     expect(JSON.stringify(out)).not.toContain('Fix mail');
     expect(followupOf(out, ID)).toBeNull();
     expect(bookKept(book(), null, names(['p1']), 50)[withdrawnField(ID)]![1]).toBe('mac');
-    expect(followupOf(travelling(book({ ...plan, boxes: { b2: plan.boxes.b2! } }), names(['p1'])), ID)).not.toBeNull();
+    // What was brought together in that project keeps it here too.
+    const { combines: _combines, ...rest } = { ...plan, boxes: { b2: plan.boxes.b2! } };
+    expect(followupOf(travelling(book({ ...plan, boxes: rest.boxes }), names(['p1'])), ID)).toBeNull();
+    expect(followupOf(travelling(book(rest), names(['p1'])), ID)).not.toBeNull();
   });
 
   it('drops a part that is not what it should be, and keeps the rest', () => {

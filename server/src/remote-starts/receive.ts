@@ -72,7 +72,8 @@ export class StartReceiver {
    * `from` when it carries the caller's branch) or `spawn` (a role and a title, no link). The same checks as any start
    * (this computer's switch, never Bypass, the project here or cloned); the role resolved by this computer's own Who
    * does what (refused when none of its presets can run here); with `from`, the branch fetched and the commit checked to
-   * be on it before anything is made, and the worktree cut from that commit. A delegated child's parent is recorded
+   * be on it before anything is made, and the worktree cut from that commit; with `fromBase` instead, from
+   * the base branch of the folder here, whatever it is on or was remembered. A delegated child's parent is recorded
    * first, so it is filed and confined as a child from its first moment (`startLinkOf`), and its first message says
    * where it starts and who asked. Its turns are never the user's: its parent hears them.
    */
@@ -99,7 +100,7 @@ export class StartReceiver {
       // A role's own opening and, for a Design part, the user's words (shared/design-work.ts) are said here, where the child starts, as for one started here.
       const text = withRoleOpening(role?.kind ?? null, a.text, said);
       const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${ASSIGNMENT_GUIDANCE}\n\n${text}` : text;
-      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: role?.kind === 'design' } } : {}), ...(role ? { roleRun: { ...partOf(role), brief: a.text, tried: pick.presetId ? [pick.presetId] : [], ...(filled ? { agent: filled.ranBy } : {}) } } : {}), ...(filled ? { ranBy: filled.ranBy } : {}) });
+      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : a.fromBase ? { fromBase: true as const } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: role?.kind === 'design' } } : {}), ...(role ? { roleRun: { ...partOf(role), brief: a.text, tried: pick.presetId ? [pick.presetId] : [], ...(filled ? { agent: filled.ranBy } : {}) } } : {}), ...(filled ? { ranBy: filled.ranBy } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {
       for (const p of pictures) this.deps.runtime.attachments.removeFile(id, p.id);

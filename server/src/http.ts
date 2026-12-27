@@ -23,6 +23,7 @@ import { landingRoute, worktreesRoute } from './landing-api.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { attachBearings, bearingsRoute } from './bearings/routes.ts';
+import { askOfPlan } from './followups/held-ops.ts';
 import { attachFollowups, followupsRoute } from './followups/routes.ts';
 import { attachScopes, scopesRoute } from './scope-of-work/routes.ts';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from '@kestrel/agent-contract/core';
@@ -71,6 +72,7 @@ import { projectEnvRoute } from './project-env/api.ts';
 import { mcpServersRoute } from './mcp-servers/api.ts';
 import type { ProbeResult } from './mcp-servers/probe.ts';
 import { projectScriptsRoute } from './project-scripts/api.ts';
+import { runInstructionsRoute } from './followups/run-instructions.ts';
 import { commandsKeptRoute } from './commands-kept/api.ts';
 import { delegationLimitsRoute } from './limits-api.ts';
 import { validTimeoutMinutes, TIMEOUT_PROBLEM } from '@kestrel/agent-contract/core';
@@ -826,14 +828,14 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
       if (!runtime) throw new Refused('Followups are not available here.');
       if (parts[2] === 'plan') {
         if (typeof body.change !== 'object' || body.change === null) throw new BadRequest('Say what to change.');
-        await runtime.held.perform('followups.plan', { id: body.id, change: body.change as Record<string, unknown> });
+        await askOfPlan(runtime.held, body.id, body.change as Record<string, unknown>);
         // Another computer that runs the list wrote it there: its book is read before the window is told it is done.
         if (!(await runtime.followupsHere(body.id))) await runtime.elsewhere?.syncRuns?.();
         return send(req, res, 200, { plan: (await options.followups.view()).rows.find((row) => row.id === body.id)?.plan ?? null });
       }
       if (parts[2] === 'run') {
         // Through the funnel: a list another computer is already running is asked of that computer.
-        return send(req, res, 200, await runtime.held.perform('followups.run', { id: body.id, machine: body.machine as string | null | undefined }));
+        return send(req, res, 200, await runtime.held.perform('followups.run', { id: body.id, machine: body.machine as string | null | undefined, ...(typeof body.instructions === 'string' ? { instructions: body.instructions } : {}) }));
       }
     }
     const jobs = options.jobs ? await jobsRoute(parts, method, () => readJson(req), options.jobs, options.writers) : null;
@@ -906,6 +908,9 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Settings → Workflow: how many commands each session keeps (commands-kept/api.ts).
     const commandsKept = runtime ? await commandsKeptRoute(parts, method, () => readJson(req), runtime.commandsKept) : null;
     if (commandsKept) return send(req, res, commandsKept.status, commandsKept.body);
+    // Settings → Workflow: how a followup's run goes by default (followups/run-instructions.ts).
+    const runInstructions = await runInstructionsRoute(parts, method, () => readJson(req), workspace.settings);
+    if (runInstructions) return send(req, res, runInstructions.status, runInstructions.body);
     // Settings → Git: what is done with the requests the user was asked to review (review-settings/api.ts).
     if (parts.join('/') === 'api/review-auto-approve' && method === 'PUT') {
       const { selected } = await readJson(req);

@@ -4,6 +4,7 @@
 // function (connect/desk-session.ts `deskSessionOp`), the rest by what those routes call. Who may ask (a phone or a
 // computer), a sidebar asked of by a phone and a project kept off Kestrel Connect are checked before the funnel, where
 // the request arrives.
+import { branchStateHere } from '../followups/branch-state.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -286,6 +287,7 @@ export function registerSessionOps(held: HeldFunnel, deps: SessionOpsDeps): void
       if (!row) throw new Refused('That session is no longer in Kestrel.');
       return { filesChanged: row.filesChanged, lastMessage: row.lastMessage };
     })
+    .handle('session.branch', async ({ sessionId, push }) => branchStateHere(deps.workspace, deps.runtime.gitDefaults, sessionId, push === true))
     .handle('session.commands', async ({ sessionId, by, action, commandId, reason }) => {
       await sessionHere(deps.workspace, sessionId);
       return deps.runtime.delegation.controls.commandsFor(sessionId, by, { action, ...(commandId ? { commandId } : {}), ...(reason ? { reason } : {}) });

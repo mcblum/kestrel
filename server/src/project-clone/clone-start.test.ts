@@ -74,7 +74,7 @@ afterAll(() => {
 type Folder = { name: string; isGit: boolean; repo?: string | null };
 
 /** A worker node that knows the Mac mini's projects from the account, with a dispatcher that clones on demand. */
-async function node(opts: { kind?: 'node' | 'app'; probe?: Partial<CloneProbe>; projects?: { id: string; name: string; repos: string[]; folders: Folder[] }[] } = {}) {
+async function node(opts: { kind?: 'node' | 'app'; /** Asked by a session at a desk, not from a phone. */ fromDesk?: true; probe?: Partial<CloneProbe>; projects?: { id: string; name: string; repos: string[]; folders: Folder[] }[] } = {}) {
   const workspace = new Workspace(memoryPersistence());
   const fake = new FakeAgents();
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
@@ -90,7 +90,7 @@ async function node(opts: { kind?: 'node' | 'app'; probe?: Partial<CloneProbe>; 
   const probe: CloneProbe = { keyReady: () => true, freeBytes: () => 64 * 1024 ** 3, lsRemote, ...opts.probe };
   const kind = opts.kind ?? 'node';
   const here = kind === 'node' ? 'Worker node 1' : 'your Mac';
-  const dispatcher = new ConnectDispatcher({ workspace, runtime, deviceId: 'node-1', here, send: () => undefined, keptOff: () => [], kind, clones: kind === 'node' ? { cloner: new ProjectCloner({ root, workspace, run }), probe } : null });
+  const dispatcher = new ConnectDispatcher({ workspace, runtime, deviceId: 'node-1', here, send: () => undefined, keptOff: () => [], kind, ...(opts.fromDesk ? { desk: { kindOf: () => 'desktop' as const } } : {}), clones: kind === 'node' ? { cloner: new ProjectCloner({ root, workspace, run }), probe } : null });
   const start = async (args: Record<string, unknown>): Promise<ConnectResponse> => dispatcher.answer('laptop', { op: 'session.start', args: { mode: 'auto', ...args } });
   const session = async (id: string) => (await workspace.state()).sessions.find((s) => s.id === id)!;
   const settle = async () => {
@@ -132,6 +132,25 @@ describe.each(SELECTABLE_AGENTS)('a %s session started on a node in a project it
     expect(n.fake.starts.at(-1)!.options.directory).toBe(s.worktreePath);
     expect(n.clones).toEqual(['git@example.test:acme/shop.git', 'git@example.test:acme/api.git']);
   });
+});
+
+it('starts work that is to be from the base on the project’s own base branch, though the clone is on the host’s default', async () => {
+  const work = makeRepo();
+  const bare = join(origins, 'acme/site.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  git(work, 'remote', 'add', 'origin', bare);
+  git(work, 'push', '-q', 'origin', 'main');
+  git(work, 'checkout', '-q', '-b', 'develop');
+  git(work, '-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'on develop');
+  git(work, 'push', '-q', 'origin', 'develop');
+  const n = await node({ fromDesk: true, projects: [{ id: 'p-site', name: 'Site', repos: ['example.test/acme/site'], folders: [{ name: 'site', isGit: true, repo: 'example.test/acme/site' }] }] });
+  vi.spyOn(n.runtime.gitDefaults, 'of').mockResolvedValue({ baseBranch: 'develop', remote: 'origin' });
+  const startId = '6f1c2a5e-7d43-4b8e-9a10-3c2d1e0f9a8d';
+  const link = { parentId: 'parent-1', parentTitle: 'Run', computer: 'Mac mini', kind: 'delegate', depth: 1 };
+  idOf(await n.start({ projectId: 'p-site', agent: 'claude', text: 'go', startId, title: 'Step', link, fromBase: true }));
+  await until(async () => (await n.session(startId)).worktreePath !== null, 'the worktree');
+  await n.settle();
+  expect(git((await n.session(startId)).worktreePath!, 'log', '-1', '--format=%s')).toBe('on develop');
 });
 
 describe('later sessions, and what the node offers', () => {

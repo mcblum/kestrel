@@ -113,8 +113,10 @@
 .kestrel .studio-sidebar :is(.project-block, .tag-block:not(.workstream-block)) > .fold-row .row-dot { margin-right: 0; }
 
 /* A compact wordmark and its icon buttons, outside the Mac titlebar drag region. */
-.kestrel .studio-sidebar .studio-brand { font-size: 18px; letter-spacing: -.6px; padding: 0 var(--edge) 10px; gap: 12px; }
-.kestrel .brand-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; font-size: 11px; font-weight: 400; letter-spacing: normal; -webkit-app-region: no-drag; }
+.kestrel .studio-sidebar .studio-brand { font-size: 18px; letter-spacing: -.6px; padding: 0 var(--edge) 10px; gap: 6px 12px; flex-wrap: wrap; flex-shrink: 0; }
+/* The room is after the wordmark, so buttons that do not fit beside it start a second line at the left. */
+.kestrel .studio-sidebar .sidebar-wordmark { margin-right: auto; }
+.kestrel .brand-actions { display: flex; align-items: center; gap: 2px; flex: none; font-size: 11px; font-weight: 400; letter-spacing: normal; -webkit-app-region: no-drag; }
 .kestrel .brand-actions .brand-button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; background: transparent; color: var(--s-muted); border-radius: 5px; }
 .kestrel .brand-actions .brand-button:is(:hover, [aria-expanded='true']) { background: var(--s-soft); color: var(--s-ink); }
 .kestrel .brand-actions .brand-button:focus-visible { outline-offset: -1px; }

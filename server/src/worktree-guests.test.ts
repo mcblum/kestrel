@@ -1786,7 +1786,7 @@ describe('a pull request the agent opened itself', () => {
           expect((await workspace.autopilot(session.id))?.stopped?.why).toContain('Upstream owns the wording');
           expect(merge).not.toHaveBeenCalled();
         } else {
-          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String), expect.any(Function));
+          expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String), expect.any(Function), expect.any(Function));
         }
       } finally {
         merge.mockRestore();
@@ -1894,7 +1894,7 @@ describe('a pull request the agent opened itself', () => {
       expect(merge).not.toHaveBeenCalled();
       await checks('passing');
       await runtime.autopilot!.look();
-      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String), expect.any(Function));
+      expect(merge).toHaveBeenCalledWith(workspace, store, session.id, 12, headSha, expect.any(String), expect.any(Function), expect.any(Function));
       merge.mockRestore();
     });
 

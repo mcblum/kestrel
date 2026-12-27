@@ -32,6 +32,9 @@ import { FOREMAN_KIND } from '@kestrel/factories';
 import { WORKFLOW_PROPOSAL_KIND } from '@kestrel/factories';
 import { ARTIFACT_PROPOSAL_KIND } from '@kestrel/artifacts';
 import { ArtifactProposalCard } from './ArtifactProposalCard.tsx';
+import { RUN_CHANGE_KIND } from '@kestrel/factories';
+import { runChangeOf } from '../followups/plan/run-change-card.ts';
+import { RunChangeCard } from './RunChangeCard.tsx';
 
 /** A lesson an agent recorded (server agent-book/lesson-kind.ts). */
 const LESSON_KIND = 'lesson';
@@ -250,6 +253,10 @@ export function KindCard({ sessionId, suggestion, waiting }: { sessionId: string
     case WORKFLOW_PROPOSAL_KIND: return <WorkflowProposalCard {...props} />;
     case ARTIFACT_PROPOSAL_KIND: return <ArtifactProposalCard {...props} />;
     case VERIFY_KIND: return <VerifyReport {...props} />;
+    case RUN_CHANGE_KIND: {
+      const change = runChangeOf(suggestion.payload);
+      return change ? <RunChangeCard {...props} change={change} /> : <SuggestionCard {...props} waiting={waiting} />;
+    }
     default: return <SuggestionCard {...props} waiting={waiting} />;
   }
 }

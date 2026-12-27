@@ -94,7 +94,7 @@ const noDrag = (event: DragEvent) => (event.preventDefault(), event.stopPropagat
 const MENU_GAP = 2;
 
 /** Opens the page of the row's group, project, tag or workstream: the one thing a click on the name (which folds) does not do. */
-export function RowOpen({ view, name, what }: { view: View; name: string; what?: 'group' | 'project' | 'tag' | 'workstream' }) {
+export function RowOpen({ view, name, what }: { view: View; name: string; what?: 'group' | 'project' | 'tag' | 'workstream' | 'run' }) {
   const label = what ? `Open the ${name} ${what} page` : `Open the ${name} page`;
   return (
     <button

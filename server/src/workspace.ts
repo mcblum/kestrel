@@ -10,7 +10,7 @@ import { Runs } from './workflows/runs.ts';
 import { Arrivals } from './workflows/arrivals.ts';
 import { isElsewherePRRun, isLocalPRRun, prRecordOf, prRunOf, type PRWorkflowRecord } from './pull-requests/pr-runs.ts';
 import type { Run } from '@kestrel/agent-contract/workflows';
-import { sameOpenCards, type OpenCards } from '@kestrel/agent-contract/sessions';
+import { sameOpenCards, type LastReply, type OpenCards } from '@kestrel/agent-contract/sessions';
 import { CleanupBook } from './cleanup/book.ts';
 import { SessionPresets } from './session-presets/api.ts';
 import { accountSettingStore, SESSION_TIMEOUT_KEY, SettingsBook } from './settings/book.ts';
@@ -240,6 +240,7 @@ export class Workspace {
   /** This computer's low disk (cleanup/disk-watch.ts), held in memory and drawn into the state. */
   private diskNotice: DiskNotice | null = null;
   private readonly openCards = new Map<string, OpenCards>();
+  private readonly lastReplies = new Map<string, LastReply>();
 
   constructor(
     private readonly db: Persistence,
@@ -325,6 +326,15 @@ export class Workspace {
     this.changed();
   }
 
+  /** The end of a session's last reply (agent-contract sessions/last-reply.ts); drawn only of one another session started. */
+  setLastReply(sessionId: string, reply: LastReply | undefined): void {
+    const before = this.lastReplies.get(sessionId);
+    if (before?.id === reply?.id && before?.text === reply?.text) return;
+    if (reply) this.lastReplies.set(sessionId, reply);
+    else this.lastReplies.delete(sessionId);
+    this.changed();
+  }
+
   /** What a session's conversation holds open (shared/open-cards.ts); published only when it changed. */
   setOpenCards(sessionId: string, cards: OpenCards | undefined): void {
     if (sameOpenCards(this.openCards.get(sessionId), cards)) return;
@@ -358,12 +368,14 @@ export class Workspace {
       // A wait shows only between sessions in sight, whether or not their workstream is archived; one on a session on
       // another computer is this computer's record's.
       const allWaits = elsewhere.expects.length > 0 ? [...waits, ...waitsElsewhere(elsewhere)] : waits;
+      const startedByOne = new Set(links.flatMap((l) => (l.kind === 'delegate' ? [l.childId] : [])));
       const withWorkflows = derived.sessions.map(session => {
+        const lastReply = startedByOne.has(session.id) ? this.lastReplies.get(session.id) : undefined;
         const pendingInputIds = this.pendingInputs.get(session.id);
         const openCards = this.openCards.get(session.id);
-        const withCards = { ...session, ...(pendingInputIds ? { pendingInputIds } : {}), ...(openCards ? { openCards } : {}) };
+        const withCards = { ...session, ...(pendingInputIds ? { pendingInputIds } : {}), ...(openCards ? { openCards } : {}), ...(lastReply ? { lastReply } : {}) };
         const shown = visibleWorkflows(workflows[session.id] ?? []).map(progressOf);
-        if (!shown.length) return pendingInputIds || openCards ? withCards : session;
+        if (!shown.length) return pendingInputIds || openCards || lastReply ? withCards : session;
         return { ...withCards, prWorkflow: shown.at(-1), prWorkflows: shown };
       });
       const state: WorkspaceState = { ...derived, sessions: withWorkflows, workstreams: split.active, archivedWorkstreams: split.archived, waits: visibleWaits(allWaits, visibleWorkstreams(all, inWorkstreams)), pins: visiblePins(pins, shown), ...(this.diskNotice ? { disk: this.diskNotice } : {}) };

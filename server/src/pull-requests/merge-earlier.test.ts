@@ -83,6 +83,24 @@ describe('merging a session’s earlier request', () => {
     expect(moved).toEqual([]);
   });
 
+  it('sends no merge when the user takes the permission back while the host is read, though Autopilot stays on', async () => {
+    const { workspace, id, a } = await world();
+    const merges = host({ 10: { branch: 'feat/a', sha: a } });
+    let granted = true;
+    const answer = gh.run;
+    gh.run = async (...args) => {
+      const said = await answer(...args);
+      granted = false;
+      return said;
+    };
+    expect(await mergeWhenGreen(workspace, store, id, 10, a, 'run', undefined, async () => granted)).toBe(false);
+    expect(merges).toEqual([]);
+    expect((await workspace.autopilot(id))?.merge).toBe(true);
+    gh.run = answer;
+    await mergeWhenGreen(workspace, store, id, 10, a, 'run', undefined, async () => true);
+    expect(merges).toHaveLength(1);
+  });
+
   it('knows the earlier branch’s commits as made here, and not somebody else’s', async () => {
     const { cwd, a, git } = await world();
     expect(await commitIsHere(cwd, a)).toBe(false);

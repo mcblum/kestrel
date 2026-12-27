@@ -36,21 +36,30 @@
 
 /* Tracks past what fits start a new row. */
 .kestrel .plan-tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 24px 16px; }
-.kestrel .plan-track { display: grid; min-width: 0; }
-/* One pixel more than the row's inset: the boxes below have a border. */
-.kestrel .plan-track-head { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr) auto; align-items: center; gap: var(--inbox-row-gap); min-height: 32px; padding-inline: calc(var(--listing-inset) + 1px); font-size: 12px; color: var(--s-muted); }
-.kestrel .plan-track-head h2 { margin: 0; padding-inline-start: var(--inbox-open-padding); font-size: 13px; font-weight: 600; color: var(--s-ink); }
+/* A track is one card: its header, its boxes and what stands between them inside one outline. Its rows give the outline
+   a pixel of their inset, so their checkboxes stand under the selection bar's. */
+.kestrel .plan-track {
+  --track-line: color-mix(in srgb, var(--s-ink) 9%, var(--s-line)); --track-inset: calc(var(--listing-inset) - 1px); --inbox-row-start: var(--track-inset); --inbox-row-end: var(--track-inset);
+  display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border: 1px solid var(--track-line); border-radius: 10px; background: var(--s-paper); overflow: clip;
+}
+.kestrel .plan-track-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 2px var(--inbox-row-gap); min-height: 40px; box-sizing: border-box; padding: 8px var(--track-inset); border-bottom: 1px solid var(--track-line); background: var(--s-soft); font-size: 12px; color: var(--s-muted); }
+.kestrel .plan-track-head h2 { margin: 0; min-width: 0; font-size: 13px; font-weight: 600; color: var(--s-ink); overflow-wrap: anywhere; }
+.kestrel .plan-track-count { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kestrel .plan-track-new { border-style: dashed; }
 
-.kestrel .plan-box { --card-radius: 10px; position: relative; border: 1px solid var(--s-line); border-radius: var(--card-radius); background: var(--s-paper); }
-.kestrel .plan-box[data-stand=needs] { --working-trace-color: var(--s-amber); border-color: color-mix(in srgb, var(--s-amber) 45%, var(--s-line)); }
-.kestrel .plan-box[data-stand=stopped] { border-color: color-mix(in srgb, light-dark(#b33832, #ed8b84) 45%, var(--s-line)); }
-/* The rows' hover background follows the box's corners. The trace is drawn over them. */
-.kestrel .plan-box > .inbox-list > li:first-child { border-start-start-radius: calc(var(--card-radius) - 1px); border-start-end-radius: calc(var(--card-radius) - 1px); }
-.kestrel .plan-box > .inbox-list > li:last-child { border-end-start-radius: calc(var(--card-radius) - 1px); border-end-end-radius: calc(var(--card-radius) - 1px); border-bottom: 0; }
-.kestrel .plan-box > .working-trace { z-index: 1; }
+/* A box is a part of its track's card. What needs the user or stopped has an edge of its own along it. */
+.kestrel .plan-box { --card-radius: 1px; position: relative; background: var(--s-paper); }
+.kestrel .plan-box[data-stand=needs] { --working-trace-color: var(--s-amber); --plan-edge: var(--s-amber); }
+.kestrel .plan-box[data-stand=stopped] { --plan-edge: light-dark(#b33832, #ed8b84); }
+.kestrel .plan-box:is([data-stand=needs], [data-stand=stopped])::before { content: ''; position: absolute; z-index: 1; inset-block: 0; inset-inline-start: 0; width: 2px; background: var(--plan-edge); pointer-events: none; }
+.kestrel .plan-box > .inbox-list > li:last-child { border-bottom: 0; }
+.kestrel .plan-box > .working-trace { z-index: 1; inset: 0; }
+/* Adding work is the track's, so the edge of the box above it ends there. */
+.kestrel .plan-box .plan-add { z-index: 2; background: var(--s-paper); }
+.kestrel .plan-box .plan-add:is(:hover, :focus-within) { background: color-mix(in srgb, var(--s-ink) 4%, var(--s-paper)); }
 
-/* The stroke that sets a box's name apart from its items: darker than the lines between them. */
-.kestrel .plan-box .plan-head { border-bottom: 1px solid color-mix(in srgb, var(--s-ink) 45%, var(--s-line)); }
+/* The stroke that sets a box's name apart from its items: whole, where the lines between them are faint. */
+.kestrel .plan-box .plan-head { border-bottom: 1px solid var(--s-line); }
 .kestrel .plan-head h3 { margin: 0; padding: var(--inbox-open-padding); min-width: 0; font-size: 13px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; }
 .kestrel .plan-head .inbox-status { flex-direction: row; align-items: center; max-width: none; gap: 4px; }
 /* Without a grip a row's last cells are the status's or the item's. */
@@ -77,9 +86,9 @@
 .kestrel .inbox-open[aria-expanded=true] .plan-chevron { rotate: 90deg; }
 
 /* What a row opens to: under the row's own text, or the full width of the box for its settings. */
-.kestrel .plan-detail { display: grid; gap: 6px; padding: 8px var(--listing-inset) 12px; padding-inline-start: calc(var(--listing-inset) + var(--inbox-title-inset) + var(--plan-number) + 4px); border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent); font-size: 12px; }
-.kestrel .plan-detail:has(> .plan-settings) { padding-inline-start: var(--listing-inset); }
-.kestrel .plan-detail.plan-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 6px; padding-inline-start: calc(var(--listing-inset) + var(--inbox-title-inset)); }
+.kestrel .plan-detail { display: grid; gap: 6px; padding: 8px var(--track-inset) 12px; padding-inline-start: calc(var(--track-inset) + var(--inbox-title-inset) + var(--plan-number) + 4px); border-bottom: 1px solid color-mix(in srgb, var(--s-line) 60%, transparent); font-size: 12px; }
+.kestrel .plan-detail:has(> .plan-settings) { padding-inline-start: var(--track-inset); }
+.kestrel .plan-detail.plan-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 6px; padding-inline-start: calc(var(--track-inset) + var(--inbox-title-inset)); }
 .kestrel .plan-detail p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .kestrel .plan-detail small { min-width: 0; font-size: 12px; color: var(--s-muted); overflow-wrap: anywhere; }
 .kestrel .plan-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -103,23 +112,24 @@
 .kestrel button.plan-chip:hover { background: color-mix(in srgb, var(--tone) 18%, transparent); }
 .kestrel .plan-chip svg { flex: none; }
 
-/* Between two boxes: why the lower one waits. Its arrow stands under the checkboxes. */
-.kestrel .plan-bridges { position: relative; display: grid; gap: 4px; padding-block: 8px; padding-inline: calc(var(--listing-inset) + 1px); font-size: 12px; color: var(--s-muted); }
-.kestrel .plan-step:first-of-type > .plan-bridges:empty { padding-block: 0; }
-.kestrel .plan-bridges p { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr); align-items: start; gap: var(--inbox-row-gap); margin: 0; overflow-wrap: anywhere; }
+/* Between two boxes: why the lower one waits. Its arrow stands under the checkboxes, its words under the names. */
+.kestrel .plan-bridges { position: relative; display: grid; gap: 4px; padding: 8px var(--track-inset); border-block: 1px solid var(--s-line); background: var(--s-bg); font-size: 12px; color: var(--s-muted); }
+.kestrel .plan-bridges:empty { padding-block: 0; border-bottom: 0; }
+.kestrel .plan-step:first-of-type > .plan-bridges:empty { border: 0; }
+.kestrel .plan-bridges p { display: grid; grid-template-columns: var(--listing-check) minmax(0, 1fr); align-items: start; gap: calc(var(--inbox-row-gap) + var(--inbox-open-padding)); margin: 0; overflow-wrap: anywhere; }
 .kestrel .plan-bridges svg { width: 14px; height: 18px; justify-self: center; }
-.kestrel .plan-track-end { position: relative; min-height: 20px; }
+/* There only while something is dragged. */
+.kestrel .plan-track-end { position: relative; min-height: 20px; border-top: 1px solid var(--s-line); background: var(--s-bg); }
 
-.kestrel .plan-empty { display: grid; gap: 8px; padding: 16px var(--listing-inset); border: 1px dashed var(--s-line); border-radius: 10px; color: var(--s-muted); font-size: 12px; }
+.kestrel .plan-empty { display: grid; gap: 8px; padding: 16px var(--track-inset); color: var(--s-muted); font-size: 12px; }
 .kestrel .plan-empty p { margin: 0; }
 
 /* Where a dragged box or item lands. */
 .kestrel .plan-item { position: relative; }
-.kestrel :is(.plan-item, .plan-box, .plan-bridges, .plan-track-end):is([data-target=before], [data-target=after])::after { content: ''; position: absolute; z-index: 2; top: -1px; inset-inline: 0; border-top: 2px solid var(--s-ink); pointer-events: none; }
-.kestrel :is(.plan-item, .plan-box)[data-target=after]::after { top: auto; bottom: -1px; }
-.kestrel .plan-box:is([data-target=before]):not(:has(> .working-trace))::after { top: -5px; }
-.kestrel .plan-box[data-target=after]::after { bottom: -5px; }
-.kestrel :is(.plan-box, .plan-empty)[data-target=in] { border-color: var(--s-ink); border-style: solid; }
+/* The mark stays inside the card's outline. */
+.kestrel :is(.plan-item, .plan-box, .plan-bridges, .plan-track-end):is([data-target=before], [data-target=after])::after { content: ''; position: absolute; z-index: 2; top: 0; inset-inline: 0; border-top: 2px solid var(--s-ink); pointer-events: none; }
+.kestrel :is(.plan-item, .plan-box)[data-target=after]::after { top: auto; bottom: 0; }
+.kestrel :is(.plan-box, .plan-track-new)[data-target=in] { outline: 2px solid var(--s-ink); outline-offset: -2px; }
 
 .kestrel .plan-outside { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 14px var(--listing-inset) 0; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .kestrel .plan-outside > strong { font-weight: 600; }

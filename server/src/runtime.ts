@@ -60,11 +60,11 @@ import type { VaultSync } from './kestrel-vault/sync.ts';
 import { finishedProposal, pullRequestProposals } from './tickets/moments.ts';
 import { sameTag } from '@kestrel/session-tags';
 import { commentOnPR } from './pull-requests/create.ts';
-import { hostTerms } from '@kestrel/agent-contract/core';
+import { hostTerms, type RunAuthority, type RunPolicy } from '@kestrel/agent-contract/core';
 import { reviewRequestKey } from '@kestrel/agent-contract/reviews';
 import { channelSecretOf } from '@kestrel/agent-contract/factories';
 import { ChannelsService } from './notify-channels/service.ts';
-import { workflowsOf } from '@kestrel/factories';
+import { policyInForce, runWork, workflowsOf } from '@kestrel/factories';
 import { fetchTransport } from './workflows/notify-send.ts';
 import type { RequestHome } from './review-requests/convert.ts';
 import { githubCommands } from './pull-requests/github.ts';
@@ -171,6 +171,8 @@ import { ProjectEdits } from './project-edits/prefs.ts';
 import { CompletionPrefsStore } from './completion-prefs/prefs.ts';
 import { followupTools } from './followups/agent-tools.ts';
 import { PLAN_NOT_ASKED } from './followups/plans.ts';
+import { CHANGE_NOT_YOURS, proposeChange, runChangeKind, type RunChangeDeps } from './followups/change-kind.ts';
+import { COMBINE_NOT_YOURS } from './followups/combiner.ts';
 import { Knowledge } from './knowledge/service.ts';
 import { homedir } from 'node:os';
 import { hostPlatform } from '@kestrel/agent-host/host';
@@ -188,7 +190,7 @@ import { BackgroundWork } from './runtime/background.ts';
 import { unmergedCommits } from './own-worktree/merge.ts';
 import { launchChild, loadRecord, startSession, type CarriedSaid, type StartRequest } from './runtime/bring-up.ts';
 import { githubByNumber, gitlabByNumber } from './pull-requests/by-number.ts';
-import { commitIsHere, currentBranch, git, originUrl, uncommittedFiles } from './git.ts';
+import { commitIsHere, currentBranch, git, originUrl, uncommittedFiles, type WorktreeStart } from './git.ts';
 import { COMMIT_REQUEST } from '@kestrel/code-review';
 import { startReview, type StartReviewOptions } from './review-requests/start.ts';
 import type { ReviewingComments } from './review-requests/reviewing.ts';
@@ -203,6 +205,8 @@ import { askGlabAgain, sharedGlabSignIn } from './pull-requests/glab.ts';
 import { pullRequestNumberOf } from '@kestrel/code-review';
 import type { SessionView } from '@kestrel/agent-contract/core';
 import { PRWorkflow, type PRWorkflowRecord } from './pull-requests/workflow.ts';
+import { GRANT_TAKEN_BACK, grantedWorkflow } from './pull-requests/run-grant.ts';
+import type { RunGrant } from './pull-requests/pr-runs.ts';
 import { connectCompletionRefusal } from './shared/connect-visibility.ts';
 import { COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/connect';
 import { endedByUserAt, findWorkflow, workflowLive, writtenSince } from './pull-requests/workflow-records.ts';
@@ -921,6 +925,7 @@ export class SessionRuntime implements McpSessions {
         importedProjectKind(this.importedKindDeps(workspace)),
         completeWorkstreamKind(workspace),
         completeSessionsKind(workspace, async () => (await this.completionPrefs.prefs()).unpinOnComplete),
+        runChangeKind(this.runChanges()),
         archiveSessionKind({
           // A session another computer runs whose archive is the account's (issue 123): its field set, that computer
           // carries it out (arrange-elsewhere.ts); Undo sets it back the same way.
@@ -1260,11 +1265,7 @@ export class SessionRuntime implements McpSessions {
     registerJobOps(this.held, {
       jobs: () => this.jobActions ?? null,
       // A test run another computer asks for starts a session here, as a start from another device does.
-      mayStart: async () => {
-        const updating = this.nodeUpdate?.refusal();
-        if (updating) throw new Refused(updating);
-        if (!(await this.remoteStarts.prefs()).allowed) throw new Refused(remoteStartsOff(this.elsewhere?.here()?.name ?? 'this computer'));
-      },
+      mayStart: () => this.mayStartFromAfar(),
     });
     this.factories.useDrafts(workspace.factoryDrafts);
     this.keepAwake = new KeepAwake({ ...opts.keepAwake, working: async () => (await workspace.state()).sessions.some((s) => s.state === 'running') });
@@ -2711,6 +2712,7 @@ export class SessionRuntime implements McpSessions {
               card?.reviewerId === savedReviewer && (card.findings.length > 0 || !!card.submitted));
           return { review, held: this.reviewUnderWay(session.id), problem, savedFindings };
         },
+        granted: (grant) => this.grantedNow(grant),
         cancelOwned: async (id, flow) => {
           const session = (await this.workspace.state()).sessions.find(item => item.id === id);
           if (session) await this.recordFor(session);
@@ -2760,6 +2762,9 @@ export class SessionRuntime implements McpSessions {
         autopilot: async (id, merge, watch, number, workflowId) => {
           const pilot = await this.autopilotOrThrow().turnOn(id, { merge, watch }, number, undefined, workflowId);
           await this.delegation.adoptVerification(id, number);
+          // Taken back while it was being turned on: the change found nothing to turn off then.
+          const grant = workflowId ? (await this.workspace.prWorkflowLists())[id]?.find((f) => f.id === workflowId)?.grant : undefined;
+          if (grant && !(await this.grantedNow(grant)).autopilot) await this.autopilotOrThrow().turnOff(id, GRANT_TAKEN_BACK, pilot.runId);
           return pilot.runId;
         },
         complete: async (id, connectGuard) => {
@@ -2844,7 +2849,7 @@ export class SessionRuntime implements McpSessions {
       mayMerge: (id, number, head) => this.delegation.mayMerge(id, number, head),
       // A run's Autopilot merges only while its run is at the merge stage: false leaves it to look again later.
       // Asked first, and again right before the host write (a stop or pause during the merge's reads holds it too).
-      merge: async (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : !(await this.runLetsMerge(id, pr.number, runId)) ? false : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId, SessionRuntime.runAllowsMerge(pr.number))),
+      merge: async (id, pr, runId) => (sample ? Promise.reject(new Error('merging is unavailable for sample pull requests')) : !(await this.runLetsMerge(id, pr.number, runId)) ? false : mergeWhenGreen(this.workspace, store, id, pr.number, pr.headSha, runId, SessionRuntime.runAllowsMerge(pr.number), () => this.mergeGranted(id))),
       notice: (id, text, level) => this.notice(id, text, level),
       madeHere: (session, sha, branch) => commitIsHere(session.worktreePath, sha, branch),
       repairs: async (_id, record) => {
@@ -3089,18 +3094,43 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** `followup_read`, `followup_check` and `followup_archive`: the followups this session offered or was started from (followups/agent-tools.ts). */
-  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck' | 'followupArchive' | 'followupPlan'> {
+  private followupTools(sessionId: string): Pick<KestrelToolHost, 'followupRead' | 'followupCheck' | 'followupArchive' | 'followupPlan' | 'followupCombine' | 'followupChange'> {
     const service = () => {
       if (!this.followups) throw new Refused('Followups are not available here.');
       return this.followups;
     };
     return {
       followupPlan: async (args) => this.followupRuns?.plans.propose(sessionId, args) ?? { isError: true, text: PLAN_NOT_ASKED },
+      followupChange: async (args) => (this.followupRuns ? proposeChange(sessionId, args, {
+        ...this.runChanges(), byUser: (id) => this.recordOf(id)?.turnByUser === true, facts: (row) => this.followupRuns!.plans.facts(row),
+        orchestrates: (id) => this.followupRuns!.orchestrator.runOf(id), raise: (id, draft) => this.suggestions.raise(id, id, draft),
+      }) : { isError: true, text: CHANGE_NOT_YOURS }),
+      followupCombine: async (args) => this.followupRuns?.combiner.tool(sessionId, args) ?? { isError: true, text: COMBINE_NOT_YOURS },
       ...followupTools(sessionId, {
       view: () => service().view(),
       patch: (row, body, allowed) => service().patch(row, body, true, allowed),
       titleOf: async (id) => (await this.workspace.state()).sessions.find((s) => s.id === id)?.title ?? 'This session',
+      workOf: async (row) => (row.plan && this.followupRuns ? runWork(row.plan, row, await this.followupRuns.plans.facts(row)) : null),
       }),
+    };
+  }
+
+  /** Throws while this computer takes no starts from another device. */
+  private async mayStartFromAfar(): Promise<void> {
+    const updating = this.nodeUpdate?.refusal();
+    if (updating) throw new Refused(updating);
+    if (!(await this.remoteStarts.prefs()).allowed) throw new Refused(remoteStartsOff(this.elsewhere?.here()?.name ?? 'this computer'));
+  }
+
+  /** What the card of a run's proposed change does (followups/change-kind.ts). */
+  private runChanges(): RunChangeDeps {
+    const plans = () => {
+      if (!this.followupRuns) throw new Refused('Followups are not available here.');
+      return this.followupRuns.plans;
+    };
+    return {
+      row: async (id) => plans().row(id), projects: async () => (await this.workspace.view()).projects, check: async (id, change) => plans().check(id, change),
+      apply: async (id, change, phone, guard) => plans().ask(id, change, phone ? () => this.mayStartFromAfar() : undefined, guard),
     };
   }
 
@@ -3901,11 +3931,12 @@ export class SessionRuntime implements McpSessions {
     return candidate;
   }
 
-  private async offerPRWorkflow(id: string, args: { title?: string | undefined; body?: string | undefined; base?: string | undefined; start?: boolean | undefined }) {
+  private async offerPRWorkflow(id: string, args: { title?: string | undefined; body?: string | undefined; base?: string | undefined; start?: boolean | undefined }, run?: { policy: RunPolicy; grant: RunGrant }): Promise<{ text: string; opened?: true }> {
     const session = (await this.workspace.state()).sessions.find(s => s.id === id);
     if (!this.prWorkflow || !session?.branch || session.hostId || session.review || await this.permissionOf(id) === 'readonly') throw new Refused('A pull request workflow is unavailable for this session.');
     const current = this.workflowOfBranch(id, (await this.workspace.prWorkflowLists())[id], session.branch);
     if (args.start) return this.startOfferedByWords(id, current);
+    if (!run && (await this.combining(id))) throw new Refused('This branch brings a followup’s work together. Hand it in with followup_combine and finished: Kestrel looks it over and offers the pull request.');
     const form = validatePRForm({ title: args.title ?? '', body: args.body ?? '', base: args.base ?? '', draft: false });
     if (current?.cancelled) throw new Refused('The previous workflow is still being cancelled.');
     const ended = current ? null : endedByUserAt((await this.workspace.prWorkflowLists())[id], session.branch);
@@ -3913,19 +3944,22 @@ export class SessionRuntime implements McpSessions {
       throw new Refused('The user cancelled the pull request workflow for this branch. Do not offer it again unless they ask for one in a new message. End your turn.');
     }
     if (current) {
+      // Handed in again because Kestrel stopped before that was written down.
+      if (run && !current.awaitingStart) return { opened: true, text: 'Its pull request workflow is running. End your turn.' };
       if (current.awaitingStart) return { text: 'The workflow card is already waiting for your choice. End your turn.' };
       throw new Refused('A pull request workflow is already running.');
     }
     const prefs = await this.completionPrefs.prefs();
     const canReview = !!(await this.workflowReviewer(id)).reviewer;
     const who = await this.whoDoesWhat.current();
-    const { choices, asked, startsAlone: auto, route } = workflowPlan(prefs, { canReview, reviewOffered: !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)) });
+    const usual = workflowPlan(prefs, { canReview, reviewOffered: !this.delegation.reviewOf(id) && (offersReview(who) || startsReviewAlone(who)) });
+    const { choices, asked, startsAlone: auto, route } = run ? grantedWorkflow(usual, run.policy, canReview) : usual.startsAlone && (await this.inRun(id)) ? { ...usual, asked: undefined, startsAlone: false } : usual;
     const saved = await this.workspace.setPRWorkflow(id, {
-      form, branch: session.branch, base: form.base, choices, asked, ...(route && !auto ? { route } : {}),
+      form, branch: session.branch, base: form.base, choices, ...(asked ? { asked } : {}), ...(route && !auto ? { route } : {}), ...(run && auto ? { grant: run.grant } : {}),
       canReview, awaitingStart: !auto, index: 0, status: 'working', line: auto ? PR_STEPS[workflowSteps(choices)[0]!] : 'Choose how to open the pull request.',
     }, null);
     if (!saved) throw new Refused('The pull request workflow changed. Try again.');
-    if (auto) return { text: 'Workflow started with the user’s saved choices. End your turn.' };
+    if (auto) return run ? { opened: true, text: 'The branch is complete. Kestrel started the pull request workflow, as the user allowed for this run. End your turn.' } : { text: 'Workflow started with the user’s saved choices. End your turn.' };
     // Only words that reach the agent after this card is offered may start it: what was said before is dropped here.
     const offered = this.workflowOfBranch(id, (await this.workspace.prWorkflowLists())[id], session.branch);
     const rec = this.records.get(id);
@@ -3934,6 +3968,80 @@ export class SessionRuntime implements McpSessions {
       rec.startableByWords = offered.id;
     }
     return { text: 'Workflow card shown. The user chooses when review and publication happen. End your turn.' };
+  }
+
+  /** Whether a session was started to bring a run's work together. */
+  private async combining(id: string): Promise<boolean> {
+    return ((await this.followups?.view())?.rows ?? []).some((row) => !row.followupArchived && row.plan?.combines?.[id]);
+  }
+
+  /** Whether a session is part of a followup's run that has a policy: no pull request of it is opened by saved choices. */
+  private async inRun(id: string): Promise<boolean> {
+    const rows = (await this.followups?.view())?.rows ?? [];
+    return rows.some(({ plan, runSessionId }) => plan?.policy && (runSessionId === id || plan.combines?.[id] || Object.values(plan.orchestrators ?? {}).some((o) => o.id === id) || Object.values(plan.work).some((tries) => tries.some((w) => w.id === id))));
+  }
+
+  /**
+   * The pull request workflow of a run's combined work (followups/combiner.ts), by what the user granted that run and by
+   * nothing else: where they allowed opening it, it starts with exactly the grant's review, Autopilot and merge; otherwise
+   * its card waits for a click, whatever their saved choices would start by themselves. Those only fill the card in.
+   */
+  async offerCombined(id: string, args: { title: string; body: string; base: string }, policy: RunPolicy, grant: RunGrant): Promise<{ opened: boolean; text: string }> {
+    const said = await this.offerPRWorkflow(id, args, { policy, grant });
+    return { opened: said.opened === true, text: said.text };
+  }
+
+  /**
+   * The user changed what a run may do. Autopilot it turned on is turned off once taken back. Its workflow is not
+   * cancelled, so a review under way ends; it asks for the grant itself before each step that rests on it, and waits
+   * there without one (pull-requests/pr-actions.ts), or goes on once it is given again: it looks now.
+   */
+  async withdrawCombined(id: string, policy: RunPolicy): Promise<void> {
+    for (const flow of (await this.workspace.prWorkflowLists())[id] ?? []) {
+      if (!flow.grant || !flow.id || !workflowLive(flow)) continue;
+      const pilot = await this.workspace.autopilot(id);
+      const isIts = isWanted(pilot) && pilot.workflowId === flow.id;
+      if (!policy.autopilot && isIts) await this.autopilot?.turnOff(id, GRANT_TAKEN_BACK, pilot.runId);
+    }
+    this.prWorkflow?.nudge();
+  }
+
+  /** What a followup's run may do by itself at this moment: nothing once its plan is gone. */
+  private async grantedNow(grant: RunGrant): Promise<Pick<RunPolicy, RunAuthority>> {
+    const row = (await this.followups?.view())?.rows.find((r) => r.id === grant.followup);
+    return row?.plan ? policyInForce(row.plan) : { open: false, autopilot: false, merge: false };
+  }
+
+  private async flowOfPilot(sessionId: string, pilot: { workflowId?: string } | null): Promise<PRWorkflowRecord | undefined> {
+    return pilot?.workflowId ? (await this.workspace.prWorkflowLists())[sessionId]?.find((f) => f.id === pilot.workflowId) : undefined;
+  }
+
+  /** Whether the user allows the merge at this moment, as far as a followup's run makes it: the last look before the host write. */
+  private async mergeGranted(sessionId: string): Promise<boolean> {
+    const flow = await this.flowOfPilot(sessionId, await this.workspace.autopilot(sessionId));
+    return !flow?.grant || (await this.grantedNow(flow.grant)).merge;
+  }
+
+  /** Whether the merge Autopilot is about to make is still the user's wish: one made for a run is by its plan as it is now. */
+  async grantLetsMerge(sessionId: string, head: string): Promise<boolean> {
+    const pilot = await this.workspace.autopilot(sessionId);
+    const flow = await this.flowOfPilot(sessionId, pilot);
+    if (!flow?.grant) return true;
+    const row = (await this.followups?.view())?.rows.find((r) => r.id === flow.grant!.followup);
+    if (row?.plan && policyInForce(row.plan).merge) {
+      const stale = await this.followupRuns?.combiner.staleBase(row, sessionId, head);
+      if (stale === undefined || stale === null) return stale === null;
+      if (stale.stuck) await this.autopilot?.turnOff(sessionId, stale.stuck, pilot!.runId);
+      if (stale.ask) await this.reply(sessionId, stale.ask, {}, { autopilot: true, autopilotRun: pilot!.runId });
+      return false;
+    }
+    await this.autopilot?.turnOff(sessionId, GRANT_TAKEN_BACK, pilot!.runId);
+    return false;
+  }
+
+  /** Where new work starts when it is to hold nothing but its project's base branch; refused where that cannot be found. */
+  async startFromBase(projectId: string, repo: string): Promise<WorktreeStart> {
+    return (await this.baseRefresh.startOnBase(repo, await this.gitDefaults.of(projectId))).start;
   }
 
   /**

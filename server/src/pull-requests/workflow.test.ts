@@ -1,10 +1,12 @@
 import { expect, it, vi } from 'vitest';
 import { Workspace } from '../workspace.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
-import { workflowIssue, FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
+import { DEFAULT_AUTOPILOT_PREFS, newRecord, PR_STEPS, workflowIssue, FINISHED_WORKFLOWS_LISTED, childWorkflows, workflowCardKey, workflowCardShown, workflowShown, workflowsListed, workflowStepStates, type PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
 import type { Review } from '@kestrel/factories';
 import type { PullRequest } from '@kestrel/agent-contract/core';
 import { PRWorkflow } from './workflow.ts';
+import { GRANT_TAKEN_BACK, OPENING_TAKEN_BACK } from './run-grant.ts';
+import { NotAllowed } from './step-failure.ts';
 import { CompletionPrefsStore } from '../completion-prefs/prefs.ts';
 import { completionPrefsRoute } from '../completion-prefs/api.ts';
 
@@ -519,5 +521,100 @@ it('retries cleanup of only the cancelled workflow’s owned work after a restar
     expect(test.startReview).not.toHaveBeenCalled();
   } finally {
     await restarted.stop();
+  }
+});
+
+it.each([
+  ['Autopilot while the review ran', { open: true, autopilot: false, merge: false }, { published: 1, pilots: [], line: GRANT_TAKEN_BACK }],
+  ['only the merge while the review ran', { open: true, autopilot: true, merge: false }, { published: 1, pilots: [false], line: PR_STEPS.ci }],
+  ['opening while the review ran', { open: false, autopilot: false, merge: false }, { published: 0, pilots: [], line: OPENING_TAKEN_BACK }],
+])('lets the review end and does no more than is still granted, when the user took back %s', async (_what, left, wanted) => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'done', note: '', worktreePath: null, branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  let review: Review = { reviewer: 'Reviewer', reviewerId: 'guest', round: 1, rounds: 3, status: 'reviewing' };
+  let granted = { open: true, autopilot: true, merge: true };
+  const publish = vi.fn(async () => ({ number: 17, host: 'github' as const }));
+  const autopilot = vi.fn(async (_id: string, _merge: boolean) => 'run-1');
+  const flow = new PRWorkflow({
+    workspace, publish, ready: vi.fn(), review: async () => review, reviewState: async () => ({ review, held: false }), autopilot, complete: vi.fn(), granted: async () => granted,
+    pullRequest: () => ({ number: 17, title: 'Change', url: 'https://example.com/pull/17', state: 'open', checks: 'pending', review: 'none' }) as never,
+  });
+  try {
+    await workspace.setPRWorkflow('author', {
+      choices: { ...choices, order: 'review', ci: true, merge: true, unattended: true }, index: 0, status: 'working', line: '', branch: 'change',
+      form: { title: 'Change', base: 'main', body: '', draft: false }, grant: { followup: 'f1', combine: 'author' },
+    });
+    await workspace.background.quiesce();
+    granted = left;
+    review = { ...review, status: 'done' };
+    flow.nudge();
+    await workspace.background.quiesce();
+    expect(publish).toHaveBeenCalledTimes(wanted.published);
+    if (wanted.pilots.length) expect(autopilot.mock.calls[0]![1]).toBe(false);
+    else expect(autopilot).not.toHaveBeenCalled();
+    if (!wanted.pilots.length) expect((await workspace.prWorkflowRecords()).author).toMatchObject({ status: 'needs your input', line: wanted.line });
+  } finally {
+    await flow.stop();
+  }
+});
+
+it('waits, as no failure, when opening is taken back during its push, and opens once it is allowed again', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'done', note: '', worktreePath: null, branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  let open = true;
+  let pushing = () => { open = false; };
+  const opened = vi.fn();
+  const flow = new PRWorkflow({
+    workspace, ready: vi.fn(), review: vi.fn(), reviewState: vi.fn(), autopilot: vi.fn(), complete: vi.fn(), granted: async () => ({ open, autopilot: false, merge: false }), pullRequest: () => undefined,
+    publish: async (_session, _form, _branch, how) => {
+      pushing();
+      if (!(await how!.allowed!())) throw new NotAllowed('no');
+      opened();
+      return { number: 17, host: 'github' };
+    },
+  });
+  const now = async () => (await workspace.prWorkflowRecords()).author!;
+  try {
+    await workspace.setPRWorkflow('author', { choices: { ...choices, order: 'skip' }, index: 0, status: 'working', line: '', branch: 'change', form: { title: 'Change', base: 'main', body: '', draft: false }, grant: { followup: 'f1', combine: 'author' } });
+    await workspace.background.quiesce();
+    expect(await now()).toMatchObject({ status: 'needs your input', line: OPENING_TAKEN_BACK, index: 0 });
+    expect(await now()).not.toHaveProperty('repair');
+    expect(opened).not.toHaveBeenCalled();
+    [open, pushing] = [true, () => undefined];
+    flow.nudge();
+    await workspace.background.quiesce();
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(await now()).toMatchObject({ number: 17 });
+  } finally {
+    await flow.stop();
+  }
+});
+
+it('goes on with the Autopilot the user turned on, also after a retry that was not allowed, once it is green', async () => {
+  const workspace = new Workspace(memoryPersistence());
+  await workspace.addSession({ id: 'author', agent: 'codex', title: 'Change', state: 'done', note: '', worktreePath: null, branch: 'change', startedIn: null, landedIn: null, groupId: null });
+  const autopilot = vi.fn();
+  const flow = new PRWorkflow({
+    workspace, publish: vi.fn(), ready: vi.fn(), review: vi.fn(), reviewState: vi.fn(), autopilot, complete: vi.fn(), granted: async () => ({ open: true, autopilot: false, merge: false }),
+    pullRequest: () => ({ number: 17, title: 'Change', url: 'https://example.com/pull/17', state: 'open', checks: 'pending', review: 'none' }) as never,
+  });
+  const now = async () => (await workspace.prWorkflowRecords()).author!;
+  try {
+    await workspace.setPRWorkflow('author', { choices: { ...choices, order: 'skip', ci: true }, index: 1, number: 17, host: 'github', status: 'working', line: '', branch: 'change', grant: { followup: 'f1', combine: 'author' } });
+    await workspace.background.quiesce();
+    expect(await now()).toMatchObject({ status: 'needs your input', line: GRANT_TAKEN_BACK });
+    await flow.resume('author', 1, 17);
+    await workspace.background.quiesce();
+    expect(await now()).toMatchObject({ status: 'needs your input', line: GRANT_TAKEN_BACK });
+    const pilot = { ...newRecord(17, { merge: false, watch: false }, DEFAULT_AUTOPILOT_PREFS), runId: 'mine' };
+    await workspace.setAutopilot('author', pilot);
+    await workspace.background.quiesce();
+    expect(await now()).toMatchObject({ autopilotRun: 'mine', status: 'working', index: 1 });
+    await workspace.setAutopilot('author', { ...pilot, green: 'abc123' });
+    await workspace.background.quiesce();
+    expect((await now()).index).toBe(2);
+    expect(autopilot).not.toHaveBeenCalled();
+  } finally {
+    await flow.stop();
   }
 });

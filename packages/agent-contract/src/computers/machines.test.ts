@@ -63,6 +63,18 @@ describe('a remote session’s open cards', () => {
     for (const bad of [undefined, 'Codex', { origin: 'Codex' }, { at: 5 }, { origin: 4, at: 5 }]) expect(read({ importedFrom: bad })).not.toHaveProperty('importedFrom');
   });
 
+  it('reads how its last reply ended and its newest request, and drops what is neither', () => {
+    const lastReply = { id: 'm9', text: 'Which database?' };
+    const requestRef = { host: 'gitlab', number: 12, url: 'https://git.example.test/shop/-/merge_requests/12' };
+    expect(read(JSON.parse(JSON.stringify({ lastReply, requestRef })))).toMatchObject({ lastReply, requestRef });
+    const old = read({});
+    expect([old.lastReply, old.requestRef]).toEqual([undefined, undefined]);
+    expect(read({ archived: true, lastReply, requestRef })).toMatchObject({ requestRef });
+    expect(read({ archived: true, lastReply, requestRef })).not.toHaveProperty('lastReply');
+    for (const bad of ['x', { ...requestRef, url: 'javascript:alert(1)' }, { ...requestRef, number: 0 }, { ...requestRef, host: 'other' }]) expect(read({ requestRef: bad })).not.toHaveProperty('requestRef');
+    expect(read({ lastReply: { id: 'm9' } })).not.toHaveProperty('lastReply');
+  });
+
   it('keeps archived and older heads free of decision references', () => {
     const archived = read({ archived: true, openCards: { next: 'next' }, pendingInputIds: ['approval'] });
     for (const row of [read({}), archived]) {

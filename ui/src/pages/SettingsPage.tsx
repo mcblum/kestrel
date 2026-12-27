@@ -25,6 +25,7 @@ import { McpServersPage } from '../mcp/McpServers.tsx';
 import { McpServerPage } from '../mcp/McpServerPage.tsx';
 import { TagSuggestionSettings } from '../components/TagSuggestionSettings.tsx';
 import { ProjectEditsSetting } from '../components/ProjectEditsSetting.tsx';
+import { RunInstructionsSetting } from '../components/RunInstructionsSetting.tsx';
 import { PRWorkflowSetting } from '../components/PRWorkflowCard.tsx';
 import { CompletionSetting } from '../components/CompletionSetting.tsx';
 import { LearningSetting } from '../factories/LearningSetting.tsx';
@@ -145,6 +146,7 @@ function Workflow() {
       <CompletionSetting />
       <SessionTimeoutSetting />
       <PRWorkflowSetting />
+      <RunInstructionsSetting />
       <LoadRoutingSetting />
       <DelegationLimitsSetting />
       <ReviewRoundsSetting />

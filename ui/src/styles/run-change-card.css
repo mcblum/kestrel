@@ -1,0 +1,11 @@
+/* The card of a change to a run (components/RunChangeCard.tsx): what is to be added, or its fields while it is edited. */
+.kestrel .run-change { display: grid; gap: 12px; padding-top: 6px; min-width: 0; font-size: 13px; line-height: 1.55; }
+.kestrel .run-change ol { display: grid; gap: 6px; margin: 0; padding-inline-start: 22px; overflow-wrap: anywhere; }
+.kestrel .run-change li::marker { color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.kestrel .run-change p { margin: 0; overflow-wrap: anywhere; }
+.kestrel .run-change small { display: block; color: var(--s-muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kestrel .run-change-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.kestrel .run-change label { display: grid; gap: 4px; min-width: 0; font-size: 12px; font-weight: 500; }
+.kestrel .run-change .form-control { width: 100%; min-width: 0; max-width: none; height: 32px; font-size: 13px; font-weight: 400; }
+.kestrel .run-change textarea.form-control { height: auto; padding-block: 8px; resize: vertical; line-height: 1.55; }
+.kestrel .run-change .run-change-problem { color: var(--s-muted); font-size: 12px; }

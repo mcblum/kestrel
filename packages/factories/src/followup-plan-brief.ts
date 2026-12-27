@@ -12,23 +12,36 @@ export interface EarlierWork {
   computer?: string;
 }
 
-const itemLines = (items: readonly LaidItem[]): string => JSON.stringify(items.map((i) => ({ item: i.index, text: i.text, ...(i.under ? { under: i.under } : {}), ...(i.context ? { context: i.context } : {}) })));
+const itemLines = (items: readonly LaidItem[]): string => JSON.stringify(items.map((i) => ({ key: i.key, text: i.text, ...(i.under ? { under: i.under } : {}), ...(i.context ? { context: i.context } : {}) })));
 const reported = (list: Followup, items: readonly LaidItem[]): string[] => (items.some((i) => list.items[i.index]?.source) ? [REPORTED_ITEM_WORDS] : []);
 
-/** The first message of a session that does a box. `before`: an earlier try's session, whose work may be half done. */
-export function boxPrompt(row: FollowupRow, box: Pick<LaidBox, 'name'>, items: readonly LaidItem[], told: { earlier: readonly EarlierWork[]; before: string | null }): string {
-  const check = `call followup_check with followup ${JSON.stringify(row.id)} and that item's number`;
+/** What a box's session is told besides its items. */
+export interface BoxTold {
+  earlier: readonly EarlierWork[];
+  /** An earlier try's session, whose work may be half done. */
+  before: string | null;
+  /** It runs on another computer, whose Kestrel may be older: there `followup_check` takes only an item's number. */
+  elsewhere?: boolean;
+}
+
+const BY_NUMBER = 'If followup_check here takes only a number, call followup_read right before each check and give the number it shows then for the item with the same text.';
+
+/** The first message of a session that does a box. */
+export function boxPrompt(row: FollowupRow, box: Pick<LaidBox, 'name'>, items: readonly LaidItem[], told: BoxTold): string {
+  const check = `call followup_check with followup ${JSON.stringify(row.id)} and that item's key, with what you did in one or two sentences as result`;
   const how = [
     items.length > 1
       ? `Carry out these ${items.length} checklist items, one at a time, in the order given. As soon as one is completely done, its work committed where that applies, ${check}, then go on to the next.`
       : `Carry out this checklist item. When it is completely done, its work committed where that applies, ${check}.`,
-    'Kestrel starts the work that waits for an item when it is checked, so never check one that is not finished. If its number no longer matches, call followup_read. Ask the user when you are blocked, and leave the item unchecked.',
+    'Kestrel starts the work that waits for an item when it is checked, so never check one that is not finished.',
+    ...(told.elsewhere ? [BY_NUMBER] : []),
+    'When you are blocked or need a decision, leave the item unchecked and ask the user with your question tool, or with next_step as the last thing in your turn, so that Kestrel can show them the question. A question written only as text in a reply is easily missed.',
   ].join(' ');
   const context = [
     ...(told.earlier.length ? [`Done before this, which it may build on: ${JSON.stringify(told.earlier)}`] : []),
     ...(told.before ? [`An earlier session (${told.before}) worked on this and did not finish. Look at what it left before you start.`] : []),
   ];
-  if (items.length === 1) return itemPrompt('start', row, items[0]!.index, [how, ...context, `Item number: ${items[0]!.index}`].join('\n\n'));
+  if (items.length === 1) return itemPrompt('start', row, items[0]!.index, [how, ...context, `Item key: ${JSON.stringify(items[0]!.key)}`].join('\n\n'));
   return [how, ...context, `Followup: ${JSON.stringify(row.title)}`, ...(row.description ? [row.description] : []), `This part: ${JSON.stringify(box.name)}`, ...reported(row, items), 'The items, as data:', itemLines(items)].join('\n\n');
 }
 

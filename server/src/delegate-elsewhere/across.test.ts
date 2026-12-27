@@ -6,11 +6,14 @@
 // test here, so its fake agent's turns are that session's.
 import { Refused } from '@kestrel/agent-contract/core';
 import { bookWithRole } from '@kestrel/agent-contract/factories';
+import { addFolder, setDefaultFolder } from '../project-store.ts';
 import { FollowupsService, PLAN_HAS_ITEM } from '../followups/service.ts';
+import { askOfPlan } from '../followups/held-ops.ts';
+import { PullRequestStore } from '../pull-requests/store.ts';
 import { COMPLETE_ITEM, FollowupRuns } from '../followups/runs.ts';
 import { ask, reviewed, rowOf, runFromBeforePlans, saved, type PlanDesk } from '../followups/plan-test-support.ts';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -241,6 +244,187 @@ it('runs a box of a followup’s plan on the computer chosen for it, whose sessi
   for (const desk of [laptop, mini]) desk.service.close();
 });
 
+it('brings the work of two computers together on one branch, asked from the computer that does not run the list', async () => {
+  const w = await world();
+  const [laptop, mini] = [w.laptop, w.mini].map((desk) => {
+    const lists = (desk.runtime.followups = new FollowupsService({ book: desk.workspace.followups, workspace: desk.workspace, runtime: desk.runtime }));
+    lists.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, lists);
+    return { ...desk, service: lists, runs: lists.runs };
+  }) as [PlanDesk & Desk, PlanDesk & Desk];
+  laptop.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+  // Here the user asks, before Kestrel does it by itself (followups/unasked.ts).
+  await laptop.runs.unasked.close();
+  const id = await saved(laptop, ['Schema', 'Notes'], w.shopHere.id);
+  await reviewed(laptop, id, { tracks: ['Schema', 'Notes'].map((name) => ({ steps: [{ name, by: 'session', items: [name] }] })) });
+  const boxes = Object.values((await rowOf(laptop, id)).plan!.boxes);
+  const boxOf = (name: string) => boxes.find((b) => b.name === name)!.id;
+  await ask(laptop, id, { do: 'box', box: boxOf('Notes'), set: { machines: [w.mini.id()] } });
+  await ask(laptop, id, { do: 'box', box: boxOf('Schema'), set: { machines: [w.laptop.id()] } });
+  const sync = async () => { for (const desk of [w.mini, w.laptop, w.mini]) await desk.desk.followups!.run(); };
+  const commit = (cwd: string, file: string) => { writeFileSync(join(cwd, file), `${file}\n`); git(cwd, 'add', '.'); git(cwd, 'commit', '-q', '-m', `feat: ${file}`); };
+  const answers: string[] = [];
+  let branch = '';
+  laptop.fake.script = async (turn) => {
+    const cwd = turn.options.directory;
+    if (turn.text.startsWith('Bring the finished work')) {
+      for (const part of JSON.parse(turn.text.split('\n').at(-1)!) as { branch: string; commit: string }[]) {
+        if (part.branch === branch) git(cwd, 'fetch', '-q', 'origin', branch);
+        git(cwd, 'merge', '-q', '--no-edit', part.commit);
+      }
+      answers.push((await turn.options.tools.followupCombine({ finished: { title: 'Release', checks: 'All pass.' } })).text);
+    } else if (turn.text.includes('Item key')) commit(cwd, 'schema.txt');
+  };
+  mini.fake.script = (turn) => { if (turn.text.includes('Item key')) commit(turn.options.directory, 'notes.txt'); };
+  await ask(laptop, id, { do: 'start', items: Object.keys((await rowOf(laptop, id)).plan!.picks) });
+  const session = async (name: string) => (await rowOf(laptop, id)).plan!.work[boxOf(name)]?.find((x) => x.state === 'started')?.id;
+  await until(async () => Boolean(await session('Schema')) && Boolean(await session('Notes')) && mini.fake.turns.length > 0, 'both are at work');
+  await quiet(async () => (await childThere(w.mini, (await session('Notes'))!))?.state === 'done');
+  branch = (await childThere(w.mini, (await session('Notes'))!))!.branch!;
+  for (const item of [0, 1]) await laptop.service.saveManual(id, { item, checked: true });
+  await sync();
+  await until(async () => (await rowOf(mini, id))?.items.every((i) => i.checked) === true, 'the Mac mini has the list');
+  await w.mini.desk.held!.run();
+  await w.laptop.desk.replica!.run();
+  const work = async () => Object.values((await rowOf(laptop, id)).plan!.combines ?? {});
+  await quiet(async () => (await laptop.workspace.view()).archived.sessions.concat((await laptop.workspace.view()).sessions).some((s) => s.branch === branch && s.state === 'done'), 'the laptop knows it is done');
+  await askOfPlan(mini.runtime.held, id, { do: 'combine', project: w.shopHere.id });
+  await until(async () => (await work()).some((c) => c.state === 'offered'), 'it is offered');
+  const [made] = await work();
+  expect(made).toMatchObject({ by: 'user', left: [], parts: [{ items: [expect.any(String)] }, { branch, did: ['feat: notes.txt'] }] });
+  expect(git(w.r.origin, 'rev-parse', branch)).toBe(made!.parts[1]!.sha);
+  const at = (await laptop.workspace.state()).sessions.find((s) => s.id === made!.id)!.worktreePath!;
+  expect(git(at, 'ls-files').split('\n')).toEqual(expect.arrayContaining(['notes.txt', 'schema.txt']));
+  expect(answers).toEqual([expect.stringMatching(/card shown/i)]);
+  for (const desk of [laptop, mini]) desk.service.close();
+});
+
+it.each(['as it was', 'a folder without git', 'gone'] as const)('brings work together on the computer that has it in git, when the run’s own folder has none and the default there is %s', async (there) => {
+  const w = await world();
+  const plain = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-plain-')));
+  const { folders } = await addFolder(w.laptop.workspace, w.shopHere.id, plain);
+  await setDefaultFolder(w.laptop.workspace, w.shopHere.id, folders.find((f) => !f.isGit)!.id);
+  const [laptop, mini] = [w.laptop, w.mini].map((desk) => {
+    const lists = (desk.runtime.followups = new FollowupsService({ book: desk.workspace.followups, workspace: desk.workspace, runtime: desk.runtime }));
+    lists.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, lists);
+    return { ...desk, service: lists, runs: lists.runs };
+  }) as [PlanDesk & Desk, PlanDesk & Desk];
+  for (const desk of [laptop, mini]) desk.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+  // Here the user asks, before Kestrel does it by itself (followups/unasked.ts).
+  await laptop.runs.unasked.close();
+  const id = await saved(laptop, ['Schema', 'Notes'], w.shopHere.id);
+  await reviewed(laptop, id, { tracks: ['Schema', 'Notes'].map((name) => ({ steps: [{ name, by: 'session', items: [name] }] })) });
+  const boxes = Object.values((await rowOf(laptop, id)).plan!.boxes);
+  const boxOf = (name: string) => boxes.find((b) => b.name === name)!.id;
+  await ask(laptop, id, { do: 'box', box: boxOf('Notes'), set: { machines: [w.mini.id()] } });
+  await ask(laptop, id, { do: 'box', box: boxOf('Schema'), set: { machines: [w.laptop.id()] } });
+  const sync = async () => { for (const desk of [w.mini, w.laptop, w.mini]) await desk.desk.followups!.run(); };
+  const commit = (cwd: string, file: string) => { writeFileSync(join(cwd, file), `${file}\n`); git(cwd, 'add', '.'); git(cwd, 'commit', '-q', '-m', `feat: ${file}`); };
+  const answers: string[] = [];
+  let branch = '';
+  mini.fake.script = async (turn) => {
+    const cwd = turn.options.directory;
+    if (turn.text.includes('Bring the finished work')) {
+      for (const part of JSON.parse(turn.text.split('\n').find((l) => l.startsWith('[{"branch"'))!) as { commit: string }[]) git(cwd, 'merge', '-q', '--no-edit', part.commit);
+      // The plan reaches it as any change of the account's does.
+      await sync();
+      answers.push((await turn.options.tools.followupCombine({ finished: { title: 'Release', checks: 'All pass.' } })).text);
+    } else if (turn.text.includes('Item key')) commit(cwd, 'notes.txt');
+  };
+  await ask(laptop, id, { do: 'start', items: Object.keys((await rowOf(laptop, id)).plan!.picks) });
+  const session = async (name: string) => (await rowOf(laptop, id)).plan!.work[boxOf(name)]?.find((x) => x.state === 'started')?.id;
+  await until(async () => Boolean(await session('Schema')) && Boolean(await session('Notes')) && mini.fake.turns.length > 0, 'both are at work');
+  await quiet(async () => (await childThere(w.mini, (await session('Notes'))!))?.state === 'done');
+  branch = (await childThere(w.mini, (await session('Notes'))!))!.branch!;
+  for (const item of [0, 1]) await laptop.service.saveManual(id, { item, checked: true });
+  await sync();
+  await until(async () => (await rowOf(mini, id))?.items.every((i) => i.checked) === true, 'the Mac mini has the list');
+  await w.mini.desk.held!.run();
+  await w.laptop.desk.replica!.run();
+  const work = async () => Object.values((await rowOf(laptop, id)).plan!.combines ?? {});
+  await quiet(async () => (await laptop.workspace.view()).archived.sessions.concat((await laptop.workspace.view()).sessions).some((s) => s.branch === branch && s.state === 'done'), 'the laptop knows it is done');
+  const gitThere = (await w.mini.workspace.state()).projects.find((p) => p.id === w.shopThere.id)!.folders[0]!.id;
+  if (there !== 'as it was') {
+    const added = await addFolder(w.mini.workspace, w.shopThere.id, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-plain-'))));
+    await setDefaultFolder(w.mini.workspace, w.shopThere.id, added.folders.find((f) => !f.isGit)!.id);
+  }
+  if (there === 'gone') {
+    const state = w.mini.workspace.state.bind(w.mini.workspace);
+    vi.spyOn(w.mini.workspace, 'state').mockImplementation(async () => { const now = await state(); return { ...now, projects: now.projects.map((p) => ({ ...p, folders: p.folders.map((f) => ({ ...f, isGit: false })) })) }; });
+  }
+  const starts = vi.spyOn(w.mini.runtime, 'start');
+  await askOfPlan(mini.runtime.held, id, { do: 'combine', project: w.shopHere.id });
+  await until(async () => (await work()).some((c) => c.state !== 'starting'), 'its session is started');
+  const [made] = await work();
+  if (there === 'gone') {
+    expect(made).toMatchObject({ state: 'blocked', why: expect.stringMatching(/no folder with git on/) });
+    expect(await childThere(w.mini, made!.id)).toBeUndefined();
+    for (const desk of [laptop, mini]) desk.service.close();
+    return;
+  }
+  expect(made).toMatchObject({ machine: w.mini.id(), parts: [{ branch, did: ['feat: notes.txt'] }], left: [{ settled: true }] });
+  await until(() => answers.length > 0, 'it is handed in');
+  const combining = (await childThere(w.mini, made!.id))!;
+  expect(combining.startedFolderId).toBe(gitThere);
+  // From the base as that computer finds it in that folder.
+  expect(starts.mock.calls.at(-1)![0]).toMatchObject({ id: made!.id, fromBase: true });
+  expect(git(combining.worktreePath!, 'ls-files').split('\n')).toContain('notes.txt');
+  // Handed in from its own worktree there.
+  expect(answers).toEqual([expect.stringMatching(/card shown/i)]);
+  for (const desk of [laptop, mini]) desk.service.close();
+});
+
+it.each(['asks the user something', 'has a worker with a pull request of its own'] as const)('pushes nothing from another computer when, while the branches are read, the run %s', async (what) => {
+  const w = await world();
+  const [laptop, mini] = [w.laptop, w.mini].map((desk) => {
+    const lists = (desk.runtime.followups = new FollowupsService({ book: desk.workspace.followups, workspace: desk.workspace, runtime: desk.runtime }));
+    lists.runs = desk.runtime.followupRuns = new FollowupRuns(desk.persistence, desk.workspace, desk.runtime, lists);
+    return { ...desk, service: lists, runs: lists.runs };
+  }) as [PlanDesk & Desk, PlanDesk & Desk];
+  laptop.runtime.watchRequestAttention(new PullRequestStore(() => 0));
+  const id = await saved(laptop, ['Schema', 'Notes'], w.shopHere.id);
+  await reviewed(laptop, id, { tracks: ['Schema', 'Notes'].map((name) => ({ steps: [{ name, by: 'session', items: [name] }] })) });
+  const boxes = Object.values((await rowOf(laptop, id)).plan!.boxes);
+  const boxOf = (name: string) => boxes.find((b) => b.name === name)!.id;
+  await ask(laptop, id, { do: 'box', box: boxOf('Notes'), set: { machines: [w.mini.id()] } });
+  await ask(laptop, id, { do: 'box', box: boxOf('Schema'), set: { machines: [w.laptop.id()] } });
+  const commit = (cwd: string, file: string) => { writeFileSync(join(cwd, file), `${file}\n`); git(cwd, 'add', '.'); git(cwd, 'commit', '-q', '-m', `feat: ${file}`); };
+  laptop.fake.script = (turn) => { if (turn.text.includes('Item key')) commit(turn.options.directory, 'schema.txt'); };
+  mini.fake.script = (turn) => { if (turn.text.includes('Item key')) commit(turn.options.directory, 'notes.txt'); };
+  const session = async (name: string) => (await rowOf(laptop, id)).plan!.work[boxOf(name)]?.find((x) => x.state === 'started')?.id;
+  let [isChanged, reads] = [false, 0];
+  const pushes: string[] = [];
+  const chance = laptop.runs.orchestrator.chanceLeft.bind(laptop.runs.orchestrator);
+  vi.spyOn(laptop.runs.orchestrator, 'chanceLeft').mockImplementation(async (...args) => (what === 'asks the user something' && isChanged ? null : chance(...args)));
+  const facts = laptop.runs.plans.facts.bind(laptop.runs.plans);
+  vi.spyOn(laptop.runs.plans, 'facts').mockImplementation(async (row) => {
+    const now = await facts(row);
+    if (what === 'asks the user something' || !isChanged) return now;
+    const own = await session('Notes');
+    const request = { stage: 'open' as const, workflow: null, number: 7, title: null, url: null, line: null };
+    return { ...now, sessionOf: (x) => { const known = now.sessionOf(x); return known?.has && x === own ? { ...known, has: { ...known.has, requests: [request] } } : known; } };
+  });
+  const attempt = laptop.runtime.held.attempt.bind(laptop.runtime.held);
+  vi.spyOn(laptop.runtime.held, 'attempt').mockImplementation((async (op: 'session.branch', args: { sessionId: string; push?: boolean }, opts?: object) => {
+    if (op === 'session.branch' && args.push) pushes.push(args.sessionId);
+    const answer = await attempt(op, args, opts as never);
+    if (op === 'session.branch' && ++reads === 2) isChanged = true;
+    return answer;
+  }) as never);
+  await ask(laptop, id, { do: 'start', items: Object.keys((await rowOf(laptop, id)).plan!.picks) });
+  await until(async () => Boolean(await session('Schema')) && Boolean(await session('Notes')) && mini.fake.turns.length > 0, 'both are at work');
+  await quiet(async () => (await childThere(w.mini, (await session('Notes'))!))?.state === 'done');
+  for (const item of [0, 1]) await laptop.service.saveManual(id, { item, checked: true });
+  await w.mini.desk.held!.run();
+  await w.laptop.desk.replica!.run();
+  await until(() => isChanged, 'both branches were read');
+  await quiet(() => true);
+  expect(pushes).toEqual([]);
+  const combines = Object.values((await rowOf(laptop, id)).plan!.combines ?? {});
+  if (what === 'asks the user something') expect(combines).toEqual([]);
+  else expect(combines).toMatchObject([{ by: 'kestrel', parts: [{ session: await session('Schema') }], left: [{ session: await session('Notes') }] }]);
+  for (const desk of [laptop, mini]) desk.service.close();
+});
+
 it('holds an item started by hand from another computer on the one that runs the list, before any book is synced, and refuses it when that one is away', async () => {
   const w = await world();
   const [laptop, mini] = [w.laptop, w.mini].map((desk) => {
@@ -308,6 +492,55 @@ it.each([false, true])('runs a step there with the effort and speed chosen here,
   const run = start.mock.calls[0]![0];
   expect(run).toMatchObject({ agent: 'claude', model: 'model-b', effort: older ? 'low' : 'high' });
   expect(run.fast === true).toBe(older);
+});
+
+it.each([false, true])('starts work that is to be from the base there, whatever its caller’s branch and that computer’s checkout hold (no git folder here: %s)', async (isPlainHere) => {
+  const w = await world();
+  if (isPlainHere) {
+    const { folders } = await addFolder(w.laptop.workspace, w.shopHere.id, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-plain-'))));
+    await setDefaultFolder(w.laptop.workspace, w.shopHere.id, folders.find((f) => !f.isGit)!.id);
+  }
+  git(w.r.mini, 'checkout', '-q', '-b', 'other');
+  git(w.r.mini, 'commit', '-q', '--allow-empty', '-m', 'wip there');
+  await w.mini.runtime.startBase.remember(w.shopThere.id, 'current');
+  const parent = await caller(w, async (turn) => { if (!isPlainHere) git(turn.options.directory, 'commit', '-q', '--allow-empty', '-m', 'wip here'); });
+  const id = '6f1c2a5e-7d43-4b8e-9a10-3c2d1e0f9a8c';
+  await w.laptop.runtime.delegation.startPlanned(parent.id, {
+    id, title: 'Installer', brief: 'Check it.', project: (await w.laptop.workspace.view()).projects.find((p) => p.id === w.shopHere.id)!, machine: { id: w.mini.id(), name: 'Mac mini' },
+    agent: 'claude', picked: { model: '', effort: '', fast: false }, fromBase: true, linked: async () => undefined, validate: async () => undefined,
+  });
+  await quiet(async () => (await childThere(w.mini, id))?.state === 'done', 'the work there ends');
+  const { worktreePath, branch } = (await childThere(w.mini, id))!;
+  expect(git(worktreePath!, 'log', '--format=%s')).toBe('first');
+  expect(branch).not.toBe('main');
+  // Nothing of the caller's travelled.
+  expect(git(w.r.origin, 'branch', '--format=%(refname:short)')).toBe('main');
+});
+
+it.each([
+  ['cannot be found', /gone could not be found/],
+  ['was never fetched, with fetching off', /Run git fetch origin main:refs\/remotes\/origin\/main/],
+] as const)('starts and pushes nothing on a computer whose base branch %s, though its checkout has work of its own', async (what, why) => {
+  const w = await world();
+  git(w.r.mini, 'commit', '-q', '--allow-empty', '-m', 'wip there');
+  if (what === 'cannot be found') vi.spyOn(w.mini.runtime.gitDefaults, 'of').mockResolvedValue({ baseBranch: 'gone', remote: 'origin' });
+  else {
+    await w.mini.runtime.gitPrefs.setStartFromLatest(false);
+    for (const ref of ['HEAD', 'main']) git(w.r.mini, 'update-ref', '--no-deref', '-d', `refs/remotes/origin/${ref}`);
+  }
+  // What a worker there would do, and its turn's report would push.
+  w.mini.fake.script = (turn) => { git(turn.options.directory, 'commit', '-q', '--allow-empty', '-m', 'feat: work'); };
+  const parent = await caller(w, async () => undefined);
+  const id = '6f1c2a5e-7d43-4b8e-9a10-3c2d1e0f9a8e';
+  const turns = w.mini.fake.turns.length;
+  await w.laptop.runtime.delegation.startPlanned(parent.id, {
+    id, title: 'Installer', brief: 'Check it.', project: w.shopHere, machine: { id: w.mini.id(), name: 'Mac mini' },
+    agent: 'claude', picked: { model: '', effort: '', fast: false }, fromBase: true, linked: async () => undefined, validate: async () => undefined,
+  });
+  await quiet(async () => why.test((await childThere(w.mini, id))?.note ?? ''), 'it says why there');
+  expect((await childThere(w.mini, id))!.worktreePath).toBeNull();
+  expect(w.mini.fake.turns).toHaveLength(turns);
+  expect(git(w.r.origin, 'branch', '--format=%(refname:short)')).toBe('main');
 });
 
 describe('delegate naming another computer', () => {
@@ -1886,6 +2119,107 @@ describe('a part on another computer comes back by merge_part (shared/own-worktr
     expect(git(lead.worktreePath!, 'log', '-1', '--format=%P')).toContain(childHead);
     expect((await w.laptop.workspace.elsewhere()).children.find((c) => c.childId === result!.id)?.part?.merge).toMatchObject({ status: 'merged', head: childHead });
     await quiet(async () => (await w.laptop.workspace.view()).sessions.find((s) => s.id === result!.id)?.part?.state === 'merged', 'the part is merged');
+  });
+});
+
+describe('a part on another computer that is asked for more', () => {
+  const commitThere = (cwd: string, file: string) => {
+    writeFileSync(join(cwd, file), `${file}\n`);
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-q', '-m', `feat: ${file}`);
+  };
+  const said = (turn: Turn, id: string, text: string) => turn.emit({ type: 'message', id, text, delta: text, done: true });
+  /** A Build part there whose first round is merged here; each `ask` is a round that commits the file it names. */
+  async function merged(w: World) {
+    w.mini.fake.script = async (turn) => {
+      const file = /commit (\S+\.txt)/.exec(turn.text)?.[1];
+      if (file) commitThere(turn.options.directory, file);
+      said(turn, `m-${file ?? turn.n}`, file ? `Made ${file}.` : 'Read it.');
+    };
+    let answer = '';
+    const lead = await caller(w, async (turn) => {
+      // The part that runs here has a first turn too.
+      if (turn.text !== 'go') return;
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'commit one.txt', title: 'Parser', role: 'build', machine: 'Mac mini' }, { project: 'Shop', brief: 'Read the page.', title: 'Reader', worktree: 'own', role: 'build' }], name: 'Release', objective: 'Ship it' })).text;
+    });
+    const ids = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; on?: string }[];
+    const part = ids.find((r) => r.on === 'Mac mini')!.id;
+    const other = ids.find((r) => r.on !== 'Mac mini')!.id;
+    const kept = async () => (await w.laptop.workspace.elsewhere()).children.find((c) => c.childId === part)!.part!;
+    await quiet(async () => (await kept()).head !== undefined, 'the first round is reported');
+    const tools = w.laptop.runtime.delegation.hostFor(lead.id);
+    expect((await tools.mergePart({ session: part })).text).toMatch(/^Merged "Parser"/);
+    const child = (await childThere(w.mini, part))!;
+    const headThere = () => git(child.worktreePath!, 'rev-parse', 'HEAD');
+    const onOrigin = () => git(w.r.origin, 'rev-parse', `refs/heads/${child.branch}`);
+    const heard = () => newsFor(w.laptop, 'finished the turn you asked it for');
+    const ask = async (message: string, by = lead.id, completion?: 'record') => {
+      const asked = await w.laptop.runtime.delegation.hostFor(by).askSession({ session: part, message, ...(completion ? { completion } : {}) });
+      expect(asked.isError, asked.text).not.toBe(true);
+    };
+    const leadPath = (await w.laptop.workspace.state()).sessions.find((s) => s.id === lead.id)!.worktreePath!;
+    return { lead, leadPath, part, other, kept, tools, child, headThere, onOrigin, heard, ask };
+  }
+
+  it.each(['wake', 'record'] as const)('pushes the new commit, and merge_part brings it, after a merge (%s)', async (completion) => {
+    const w = await world();
+    const p = await merged(w);
+    const first = p.headThere();
+    await p.ask('commit two.txt', p.lead.id, completion === 'record' ? completion : undefined);
+    await quiet(async () => (await p.kept()).head !== first, 'the second round is reported');
+    expect(p.headThere()).not.toBe(first);
+    expect(p.onOrigin()).toBe(p.headThere());
+    expect(await p.kept()).toMatchObject({ head: p.headThere(), pushed: true, merge: { status: 'merged', head: first } });
+    if (completion === 'wake') expect(p.heard()[0]!.text).toContain(partElsewhereReportLine('merge_part'));
+    const again = await p.tools.mergePart({ session: p.part });
+    expect(again.text).toMatch(new RegExp(`^Merged "Parser" \\(\`${p.child.branch}\` at ${p.headThere().slice(0, 7)}\\)`));
+    expect(readFileSync(join(p.leadPath, 'two.txt'), 'utf8')).toBe('two.txt\n');
+  });
+
+  it('says a refused push in the report, and merge_part says the commit is not there instead of that nothing is new', async () => {
+    const w = await world();
+    const p = await merged(w);
+    const first = p.onOrigin();
+    const hook = join(w.r.origin, 'hooks', 'pre-receive');
+    mkdirSync(join(w.r.origin, 'hooks'), { recursive: true });
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    // Asked only to record it: a push that failed is said at once all the same.
+    await p.ask('commit two.txt', p.lead.id, 'record');
+    await quiet(() => p.heard().length > 0, 'the asker hears of the failed push');
+    expect(p.heard()[0]!.text).toMatch(/not on `origin`: Could not push/);
+    expect(p.onOrigin()).toBe(first);
+    expect(await p.kept()).toMatchObject({ head: p.headThere(), pushed: false });
+    const refused = await p.tools.mergePart({ session: p.part });
+    expect(refused).toMatchObject({ isError: true, text: expect.stringMatching(new RegExp(`^${p.headThere().slice(0, 7)} of "Parser" is not on`)) });
+    // Pushed after all with the next round, which made no commit of its own.
+    rmSync(hook);
+    await p.ask('Try again.');
+    await quiet(async () => (await p.kept()).pushed === true, 'the next round pushes it');
+    expect((await p.tools.mergePart({ session: p.part })).text).toMatch(/^Merged "Parser"/);
+  });
+
+  it('pushes nothing of a session folded under one here', async () => {
+    const w = await world();
+    const p = await merged(w);
+    const first = p.onOrigin();
+    await w.mini.workspace.updateElsewhere((r) => ({ ...r, parents: r.parents.map((x) => ({ ...x, foldId: 'fold-1' })) }));
+    await p.ask('commit two.txt');
+    await quiet(() => p.heard().length > 0, 'the asker hears');
+    expect(p.headThere()).not.toBe(first);
+    expect(p.onOrigin()).toBe(first);
+    expect(p.heard()[0]!.text).not.toMatch(/origin/);
+  });
+
+  it('keeps the head for the session that started it when another one asked, which gains nothing by it', async () => {
+    const w = await world();
+    const p = await merged(w);
+    await p.ask('commit two.txt', p.other);
+    await quiet(() => p.heard().length > 0, 'the other session hears');
+    expect(p.heard()[0]!.text).not.toMatch(/merge_part|Its commits are on/);
+    expect(await p.kept()).toMatchObject({ intoId: p.lead.id, head: p.headThere(), pushed: true });
+    expect((await w.laptop.workspace.elsewhere()).children.find((c) => c.childId === p.part)!.parentId).toBe(p.lead.id);
+    expect(await w.laptop.runtime.delegation.hostFor(p.other).mergePart({ session: p.part })).toMatchObject({ isError: true });
+    expect((await p.tools.mergePart({ session: p.part })).text).toMatch(/^Merged "Parser"/);
   });
 });
 

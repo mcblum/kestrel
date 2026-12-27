@@ -10,12 +10,12 @@
 //   past `FINISHED_KEPT` or when the list would not fit the account's record.
 import { randomUUID } from 'node:crypto';
 import { Refused, type Followup, type FollowupItemSource } from '@kestrel/agent-contract/core';
+import { summarized, withRemoved } from '@kestrel/factories';
 import { plainText, type StoreRecord, type StoreValue } from '@kestrel/agent-contract/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { BEFORE_THE_ACCOUNT, type Fields } from '@kestrel/agent-contract/sidebar';
 import { FOLLOWUP_ITEM_CONTEXT_MAX, FOLLOWUP_ITEM_TEXT_MAX, FOLLOWUP_STEP_ITEMS_MAX } from '@kestrel/agent-contract/workflows';
 import { bookWithChange, bookWithHead, bookWithNew, followupOf, keptFollowupId, letGoOf, outlineFits, withdrawnField } from '../shared/account-followups.ts';
-import { summarized, withRemoved } from './edit.ts';
 
 type Item = Followup['items'][number];
 

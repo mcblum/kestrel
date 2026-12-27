@@ -114,6 +114,26 @@ describe('starting from the latest default branch', () => {
     expect(git(repo, 'branch', '--show-current')).toBe('feat/old');
   });
 
+  it('starts work that must be from the base on what the remote has, never on unpushed commits, and refuses where there is no base', async () => {
+    const { repo } = onFeatureBranch();
+    const known = git(repo, 'rev-parse', 'refs/remotes/origin/production');
+    git(repo, 'switch', '-q', 'production');
+    const local = commit(repo, 'local.txt', 'mine\n');
+    const [offline, online] = [false, true].map((on) => new BaseRefresh({ enabled: async () => on })) as [BaseRefresh, BaseRefresh];
+    expect((await offline.startFromDefault(repo)).start?.head).toBe(local);
+    expect(await offline.startOnBase(repo)).toMatchObject({ start: { head: known, base: known }, notice: { level: 'warning' } });
+    expect((await online.startOnBase(repo)).start.head).toBe(known);
+    await expect(online.startOnBase(repo, { baseBranch: 'gone', remote: 'origin' })).rejects.toThrow(/gone could not be found/);
+    // The remote is there and could be pushed to, but what it has on the base is not known here.
+    git(repo, 'update-ref', '-d', 'refs/remotes/origin/HEAD');
+    git(repo, 'update-ref', '-d', 'refs/remotes/origin/production');
+    await expect(offline.startOnBase(repo, { baseBranch: 'production', remote: 'origin' })).rejects.toThrow(/Run git fetch origin production:.*never pushed/);
+    expect((await online.startOnBase(repo, { baseBranch: 'production', remote: 'origin' })).start.head).toBe(known);
+    // No remote: its own base branch is all there is.
+    git(repo, 'remote', 'remove', 'origin');
+    expect((await online.startOnBase(repo, { baseBranch: 'production', remote: 'origin' })).start.head).toBe(local);
+  });
+
   it('uses the local default branch only when opted out, even with a newer tracking ref', async () => {
     const { repo, pushNewer } = onFeatureBranch();
     const known = git(repo, 'rev-parse', 'refs/remotes/origin/production');

@@ -2,10 +2,10 @@
 // session orchestrates it. One with a run is asked of that computer; one without starts on the computer asked, once the
 // account has it down as that computer's (claim.ts), so a phone or another desktop never starts a second orchestrator.
 import { Refused } from '@kestrel/agent-contract/core';
-import { asPlanAsk } from '@kestrel/factories';
+import { asPlanAsk, NOT_A_PLAN_CHANGE, runInstructionsText } from '@kestrel/factories';
 import type { FindHolder, HeldFunnel, Holder } from '@kestrel/held';
 import { claimRun, publishRun, settleHandHold, type RunClaimDeps } from './claim.ts';
-import { checkFollowupShown, followupStays, type FollowupsOverConnectDeps } from './over-connect.ts';
+import { checkEditTravels, checkFollowupShown, followupStays, type FollowupsOverConnectDeps } from './over-connect.ts';
 import type { ElsewherePort } from '../delegate-elsewhere/port.ts';
 import { runComputers, type RunComputersDeps } from './computers.ts';
 import type { FollowupRuns } from './runs.ts';
@@ -23,6 +23,19 @@ export interface FollowupOpsDeps extends Omit<RunComputersDeps, 'held'>, Pick<Fo
   elsewhere: () => ElsewherePort | null;
   /** Throws while this computer takes no starts from another device (remote-starts/receive.ts). */
   mayStart: () => Promise<unknown>;
+}
+
+export const RUNNER_IS_OLDER = 'The computer that runs this list has an older Kestrel, which cannot make this change. Update Kestrel there and try again.';
+
+const COMBINE_MS = 200_000;
+
+/** Asks a change of a plan wherever its list runs. One this computer can read and the other cannot is a newer change than it knows. */
+export async function askOfPlan(held: Pick<HeldFunnel, 'perform'>, id: string, change: Record<string, unknown>): Promise<void> {
+  // Every branch is looked at, and pushed where its session ran elsewhere, before a combination is answered.
+  const waits = asPlanAsk(change).do === 'combine' ? { timeoutMs: COMBINE_MS } : undefined;
+  await held.perform('followups.plan', { id, change }, waits).catch((error: unknown) => {
+    throw error instanceof Refused && error.message === NOT_A_PLAN_CHANGE ? new Refused(RUNNER_IS_OLDER) : error;
+  });
 }
 
 export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): void {
@@ -44,7 +57,7 @@ export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): vo
     return isOther(claimed) ? { here: false, machine: claimed } : { here: true };
   };
   held.holdersOf('followup', holderOf);
-  held.handle('followups.run', async ({ id, machine, phone }, from) => {
+  held.handle('followups.run', async ({ id, machine, phone, instructions }, from) => {
     const [followups, runs] = [deps.followups(), deps.runs()];
     if (!followups || !runs) throw new Refused('Followups are not available here.');
     const remote = phone === true || from !== null;
@@ -58,6 +71,7 @@ export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): vo
       sessionHolder: deps.sessionHolder,
     };
     return runs.start(id, machine, (row) => runComputers({ ...deps, held }, row, here), {
+      ...(instructions === undefined ? {} : { instructions: runInstructionsText(instructions) }),
       ...(phone ? { chooses: true } : {}),
       ...(remote ? { mayStart: deps.mayStart } : {}),
       // A followup that stays on this computer is on no other, so nothing of it is claimed.
@@ -70,8 +84,10 @@ export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): vo
     const [followups, runs] = [deps.followups(), deps.runs()];
     if (!followups || !runs) throw new Refused('Followups are not available here.');
     if (from !== null) await checkFollowupShown({ workspace: deps.workspace, followups, keptOff: deps.projectKeptOff() }, id, false);
-    await runs.plans.ask(id, change, from !== null ? deps.mayStart : undefined);
     const asked = asPlanAsk(change);
+    // Put back by Undo here, words with a key shape were on the list already. Another device was never shown such a list.
+    if (from !== null && asked.do === 'restore' && asked.deleted) checkEditTravels({ items: asked.deleted.rows.flatMap(({ text, context }) => [{ text }, { text: context }]) });
+    await runs.plans.ask(id, change, from !== null ? deps.mayStart : undefined);
     if (from !== null || asked.do !== 'hold') return {};
     const row = (await followups.view()).rows.find((r) => r.id === id);
     const isRunHere = row?.runSessionId !== undefined && (await runs.isHere(id, row.runSessionId));

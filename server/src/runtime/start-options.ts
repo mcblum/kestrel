@@ -2,7 +2,7 @@
 // what it may do, the tools and instruction Kestrel gives it), the one-editor rule for plain
 // folders, and what a restart does to sessions that were running.
 import { ARTIFACT_TOOLS } from '@kestrel/agent-contract/artifacts';
-import { openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
+import { lastReplyOf, openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
 import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import type { KnowledgeBrief } from '../knowledge/service.ts';
 import { kestrelToolName } from '@kestrel/provider-claude/adapter/map';
@@ -234,7 +234,9 @@ export async function seedOpenCards(workspace: Workspace, loaded: (id: string) =
   for (const s of [...inTree, ...state.sessions.filter((x) => !linked.has(x.id))]) {
     if (loaded(s.id)) continue;
     const stored = await workspace.storedDetail(s.id);
-    if (stored && !loaded(s.id)) workspace.setOpenCards(s.id, openCardsOf(recoverFindingRelays(stored.messages)));
+    if (!stored || loaded(s.id)) continue;
+    workspace.setOpenCards(s.id, openCardsOf(recoverFindingRelays(stored.messages)));
+    workspace.setLastReply(s.id, lastReplyOf(stored.messages));
   }
 }
 

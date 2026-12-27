@@ -89,6 +89,13 @@ function ChoiceRow({ label, description, picked, disabled, onClick }: { label: s
   );
 }
 
+/** The field for words of the user's own: another answer to a question, or a reply to what a session only wrote. */
+export function TypedAnswer({ label, placeholder, value, disabled, onChange, onEnter }: { label: string; placeholder: string; value: string; disabled: boolean; onChange: (value: string) => void; onEnter: () => void }) {
+  return <div className="interaction-card-reply">
+    <input aria-label={label} placeholder={placeholder} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) onEnter(); }} />
+  </div>;
+}
+
 /** One question with one answer: a click on a row answers it. Typing another answer is still possible. */
 function SingleQuestion({ card, question, send, submission }: { card: InputCard; question: CardQuestion } & Decision) {
   const [text, setText] = useState('');
@@ -97,9 +104,7 @@ function SingleQuestion({ card, question, send, submission }: { card: InputCard;
     <InteractionCard compact="wrap" title={question.question} heading={<QuestionText text={question.question} />} icon={<CircleHelp />} label={<><CircleHelp aria-hidden />Needs input</>} foldKey={card.id}
       status={{ text: 'Awaiting answer', waiting: true }} cancel={CANCEL_REQUEST} busy={!!submission} onExit={() => send(CANCELLED)}
       // The typed answer, then the shell's Cancel, then Submit: Submit stays last when the footer wraps.
-      footerLead={<div className="interaction-card-reply">
-        <input aria-label="Type another answer" placeholder="Write another answer…" value={text} disabled={!!submission} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed()} />
-      </div>}
+      footerLead={<TypedAnswer label="Type another answer" placeholder="Write another answer…" value={text} disabled={!!submission} onChange={setText} onEnter={() => void typed()} />}
       footer={<div className="interaction-card-actions">
         <button type="button" className="primary-button" disabled={!!submission || !text.trim()} onClick={typed}>Submit</button>
       </div>}>

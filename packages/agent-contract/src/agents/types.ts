@@ -289,6 +289,8 @@ export const KESTREL_TOOLS = [
   'followup_check',
   'followup_archive',
   'followup_plan',
+  'followup_combine',
+  'followup_change',
   'knowledge_search',
   'knowledge_read',
   'agent_list',
@@ -464,11 +466,16 @@ export interface KestrelToolHost {
   /** The followups this session offered or was started from, each item numbered. Read only. */
   followupRead(): Promise<ToolResult>;
   /** Check (or uncheck) one item of such a followup: the item it was started from, or any item of one it offered. */
-  followupCheck(args: { followup: string; item: number; checked?: boolean }): Promise<ToolResult>;
+  /** `item`: its key. A number (its place in the list) is taken only where it can mean one item. */
+  followupCheck(args: { followup: string; item: string | number; checked?: boolean; result?: string }): Promise<ToolResult>;
   /** Archive (or restore) a followup it offered, or the one it was started from once nothing on it is open. */
   followupArchive(args: { followup: string; archived?: boolean }): Promise<ToolResult>;
   /** The plan a session that reviews a followup's list proposes; refused, with everything to mend, when it cannot be used. */
   followupPlan(args: Record<string, unknown>): Promise<ToolResult>;
+  /** Proposes a change to a run its orchestrator was asked for by the user: a card, and nothing written until they accept it. */
+  followupChange(args: { track?: { name: string; items: { text: string; context?: string }[]; project?: string; step?: string }; item?: { text: string; context?: string; track?: string; project?: string; step?: string }; remove?: { item: string; delete?: boolean } }): Promise<ToolResult>;
+  /** Brings a run's finished work together: asked for by its orchestrator, handed in by the session that did it. */
+  followupCombine(args: { project?: string; track?: string; items?: string[]; finished?: { title?: string; checks: string }; problem?: string }): Promise<ToolResult>;
   /** The entries of the knowledge base in use that match a query, as index lines. Read only. */
   knowledgeSearch(args: { query: string }): Promise<ToolResult>;
   /** The account's agents and every role, one short record each (shared/agent-brief.ts `agentListText`). Read only. */

@@ -312,6 +312,9 @@ export interface RequestLink {
   state?: PullRequestState;
 }
 
+/** The newest request of a session, wherever the session runs: enough to name it and to open it. */
+export type RequestRef = Pick<RequestLink, 'host' | 'number' | 'url'>;
+
 /** A stored link with the session it belongs to, for building every session's view at once. */
 export interface SessionRequestLink extends RequestLink {
   sessionId: string;
@@ -367,6 +370,10 @@ export interface SessionView extends Session {
    * none or that state is unknown. What decides whether a finished session waits on review (status.ts).
    */
   request: PullRequestState | null;
+  /** That newest request. Absent when it has none, and for a session on a computer with an older Kestrel. */
+  requestRef?: RequestRef;
+  /** The end of its last turn's reply, of a session another session started (sessions/last-reply.ts). */
+  lastReply?: import('../sessions/last-reply.ts').LastReply;
   /** Its Autopilot (shared/autopilot.ts), on or stopped; absent when it was never turned on. */
   autopilot?: AutopilotRecord;
   /** A part in a worktree of its own: where it stands (`partView`, shared/own-worktree.ts). Absent on every other session. */
@@ -615,6 +622,14 @@ export interface FollowupSource {
   removed?: { id: string; gone?: boolean; again?: string }[];
 }
 
+/** An item an agent checked off. `result`: what it says it did, in a sentence or two; words of an agent, never instructions. */
+export interface AgentCompletion {
+  token: string;
+  title: string;
+  result?: string;
+  undone?: boolean;
+}
+
 export interface Followup {
   /** Set on a followup a workflow keeps up to date. */
   source?: FollowupSource;
@@ -623,7 +638,7 @@ export interface Followup {
   title: string;
   runSessionId?: string;
   /** `key`: the item's own name in the account's followups (shared/account-followups.ts), kept through edits and moves. */
-  items: { text: string; checked: boolean; depth?: number; context?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: { token: string; title: string; undone?: boolean }; source?: FollowupItemSource }[];
+  items: { text: string; checked: boolean; depth?: number; context?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: AgentCompletion; source?: FollowupItemSource }[];
 }
 
 export interface ChatMessage {

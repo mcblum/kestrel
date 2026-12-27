@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Followup, FollowupPlan, PlanBox } from '@kestrel/agent-contract/core';
 import { ANOTHER_TRACK, boxesOf, changePlan, layoutOf, type PlanFacts, type PlanLayout } from '@kestrel/factories';
-import { boxPlaces, bridgesOf, chosenItems, itemPlaces, keyMove, laterItems, moveInto, moveToTrack, placeWords, runWords, startWords, waitsOf, type Move, type Moving } from '../src/followups/plan/moves.ts';
+import { boxPlaces, bridgesOf, chosenItems, itemPlaces, keyMove, laterItems, moveInto, moveToTrack, placeWords, startWords, waitsOf, type Move, type Moving } from '../src/followups/plan/moves.ts';
 
 const box = (id: string, track: string, at: number, more: Partial<PlanBox> = {}): PlanBox => ({ id, track, at, name: `Box ${id}`, by: 'session', project: null, ...more });
 const list: Followup = { title: 'Release', items: ['a', 'b', 'c', 'd', 'e'].map((key) => ({ key, text: `Do ${key}`, checked: false })) };
@@ -61,7 +61,7 @@ test('every place a box or an item can be given by name works, and says which on
   assert.equal(after(plan(), places[1]!.move), 'c ab | de');
   assert.equal(after(plan(), places[4]!.move), 'c | de | ab');
   const own = itemPlaces(layout(), 'a');
-  assert.deepEqual(own.map((p) => p.label), ['With “Box two”', 'With “Box three”', 'On its own, last in track 1', 'On its own, last in track 2', 'On its own, in a new track']);
+  assert.deepEqual(own.map((p) => p.label), ['With “Box two”', 'With “Box three”', 'On its own, last in Track 1', 'On its own, last in Track 2', 'On its own, in a new track']);
   assert.equal(after(plan(), own[0]!.move), 'b ca | de');
 });
 
@@ -79,7 +79,7 @@ test('a drop where it already is changes nothing', () => {
 test('the lines over a box give the review’s reason, and waits in other tracks are not lost', () => {
   const l = layout();
   const two = boxesOf(l)[1]!;
-  assert.deepEqual(bridgesOf(l, l.tracks[0]!, two).map((b) => b.text), ['Uses its result', 'Waits for #4 in track 2']);
+  assert.deepEqual(bridgesOf(l, l.tracks[0]!, two).map((b) => b.text), ['Uses its result', 'Waits for #4 in Track 2']);
   assert.deepEqual(waitsOf(l, two).map((w) => [w.on.key, w.why]), [['a', 'Uses its result'], ['d', 'Checks it too']]);
   const plain = layout(plan({ needs: {} }));
   assert.deepEqual(bridgesOf(plain, plain.tracks[0]!, boxesOf(plain)[1]!).map((b) => b.text), ['After “Box one”']);
@@ -92,6 +92,5 @@ test('the summary counts what would start, what is the user’s and what stays f
   assert.equal(startWords(layout(p)), 'On confirmation, Kestrel starts 1 session and 1 factory request, each in its turn. 1 item for you. 1 saved for later.');
   assert.deepEqual(chosenItems(layout(p)).map((i) => i.key), ['a', 'b', 'c', 'd']);
   assert.deepEqual(laterItems(layout(p)).map((i) => i.key), ['e']);
-  assert.deepEqual(runWords(layout(p), new Map([['one', 'working'], ['two', 'needs'], ['three', 'waiting']])), { done: '0 of 4 items complete', rest: '1 working · 1 waiting for you · 1 saved for later' });
-  assert.equal(placeWords(layout(), { item: 'b' }), 'Do b, in Box one, track 1, item 2 of 2');
+  assert.equal(placeWords(layout(), { item: 'b' }), 'Do b, in Box one, Track 1, item 2 of 2');
 });

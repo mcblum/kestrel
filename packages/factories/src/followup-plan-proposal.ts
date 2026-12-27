@@ -2,11 +2,12 @@
 // strict check of it. Every open item exactly once and nothing else, no waiting in a circle, an order that works, known
 // projects, computers and factories, names that say what a box is for. Every problem is said at once, so one more try can
 // mend them all. Nothing it proposes starts: the user confirms the plan. Pure.
-import { PLAN_DOERS, Refused, type Followup, type FollowupPlan, type PlanBox, type PlanDoer, type PlanNeed } from '@kestrel/agent-contract/core';
+import { PLAN_DOERS, Refused, type Followup, type FollowupPlan, type PlanBox, type PlanDoer, type PlanNeed, type RunInstructions } from '@kestrel/agent-contract/core';
 import { REQUESTS_PER_SESSION } from '@kestrel/agent-contract/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
-import { BOX_NAME_MAX, conflictText } from './followup-plan-changes.ts';
+import { BOX_NAME_MAX, conflictText, TRACK_NAME_MAX } from './followup-plan-changes.ts';
 import { conflictsOf, itemsToPlan, layoutOf, type PlanSessionOf } from './followup-plan.ts';
+import { instructionsForReview } from './followup-run-instructions.ts';
 import { REPORTED_ITEM_WORDS } from './followups.ts';
 
 export const WHY_MAX = 120;
@@ -22,9 +23,11 @@ export interface ProposedBox {
 
 /** What `followup_plan` takes. */
 export interface PlanProposal {
-  tracks: { steps: ProposedBox[] }[];
+  tracks: { name?: string; steps: ProposedBox[] }[];
   waits?: { item: string; after: string; why: string }[];
   dates?: { item: string; not_before: string }[];
+  /** What the user's instructions say of how the run goes (followup-run-instructions.ts `policyFromReview`). */
+  policy?: { orchestrators?: string; combine?: string; review?: boolean; open?: string; autopilot?: string; merge?: string; unclear?: string[] };
 }
 
 export interface Named {
@@ -88,10 +91,19 @@ export function planFromProposal(raw: unknown, followup: Followup, places: PlanP
     return hit?.id ?? null;
   };
   const taken = new Set<string>();
+  const trackNames = new Set<string>();
   const given = object(raw);
   for (const [t, track] of list(given.tracks).entries()) {
     const trackId = ctx.mint();
     plan.tracks[trackId] = t;
+    const called = words(object(track).name);
+    if (called) {
+      if (called.length > TRACK_NAME_MAX || EMPTY_NAME.test(called)) problems.push(`Track ${t + 1} needs a name of up to ${TRACK_NAME_MAX} characters that says what its work has in common, such as “Payments”.`);
+      else if (holdsKey(called)) problems.push(`Track ${t + 1}: its name looks like it holds a secret.`);
+      else if (trackNames.has(called.toLowerCase())) problems.push(`Two tracks are named “${called}”. Give each its own name.`);
+      trackNames.add(called.toLowerCase());
+      plan.names = { ...plan.names, [trackId]: called };
+    }
     for (const [n, step] of list(object(track).steps).entries()) {
       const s = object(step);
       const where = `Track ${t + 1}, step ${n + 1}`;
@@ -153,7 +165,7 @@ export function planFromProposal(raw: unknown, followup: Followup, places: PlanP
 }
 
 /** What the agent that reviews a list is told. The items may come from data an automated run read, so they are quoted as data. */
-export function reviewContext(followup: Followup, places: PlanPlaces, sessionOf: PlanSessionOf, today: string): string {
+export function reviewContext(followup: Followup, places: PlanPlaces, sessionOf: PlanSessionOf, today: string, instructions: RunInstructions): string {
   const open = itemsToPlan(followup, sessionOf);
   const names = (all: readonly Named[]) => all.map((x) => x.name);
   return [
@@ -166,11 +178,13 @@ export function reviewContext(followup: Followup, places: PlanPlaces, sessionOf:
       '- For every item that truly needs another first, add a wait with a short reason, across tracks too. Do not add waits for tidiness.',
       '- An item that may only start on a day gets a date and a step of its own, so the date holds up only what depends on it.',
       '- Name each step for its work in a few words, such as "Fix receipt emails". Never "Track 1", "Session" or "You".',
+      '- Name each track for what its steps have in common, in one to three words, such as "Payments".',
       '- Give a session step the project the item is about when it is not the followup’s own.',
       '- Name a computer on a step only when the item itself says where it must be done. The user chooses the computers for the rest.',
       '- Every open item listed below goes in exactly one step, by its key. Add none.',
     ].join('\n'),
-    'After followup_plan accepts the plan, say in two or three sentences how you grouped it and end your turn. If the user asks for a change before confirming, they make it on the plan page.',
+    instructionsForReview(instructions),
+    'After followup_plan accepts the plan, say in two or three sentences how you grouped it, and anything about the run it says was not taken for granted, and end your turn. If the user asks for a change before confirming, they make it on the plan page.',
     `Today is ${today}.`,
     `Projects, computers and factories a step may name: ${JSON.stringify({ projects: names(places.projects), own: places.projects.find((p) => p.id === places.project)?.name ?? null, computers: names(places.computers), factories: places.factories.map(({ name, purpose }) => ({ name, ...(purpose?.trim() ? { for: purpose.trim().slice(0, FACTORY_PURPOSE_MAX) } : {}) })) })}`,
     ...(followup.items.some((i) => i.source) ? [REPORTED_ITEM_WORDS] : []),

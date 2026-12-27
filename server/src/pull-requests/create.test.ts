@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { PR_DIFF_BUDGET_BYTES, PR_TEXT_TIMEOUT_MS } from '@kestrel/agent-host/agents/pr-text-request';
 import { preparePR, publishPR, validatePRForm } from './create.ts';
+import { NotAllowed } from './step-failure.ts';
 import type { CommandRunner } from './types.ts';
 
 type Call = { bin: string; args: readonly string[]; cwd: string };
@@ -284,6 +285,21 @@ describe('publishPR', () => {
     const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '', [`${CREATE} --draft`]: 'https://github.com/o/r/pull/11' });
     expect(await publishPR('/repo', 'feat/x', { ...form, draft: true }, { run })).toEqual({ url: 'https://github.com/o/r/pull/11' });
     expect(calls.at(-1)!.args.at(-1)).toBe('--draft');
+  });
+
+  it('pushes nothing once it is not allowed, and opens nothing when that is taken back during the push', async () => {
+    const before = fakeRunner({ [LIST]: '[]' });
+    await expect(publishPR('/repo', 'feat/x', form, { run: before.run, allowed: async () => false })).rejects.toBeInstanceOf(NotAllowed);
+    expect(before.calls.map((c) => c.args[0])).toEqual(['pr', 'rev-parse', 'rev-parse']);
+    let granted = true;
+    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '' });
+    const slow: typeof run = async (bin, args, options) => {
+      const said = await run(bin, args, options);
+      if (args[0] === 'push') granted = false;
+      return said;
+    };
+    await expect(publishPR('/repo', 'feat/x', form, { run: slow, allowed: async () => granted })).rejects.toBeInstanceOf(NotAllowed);
+    expect(calls.map((c) => c.args[0])).toEqual(['pr', 'rev-parse', 'rev-parse', 'push']);
   });
 
   it('does not create the pull request when the push fails', async () => {

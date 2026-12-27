@@ -73,9 +73,10 @@ export async function mergeContextOf(workspace: Workspace, sessionId: string, nu
 
 /**
  * Autopilot's Merge when green: what the Merge dialog does, with the first method the host allows, at the
- * commit the host says is ready. One merge of a request at a time, shared with the dialog's. Throws a reason.
+ * commit the host says is ready. `granted`: whether the user still allows it, for one a followup's run makes, asked again
+ * right before the host write. One merge of a request at a time, shared with the dialog's. Throws a reason.
  */
-export async function mergeWhenGreen(workspace: Workspace, store: PullRequestStore, sessionId: string, number: number, expectedHead?: string, runId?: string, allowed?: MergeAllowed): Promise<void | false> {
+export async function mergeWhenGreen(workspace: Workspace, store: PullRequestStore, sessionId: string, number: number, expectedHead?: string, runId?: string, allowed?: MergeAllowed, granted?: () => Promise<boolean>): Promise<void | false> {
   const found = await mergeContextOf(workspace, sessionId, number);
   if (!found) throw new Error('The session is gone.');
   const { session, ctx, web } = found;
@@ -90,7 +91,7 @@ export async function mergeWhenGreen(workspace: Workspace, store: PullRequestSto
     if (expectedHead && offer.pr.headSha !== expectedHead) return false;
     const method = offer.methods[0];
     if (!method || !offer.pr.headSha || !offer.pr.baseBranch) throw new Error('No merge method is available for this repository.');
-    const stillWanted = runId ? () => finalMergeCheck(workspace, sessionId, runId, allowed) : undefined;
+    const stillWanted = async () => (!granted || (await granted())) && (!runId || (await finalMergeCheck(workspace, sessionId, runId, allowed)));
     if (await performMerge(ctx, number, { sha: offer.pr.headSha, base: offer.pr.baseBranch, method: method.id }, undefined, stillWanted) === false) return false;
   } catch (error) {
     throw new Error(hostFailureReason(ctx.host, error));

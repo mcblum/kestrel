@@ -30,6 +30,9 @@ export class CheckRefused extends Error {
 /** Something that passes by itself, whatever its words. */
 export class Passing extends Error {}
 
+/** What the step was allowed to do was taken back while it was at it: no failure, it waits until it is allowed again. */
+export class NotAllowed extends Error {}
+
 /** Something only the user can settle, said as it is. */
 export class ForTheUser extends Error {}
 
