@@ -97,3 +97,23 @@ test('each tag is shown once: the suggested one in the field, the others as “+
     assert.match(html, /<label class="suggestion-field">.*PROJ-482.*<\/label><div class="suggestion-offered" role="group" aria-label="Tags to choose"><button[^>]*class="suggestion-pick"[^>]*>\+ <span>PROJ-501<\/span><\/button><button[^>]*>\+ <span>PROJ-317<\/span>/s);
   });
 });
+
+test('an answer on its way turns an icon in the pressed button, and a card opened again says why', async () => {
+  const { act, createElement } = await import('react');
+  const { withDesktopDOM } = await import('./desktop-dom.ts');
+  await withDesktopDOM(async (vite, root) => {
+    const { SuggestionCard } = await vite.ssrLoadModule('/src/components/SuggestionCard.tsx') as { SuggestionCard: never };
+    const store = await vite.ssrLoadModule('/src/store.ts') as { submitCard: (...args: unknown[]) => Promise<unknown> };
+    const card = { id: 'k1', sessionId: 'a', kind: 'knowledge', title: 'Add this?', payload: {}, dismiss: 'deny', state: 'open', line: 'The pull request was not opened: no access',
+      buttons: [{ id: 'open', label: 'Open and merge', primary: true }, { id: 'deny', label: 'Not now' }, { id: 'never', label: 'Don’t ask again' }] };
+    await act(async () => root.render(createElement(SuggestionCard, { sessionId: 'a', suggestion: card, waiting: 0 } as never)));
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, card.line);
+    let done = () => {};
+    let sending: Promise<unknown> | undefined;
+    await act(async () => { sending = store.submitCard('a', 'suggestion', 'k1', 'open', () => new Promise<void>((resolve) => { done = resolve; })); });
+    assert.doesNotMatch(document.body.textContent ?? '', /Sending|Sent/);
+    const turning = [...document.querySelectorAll('button')].filter((b) => b.querySelector('.is-running'));
+    assert.deepEqual(turning.map((b) => [b.textContent, b.getAttribute('aria-busy'), b.disabled]), [['Open and merge', 'true', true]]);
+    await act(async () => { done(); await sending; });
+  });
+});

@@ -6,7 +6,7 @@
 // are remembered per card.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, CircleMinus, CircleX, ExternalLink, GalleryHorizontalEnd, ZoomIn, type LucideIcon } from 'lucide-react';
-import type { Suggestion } from '@kestrel/agent-contract/core';
+import { suggestionMark, type Suggestion } from '@kestrel/agent-contract/core';
 import { VERIFY_ANSWER, VERIFY_RESULTS, VERIFY_RESULT_LABEL, type VerifyResult } from '@kestrel/agent-contract/reviews';
 import { roundName, verifyCardView, type VerifyRowView } from '../verifyCard.ts';
 import { saveCardSetting, useCardMinimized, useCardSetting } from '../cardMinimized.ts';
@@ -32,7 +32,7 @@ export const VerifyReport = memo(function VerifyReport({ sessionId, suggestion }
   const submission = useCardSubmission(sessionId, 'suggestion', suggestion.id);
   const view = useMemo(() => verifyCardView(suggestion), [suggestion]);
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
-  const closed = useApp((s) => s.putAway.has(suggestion.id));
+  const closed = useApp((s) => s.putAway.has(suggestionMark(suggestion)));
   const [minimized, minimize] = useCardMinimized(`verify.${suggestion.id}.min`);
   const docked = useCardSetting(`verify.${suggestion.id}.dock`, '0') === '1';
   const [chosenRound, chooseRound] = useState<number | null>(null);

@@ -18,6 +18,7 @@ export * from './held.ts';
 export * from './details.ts';
 export * from './status.ts';
 export * from './unread.ts';
+export * from './held-cards.ts';
 export * from './permissions.ts';
 export * from './roles.ts';
 export * from './suggestions.ts';

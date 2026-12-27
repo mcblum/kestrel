@@ -1854,6 +1854,7 @@ describe('a design card answered from a phone (issue 145)', () => {
     const d = await designCard(false);
     expect(await d.ask('suggestion.answer', { sessionId: d.host.id, suggestionId: d.card.id, button: 'approve' })).toMatchObject({ ok: false, reason: expect.stringContaining('cannot be signed off from this card') });
     expect(await d.ask('session.reply', { sessionId: d.designer.id, text: 'x', relay: true })).toMatchObject({ ok: false });
+    expect(await d.ask('session.reply', { sessionId: d.designer.id, text: 'x', relayId: 'r1' })).toMatchObject({ ok: false });
   });
 });
 

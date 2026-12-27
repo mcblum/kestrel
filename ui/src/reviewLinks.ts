@@ -45,30 +45,35 @@ async function endAction(sessionId: string, cardId: string, action: EndAction, f
   return done === true;
 }
 
-/** How long a put-away mark is kept after the server agreed, when its closed card has not been seen here: then it goes anyway. */
-export const MARK_SETTLE_MS = 5000;
-
 /**
- * The server closed a review-end card this window had put away (`mark`, `reviewEndMark`): the mark goes once this
- * window's copy of the card is no longer that open ending (the push arrived), or after `MARK_SETTLE_MS` whatever is
- * drawn, so a card shown again later, from here or another device, is never hidden by a mark left behind. Held by the
- * request, not by the card's component: the conversation may not be on screen when the push comes.
+ * The server closed a review-end card this window had put away (`end`, as it was then): its mark goes once no copy this
+ * window holds still shows that open ending, so a card shown again later is never hidden by a mark left behind. Three
+ * copies can lag, each on its own: the stored conversation, the live one and the session's row (`openCards`). One of
+ * another computer's can take far longer than a few seconds, so there is no time limit: with one, the card came back
+ * until the copy caught up. Shown again on another device meanwhile, it has another mark (`restores`), so this one never
+ * hides it. Held by
+ * the request, not by the card's component: the conversation may not be on screen when the push comes.
  */
-export function settleMark(sessionId: string, cardId: string, mark: string): void {
-  const stillOpen = (): boolean => {
-    const end = appStore.get().details.get(sessionId)?.messages.find((m) => m.id === cardId)?.reviewEnd;
-    return end?.state === 'open' && reviewEndMark(cardId, end) === mark;
+export function settleMark(sessionId: string, cardId: string, end: ReviewEnd): void {
+  const mark = reviewEndMark(cardId, end);
+  const settled = (): boolean => {
+    const { details, live, sessionsById, putAway } = appStore.get();
+    // Brought back by something else (Restore findings): nothing is left to settle.
+    if (!putAway.has(mark)) return true;
+    const open = [details.get(sessionId), live.get(sessionId)].flatMap((copy) => {
+      const held = copy?.messages?.find((m) => m.id === cardId)?.reviewEnd;
+      return held?.state === 'open' && reviewEndMark(cardId, held) === mark ? [held] : [];
+    });
+    // Shown again by a computer whose Kestrel does not count it (`restores`): only the first time can be told.
+    if (!end.reopened && open.some((held) => held.reopened)) return true;
+    return !open.length && !sessionsById.get(sessionId)?.openCards?.reviews?.some((r) => r.endMark === mark);
   };
-  if (!stillOpen()) return bringBackCard(mark);
-  const done = (): void => {
-    clearTimeout(timer);
+  if (settled()) return bringBackCard(mark);
+  const stop = appStore.subscribe(() => {
+    if (!settled()) return;
     stop();
     bringBackCard(mark);
-  };
-  const stop = appStore.subscribe(() => {
-    if (!stillOpen()) done();
   });
-  const timer = setTimeout(done, MARK_SETTLE_MS);
 }
 
 /**
@@ -85,7 +90,7 @@ export const reviewEndActions = {
   async fix(sessionId: string, cardId: string, end: ReviewEnd, findingIds: readonly string[], left: number): Promise<boolean> {
     putAwayCard(reviewEndMark(cardId, end));
     const done = await endAction(sessionId, cardId, 'fix', findingIds);
-    if (done) settleMark(sessionId, cardId, reviewEndMark(cardId, end));
+    if (done) settleMark(sessionId, cardId, end);
     else bringBackCard(reviewEndMark(cardId, end));
     const said = done ? fixLeftText(left) : null;
     if (said) toasts.show(said, () => void reviewEndActions.reopen(sessionId, cardId, end));
@@ -100,7 +105,7 @@ export const reviewEndActions = {
       bringBackCard(reviewEndMark(cardId, end));
       return false;
     }
-    settleMark(sessionId, cardId, reviewEndMark(cardId, end));
+    settleMark(sessionId, cardId, end);
     if (canMerge) toasts.show(`${message} Autopilot may merge when checks pass.`);
     else toasts.show('Findings card closed.', () => void reviewEndActions.reopen(sessionId, cardId, end));
     return true;
@@ -109,7 +114,7 @@ export const reviewEndActions = {
     const mark = reviewEndMark(cardId, end);
     putAwayCard(mark);
     const done = await endAction(sessionId, cardId, 'cancel');
-    if (done) settleMark(sessionId, cardId, mark);
+    if (done) settleMark(sessionId, cardId, end);
     else bringBackCard(mark);
     return done;
   },

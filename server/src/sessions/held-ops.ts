@@ -100,10 +100,10 @@ async function answerCard(deps: SessionOpsDeps, { sessionId, requestId, optionId
 }
 
 /** A message, with the model, effort, fast mode and mode that ride on it (never Bypass: refused by the list), as the window's reply. */
-async function reply(deps: SessionOpsDeps, { sessionId, text, draftId, attachments, model, permission, effort, fast, agent, confirmUsage, relay }: ConnectOpArgs['session.reply']) {
+async function reply(deps: SessionOpsDeps, { sessionId, text, draftId, attachments, model, permission, effort, fast, agent, confirmUsage, relay, relayId }: ConnectOpArgs['session.reply']) {
   await sessionHere(deps.workspace, sessionId);
   // A design card's note from the computer its card is on: the user's words, carried as a pass (design-reviews.ts).
-  if (relay) return { outcome: await deps.runtime.relayDesignNote(sessionId, text) };
+  if (relay) return { outcome: await deps.runtime.relayDesignNote(sessionId, text, relayId) };
   const settings = { ...(model !== undefined ? { model: model.slice(0, 80) } : {}), ...(permission !== undefined ? { permission } : {}), ...(effort !== undefined ? { effort } : {}), ...(fast !== undefined ? { fast } : {}) };
   // Only the holder can activate a guide, after the sender explicitly confirms usage.
   return { outcome: await deps.runtime.reply(sessionId, text, settings, { draft: draftRefs({ draftId, attachments }), ...(agent ? { agent } : {}), ...(confirmUsage === true ? { confirmUsage } : {}) }) };

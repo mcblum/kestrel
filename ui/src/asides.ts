@@ -84,15 +84,18 @@ export function askToFixFindings(sessionId: string, cardId: string, findingIds: 
 }
 
 async function postFindings(sessionId: string, cardId: string, pending: PendingChoices | null, body: Record<string, unknown>): Promise<boolean> {
-  // A fix asked for or a dismissal that leaves a review-end card about this round with nothing to decide: that card
+  // What is submitted from the findings card closes the ending it answers, whatever was left out (finding-actions.ts
+  // `submitted`). A fix asked for or a dismissal that leaves a review-end card about this round with nothing to decide: that card
   // goes at once, as the server closes it (`reviewEndDecided`), and comes back if this is refused.
   const messages = appStore.get().details.get(sessionId)?.messages ?? [];
-  const leaving = pending ? reviewEndsOf(messages, cardId).filter(({ end }) => reviewEndDecided(messages, end, pending)).map((c) => ({ id: c.id, mark: reviewEndMark(c.id, c.end) })) : [];
-  for (const { mark } of leaving) putAwayCard(mark);
+  const ends = reviewEndsOf(messages, cardId);
+  const answered = 'findingIds' in body ? ends.at(-1) : undefined;
+  const leaving = ends.filter((c) => c === answered || (pending && reviewEndDecided(messages, c.end, pending)));
+  for (const { id, end } of leaving) putAwayCard(reviewEndMark(id, end));
   const done = await act(() => call(`/api/sessions/${encodeURIComponent(sessionId)}/findings`, { method: 'POST', body: JSON.stringify({ cardId, ...body }) }).then(() => true));
-  for (const { id, mark } of leaving) {
-    if (done === true) settleMark(sessionId, id, mark);
-    else bringBackCard(mark);
+  for (const { id, end } of leaving) {
+    if (done === true) settleMark(sessionId, id, end);
+    else bringBackCard(reviewEndMark(id, end));
   }
   return done === true;
 }

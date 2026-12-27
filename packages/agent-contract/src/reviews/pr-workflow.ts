@@ -1,5 +1,6 @@
 import type { Link, SessionView, Workstream } from '../core/model.ts';
 import { childLinkOf, subtreeIds } from '../core/tree.ts';
+import { REQUEST_CLOSED_LINE } from '../core/held-cards.ts';
 import { activityAt } from '../sidebar/session-order.ts';
 import { leadOf } from '../delegation/workstreams.ts';
 import { workflowSeenKey } from '../sidebar/account-seen.ts';
@@ -90,7 +91,7 @@ export function workflowSteps(choices: PRWorkflowChoices, existing?: PRWorkflowP
 
 /** An explicit retry keeps the plan and the finished steps. Decisions on findings and manual merges use their own controls. */
 export function resumableStep(flow: PRWorkflowProgress | undefined): PRStep | undefined {
-  if (!flow || flow.awaitingStart || flow.status === 'working' || flow.line === 'The pull request was closed.') return;
+  if (!flow || flow.awaitingStart || flow.status === 'working' || flow.line === REQUEST_CLOSED_LINE) return;
   const step = workflowSteps(flow.choices, flow.existing)[flow.index];
   if (step === 'ci' || step === 'merge' || step === 'pipeline') return step;
   if (flow.status === 'failed' || flow.repair?.question) return step;

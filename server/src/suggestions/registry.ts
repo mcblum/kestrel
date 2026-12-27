@@ -106,9 +106,12 @@ export interface ReopenedCard {
   buttons: SuggestionButton[];
 }
 
+/** What the work came to when that is more than a line: a link, a card that could not be carried out, or work that still carries on. */
+export type AfterDone = Pick<Pressed, 'line' | 'link' | 'after'> & { state?: 'expired' };
+
 /** The part of a press that carries on after the answer (`Pressed.after`). */
 export interface PressedAfter {
-  run(): Promise<string>;
+  run(): Promise<string | AfterDone>;
   /**
    * The line when `run` failed. `{ reopen }` puts the card back as it was before the answer, open with that line, when
    * the answer did nothing at all and must be given again (a design approval that never reached the session to build on
@@ -127,9 +130,10 @@ export interface SuggestionKind {
   propose(ctx: KindContext, payload: Record<string, unknown>): Promise<Proposal>;
   /**
    * The line of a card whose work (`Pressed.after`) was cut off because Kestrel stopped: what became of it, read from
-   * the session as it is now. Without one the card says only that it was interrupted.
+   * the session as it is now. Without one the card says only that it was interrupted. `{ reopen }` opens the card again
+   * with that line, when the answer may have done nothing and giving it again is safe.
    */
-  interrupted?(suggestion: Suggestion, session: InterruptedSession): string;
+  interrupted?(suggestion: Suggestion, session: InterruptedSession): string | { reopen: string };
   /**
    * `picks`: what the user chose on a card that has `picks`; absent when the answer sent none. `toggles`: the
    * ids of the pressed button's `toggles` that were ticked; absent when the answer sent none (an older client).

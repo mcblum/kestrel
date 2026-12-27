@@ -186,7 +186,7 @@ const undoLatest = async (feed: Feed) => {
   await settle();
 };
 
-test('a result read by its command or a click on its card leaves at the press with an Undo and no receipt', async () => {
+test('a result read by its command leaves at the press with an Undo and no receipt', async () => {
   await withFeed(async (feed) => {
     feed.conversations.thin = [asked, said('t', { text: 'Done.' })];
     await feed.push([thin]);
@@ -208,9 +208,6 @@ test('a result read by its command or a click on its card leaves at the press wi
     assert.ok(feed.post('Tidy the folder'));
     assert.equal(drafts.get('feed:result:s:thin'), 'And the attic?', 'what was typed is still there');
     assert.deepEqual(feed.asked.map((a) => a.body), [{ sessionIds: ['thin'] }, { sessionIds: ['thin'], unread: true }]);
-    await click(feed.post('Tidy the folder')!.querySelector('.interaction-card-title')!);
-    assert.equal(feed.post('Tidy the folder'), undefined);
-    assert.deepEqual(feed.asked.at(-1)!.body, { sessionIds: ['thin'] });
   });
 });
 
@@ -226,32 +223,22 @@ test('a result that could not be read is back with the reason, and the toast tha
   });
 });
 
-test('only a plain click on the card itself reads it: not a link, button, field, picture, selection, double or modified click', async () => {
+test('a click on the card reads nothing: only Mark as read in its footer does, and it goes once the post is read', async () => {
   await withFeed(async (feed) => {
-    feed.conversations.ask = [asked, said('w', { text: 'The plan is [here](https://example.com/plan) with **care**.' }), permission('c1')];
+    feed.conversations.ask = [asked, said('w', { text: 'The plan is **here**.' }), permission('c1')];
     await feed.push([waiting('c1'), thin]);
     feed.server.answer = () => ({ body: { ok: true } });
     const post = () => feed.post('Clear the staging table?')!;
-    await feed.press('Clear the staging table?', 'Reply');
-    const body = post().querySelector('.interaction-card-body')!;
-    const picture = body.appendChild(document.createElement('img'));
-    const words = post().querySelector('.feed-context strong')!;
-    const link = post().querySelector('.feed-context a')!;
-    assert.ok(link && words, 'the words have a link');
-    for (const el of [link, post().querySelector('textarea')!, picture]) await click(el);
-    for (const held of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { detail: 2 }]) await click(words, held);
-    const inButton = post().querySelector('.interaction-card-actions button')!;
-    await click(inButton.appendChild(document.createElement('span')));
-    Object.assign(window, { getSelection: () => ({ isCollapsed: false }) });
-    await click(words);
-    assert.deepEqual(feed.asked.filter((a) => a.path === '/api/seen'), [], 'none of them');
-    Object.assign(window, { getSelection: () => ({ isCollapsed: true }) });
-    await click(words);
-    assert.deepEqual(feed.asked.filter((a) => a.path === '/api/seen').map((a) => a.body), [{ sessionIds: ['ask'] }]);
+    const reads = () => feed.asked.filter((a) => a.path === '/api/seen').map((a) => a.body);
+    for (const part of ['.feed-card', '.interaction-card-title', '.feed-context strong', '.interaction-card-footer', '.feed-read-mark']) await click(post().querySelector(part)!);
+    assert.deepEqual(reads(), []);
+    assert.equal(post().querySelector('.feed-read-mark')!.textContent, 'Unread');
+    assert.ok(post().querySelector('.interaction-card-footer > .feed-read'));
+    await feed.press('Clear the staging table?', 'Mark as read');
+    assert.deepEqual(reads(), [{ sessionIds: ['ask'] }]);
     await feed.seen(['ask']);
-    assert.ok(post().querySelector('.feed-read-mark')!.textContent!.includes('Read'));
-    await click(words);
-    assert.equal(feed.asked.filter((a) => a.path === '/api/seen').length, 1, 'a read card is left as it is');
+    assert.equal(post().querySelector('.feed-read-mark')!.textContent, 'Read');
+    assert.equal(post().querySelector('.feed-read'), null);
   });
 });
 

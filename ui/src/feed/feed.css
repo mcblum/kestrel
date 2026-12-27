@@ -86,28 +86,18 @@
   .kestrel .feed-state { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; }
 }
 
-/* Read or not: the words, the weight of the headline and the paper. The mark of an unread post keeps the room of its
-   command, which takes its place without moving anything. */
-.kestrel .feed-read-mark, .kestrel .feed-unread-mark > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* Read or not: the words, the weight of the headline and the paper. */
+.kestrel .feed-read-mark { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .kestrel .feed-read-mark svg { flex: none; width: 13px; height: 13px; }
-.kestrel .feed-unread-mark { display: inline-grid; justify-items: end; }
-.kestrel .feed-unread-mark > * { grid-area: 1 / 1; transition: opacity .15s ease; }
-.kestrel .feed-unread-mark > .feed-read { opacity: var(--feed-reading, 0); }
-.kestrel .feed-unread-mark > span { opacity: calc(1 - var(--feed-reading, 0)); }
 .kestrel .feed-was-read .feed-card { background: color-mix(in srgb, var(--s-paper) 25%, var(--s-bg)); }
 .kestrel .feed-was-read .feed-card > .interaction-card-header > .interaction-card-title { font-weight: 500; }
-.kestrel .feed-unread .feed-card { cursor: pointer; transition: background-color .16s ease, border-color .16s ease; }
-.kestrel .feed-unread .feed-card :is(pre, code, textarea) { cursor: text; }
-/* Over the card's own surface, not over a control in it, and while its command has the keyboard. */
-.kestrel .feed-unread .feed-card:is(:hover:not(:has(:is(button:not(.feed-read), a, input, textarea, select, label, summary, img):hover)), :has(.feed-read:focus-visible)) {
-  border-color: color-mix(in srgb, var(--s-muted) 55%, var(--s-line));
-  background: color-mix(in srgb, var(--s-ink) 3%, var(--s-paper));
-  --feed-reading: 1;
-}
-@media (hover: none) { .kestrel .feed-unread { --feed-reading: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .kestrel .feed-unread .feed-card, .kestrel .feed-unread-mark > * { transition: none; }
-}
+/* Mark as read, at the footer's end or before the answers there. Its room is always kept, so nothing moves as it shows. */
+.kestrel .feed-post .feed-card .interaction-card-footer > .feed-read { flex: none; min-height: 30px; margin-inline-start: 12px; opacity: 0; transition: opacity .15s ease; }
+.kestrel .feed-post .feed-card .interaction-card-footer > .feed-read + .interaction-card-actions { margin-inline-start: 12px; }
+.kestrel .feed-post .feed-card:hover .interaction-card-footer > .feed-read,
+.kestrel .feed-post .feed-card .interaction-card-footer > .feed-read:focus-visible { opacity: 1; }
+@media (hover: none) { .kestrel .feed-post .feed-card .interaction-card-footer > .feed-read { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kestrel .feed-post .feed-card .interaction-card-footer > .feed-read { transition: none; } }
 
 /* The next post's command, focused as one leaves, and the end of the feed stand clear of the toasts. */
 .kestrel .feed-post [data-feed-command], .kestrel .feed-post .feed-card { scroll-margin-block: 16px 180px; }

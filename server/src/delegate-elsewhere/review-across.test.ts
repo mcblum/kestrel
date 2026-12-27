@@ -151,6 +151,17 @@ describe('a review of one of the caller\'s sessions on another computer, asked f
     expect((await w.mini.workspace.elsewhere()).outbox).toEqual([]);
   });
 
+  it('a review cut short there says so and why to the asker here, never only that it had findings', async () => {
+    const w = await world({ reviewer: () => { throw new Error('The model went away.'); } });
+    await w.finish();
+    await w.ask({ role: 'review', session: w.away() });
+    const end = () => shownReviewEnd(w.mini.runtime.overlay(w.away())?.messages);
+    await until(() => !!end(), 'the review ends early there');
+    await w.mini.runtime.reviewEnds.act(w.away(), end()!.id, 'close');
+    await until(() => reviewOver(w.laptop).length === 1, 'the asker hears');
+    expect(reviewOver(w.laptop)[0]!.text).toContain('is over (1 round) and left no findings. Codex X (Codex) failed before it finished, so the review ended there.');
+  });
+
   it('the report held while the asker\'s computer is away is delivered once it is back, and only once', async () => {
     let release = () => undefined as void;
     const w = await world({

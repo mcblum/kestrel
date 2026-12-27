@@ -10,7 +10,7 @@
 // the same characters (highlight/boxColours.ts).
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { groupOf, newHistory, record, redo, undo, type EditGroup, type EditHistory, type Snapshot } from '@kestrel/conversation';
-import { applyChange, arrowChange, deleteChange, diffEdit, lineBreakChange, listKeyChange, tabChange, type Change } from '@kestrel/conversation';
+import { applyChange, arrowChange, deleteChange, diffEdit, lineBreakChange, listKeyChange, pasteChange, tabChange, type Change } from '@kestrel/conversation';
 import { visibleOffset, wholeSelection } from '@kestrel/conversation';
 import { focusAtEnd, offsetOf, paint, pastMarker, readText, revealCaret, selectRange, selectionIn } from './messageInputDom.ts';
 import { useBoxColours } from '../highlight/useBoxColours.ts';
@@ -100,10 +100,10 @@ export const MessageInput = forwardRef<MessageInputHandle, Props>(function Messa
   /** The selection, or the end of the text when the box has none. */
   const selection = () => current() ?? endOf(text.current);
 
-  /** Replace the selection with `inserted` (pasted text). */
-  const insert = (inserted: string) => {
+  /** Replace the selection with `pasted` text; in a quote, all its lines are quoted. */
+  const insert = (pasted: string) => {
     const sel = selection();
-    replace(sel.start, sel.end, inserted, null);
+    apply(pasteChange(text.current, sel.start, sel.end, pasted), null);
   };
 
   /**

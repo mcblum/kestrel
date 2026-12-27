@@ -190,3 +190,31 @@ test('an imported claude.ai reply stays visible until accepted, then clears with
   assert.equal(await reply, true);
   assert.equal(appStore.get().pendingReplies.has('chat'), false);
 });
+
+test('a suggestion whose work failed is drawn again and can be answered again, though it was put away at the answer', async () => {
+  const { suggestionMark } = await import('@kestrel/agent-contract/core');
+  const shown = (suggestion: { id: string; reopened?: number }) => !appStore.get().putAway.has(suggestionMark(suggestion));
+  const card = { id: 'entry', state: 'open' };
+  FakeSocket.last.push([{ id: 'suggestion-entry', suggestion: card }]);
+  const answer = async () => {
+    const sending = suggestionActions.answer('remote', 'entry', 'open');
+    requests.shift()!.respond({ ok: true, status: 200, json: async () => ({ suggestion: { id: 'entry', state: 'answered', working: true } }) });
+    await sending;
+  };
+  await answer();
+  assert.equal(shown(card), false);
+  // The window never saw it answered: only open, then open again.
+  const again = { ...card, line: 'The pull request was not opened: no access', reopened: 5 };
+  FakeSocket.last.push([{ id: 'suggestion-entry', suggestion: again }]);
+  assert.equal(shown(again), true);
+  assert.deepEqual(submissions(), []);
+  await answer();
+  assert.equal(shown(again), false);
+  FakeSocket.last.push([{ id: 'suggestion-entry', suggestion: again }]);
+  assert.equal(shown(again), false, 'an old copy of that opening does not bring it back');
+  assert.equal(submissions().length, 1);
+  const third = { ...again, reopened: 9 };
+  FakeSocket.last.push([{ id: 'suggestion-entry', suggestion: third }]);
+  assert.equal(shown(third), true);
+  assert.deepEqual(submissions(), []);
+});

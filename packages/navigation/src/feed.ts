@@ -12,7 +12,7 @@
 import { DESIGN_KIND, VERIFY_KIND } from '@kestrel/agent-contract/reviews';
 import { isDecisionKind, type RequestAttention } from '@kestrel/agent-contract/sessions';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
-import { sessionDot, statusOf, type Seen, type SessionView, type Workstream } from '@kestrel/agent-contract/core';
+import { isUnread, statusOf, type Seen, type SessionView, type Workstream } from '@kestrel/agent-contract/core';
 import { ancestorsOf, delegateParents, type DelegateLink } from './delegation.ts';
 import { activityRev, isHidden, isKept, type HiddenPosts } from './feed-hidden.ts';
 import { overviewSections } from './overview.ts';
@@ -117,7 +117,7 @@ function decisionSources(s: FeedSession): { slot: string; rev: string; source: F
 function nextSource(s: FeedSession, seen: Seen | null, marks: HiddenPosts = {}): { slot: string; rev: string; source: FeedSource }[] {
   const messageId = s.openCards?.next;
   if (!messageId || s.state === 'running' || s.state === 'attention') return [];
-  if (sessionDot(s, seen) !== 'unread' && !isKept(s.id, messageId, marks)) return [];
+  if (!isUnread(s, seen) && !isKept(s.id, messageId, marks)) return [];
   return [{ slot: 'next', rev: messageId, source: { type: 'next', messageId } }];
 }
 

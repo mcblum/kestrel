@@ -894,7 +894,7 @@ export class SessionRuntime implements McpSessions {
           },
           open: (id, isUpdate, text, reason) => this.knowledge.open(id, isUpdate, text, reason),
           merges: async () => (await this.knowledge.settings()).afterOpen === 'merge',
-          merge: (id, url) => this.knowledge.merge(id, url),
+          merge: (id, opened) => this.knowledge.merge(id, opened),
           never: async () => void (await this.knowledge.setSettings({ proposals: 'never' })),
         }),
         archiveKind({
@@ -1004,7 +1004,7 @@ export class SessionRuntime implements McpSessions {
       tellStarter: (to, from, text, cardIn) => this.delegation.tellFeedback(to, from, text, true, cardIn),
       wakeForApproval: (id, designer) => this.delegation.wakeForDesignApproval(id, designer),
       relayNote: async (id, note) => void (await this.relayDesignNote(id, note)),
-      relayElsewhere: (id, note) => this.delegation.relayDesignNoteElsewhere(id, note),
+      relayElsewhere: (id, note, relayId) => this.delegation.relayDesignNoteElsewhere(id, note, relayId),
       browserAddress: (id) => this.browser.addressOf(id),
       noScreen: this.noWindow.browser,
       who: () => this.whoDoesWhat.current(),
@@ -1958,9 +1958,18 @@ export class SessionRuntime implements McpSessions {
   /**
    * A design card's note sent back to the designer here (design-reviews.ts): Kestrel's sentence first, as news for the
    * turn, then the note as the user's own message, which counts as their words for a part it starts in turn. The turn
-   * is a pass (`relay`): its end reports up and raises the card again.
+   * is a pass (`relay`): its end reports up and raises the card again. `relayId`: the send-back's id, from another
+   * computer that may ask again when this one answered late; the designer gets the note once.
    */
-  async relayDesignNote(designerId: string, note: string): Promise<'sent' | 'delivered' | 'queued'> {
+  async relayDesignNote(designerId: string, note: string, relayId?: string): Promise<'sent' | 'delivered' | 'queued'> {
+    if (relayId) {
+      let outcome: 'sent' | 'delivered' | 'queued' = 'sent';
+      await this.remoteStarts.relays.once(relayId, async () => {
+        outcome = await this.relayDesignNote(designerId, note);
+        return designerId;
+      });
+      return outcome;
+    }
     const session = (await this.workspace.state()).sessions.find((s) => s.id === designerId);
     if (!session) throw new Refused('The designer’s session is no longer here.');
     // Counted here, on the designer's computer, whichever computer the card was answered on (design-reviews.ts `answered`).

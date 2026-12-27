@@ -1,7 +1,7 @@
 // Unread and Recently done on the Overview dashboard: what a session finished with, in the agent's own words. A reply
 // that cannot be read leaves the title and where it is from.
 import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
-import { sessionDot, statusOf } from '@kestrel/agent-contract/core';
+import { isUnread, statusOf } from '@kestrel/agent-contract/core';
 import { age, AGENT_LABEL, projectName, statusText } from '../labels.ts';
 import { useApp } from '../store.ts';
 import { useMachineName } from '../machines.ts';
@@ -12,7 +12,7 @@ const ENDED_OTHERWISE = new Set(['interrupted', 'stopped']);
 
 function Result({ session, workspace }: { session: SessionView; workspace: WorkspaceState }) {
   const excerpt = useResultExcerpt(session);
-  const unread = useApp((s) => sessionDot(session, s.seen) === 'unread');
+  const unread = useApp((s) => isUnread(session, s.seen));
   const machine = useMachineName(session.runsOn);
   const source = [projectName(session, workspace.projects), AGENT_LABEL[session.agent], ...(ENDED_OTHERWISE.has(statusOf(session)) ? [statusText(session)] : [])].join(' · ');
   return (

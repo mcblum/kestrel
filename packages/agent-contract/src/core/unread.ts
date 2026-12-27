@@ -4,12 +4,15 @@
 // to the record, so moving, renaming, tagging or pinning a session never makes it green.
 import type { SessionState } from './model.ts';
 import { activityAt } from '../sidebar/session-order.ts';
+import { holdsCardForUser, type CardHolder } from './held-cards.ts';
 
 /** What the dot reads of a session. */
 type Active = { id: string; purpose?: string; updatedAt: number; lastActivityAt?: number };
+type Dotted = Active & CardHolder & { state: SessionState };
 
 /**
- * - `needs-you`: the agent is waiting for an answer (yellow). Shown until it is answered.
+ * - `needs-you`: the agent is waiting for an answer, or its turn is over and a card it holds is
+ *   (held-cards.ts) (yellow). Shown until it is answered: looking at the session never clears it.
  * - `unread`: it finished or stopped since the user last looked (green).
  * - `working`: the agent is busy; nothing to read yet.
  * - `none`: nothing new.
@@ -27,20 +30,32 @@ export function rowDot(state: SessionState, updatedAt: number, seenAt: number | 
 
 /**
  * A session's dot, given the record of what was looked at. `seen` is null until the first run has
- * recorded what exists; nothing is unread before then. The sidebar, the tabs and the Overview's
- * Unread section all ask this.
+ * recorded what exists; nothing is unread before then. The sidebar and the tabs ask this.
  */
-export const sessionDot = (session: Active & { state: SessionState }, seen: Seen | null): RowDot => dotSeenAt(session, seen === null, seen?.[session.id]);
+export const sessionDot = (session: Dotted, seen: Seen | null): RowDot => dotSeenAt(session, seen === null, seen?.[session.id]);
 
 /**
  * The same, given only this session's entry: for a row that subscribes to its own entry and not
  * the whole record. `firstRun` while nothing has been recorded yet.
  */
-export function dotSeenAt(session: Active & { state: SessionState }, firstRun: boolean, seenAt: number | undefined): RowDot {
+export function dotSeenAt(session: Dotted, firstRun: boolean, seenAt: number | undefined): RowDot {
+  const dot = readDot(session, firstRun, seenAt);
+  return dot !== 'working' && session.purpose !== 'onboarding' && holdsCardForUser(session) ? 'needs-you' : dot;
+}
+
+/** The dot by the session's state and the user's looks alone, whatever cards it holds. */
+function readDot(session: Active & { state: SessionState }, firstRun: boolean, seenAt: number | undefined): RowDot {
   if (session.purpose === 'onboarding') return 'none';
   const at = activityAt(session);
   return rowDot(session.state, at, firstRun ? at : seenAt);
 }
+
+/**
+ * Whether a session finished or stopped since the user last looked. This is what looking at it clears, and what the
+ * Overview's Unread, Kestrel Feed and Mark as read go by. A session can be unread under a yellow dot: once its card is
+ * settled the dot says what is left to read.
+ */
+export const isUnread = (session: Active & { state: SessionState }, seen: Seen | null): boolean => readDot(session, seen === null, seen?.[session.id]) === 'unread';
 
 /** The dot for a project or group: yellow if anything in it needs the user, else green if anything is unread. */
 export function summaryDot(dots: readonly RowDot[]): 'needs-you' | 'unread' | 'none' {

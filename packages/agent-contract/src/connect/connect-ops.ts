@@ -141,9 +141,10 @@ export interface ConnectOpArgs {
   /** `agent`: the agent chosen in the box of an imported claude.ai chat, whose first message starts a new session with it (design import.md, section 8); ignored for any other session. */
   /**
    * `relay`: desk only (a design card's note sent back to a designer on this computer by the computer its card is on,
-   * design-reviews.ts): the user's own words, whose turn is a pass that reports up (runtime/turns.ts `relay`).
+   * design-reviews.ts): the user's own words, whose turn is a pass that reports up (runtime/turns.ts `relay`). `relayId`:
+   * that send-back's own id, so one asked again because its answer came late is taken once.
    */
-  'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent; confirmUsage?: boolean; relay?: boolean };
+  'session.reply': { sessionId: string; text: string; draftId?: string; attachments?: string[]; model?: string; permission?: PermissionLevel; effort?: string; fast?: boolean; agent?: Agent; confirmUsage?: boolean; relay?: boolean; relayId?: string };
   /** `confirmed`: the person confirmed, on that device, a choice that asks first (issue 74); refused without it. */
   'session.answer': { sessionId: string; requestId: string; optionId?: string; text?: string; answers?: Record<string, string>; confirmed?: boolean; cancelled?: boolean };
   /**
@@ -946,7 +947,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'session.reply': {
     held: { kind: 'session', by: 'sessionId' },
     mapsTo: 'POST /api/sessions/:id/reply (the model, effort, fast mode and mode from a desktop only, never Bypass)',
-    fields: ['sessionId', 'text', 'draftId', 'attachments', 'model', 'permission', 'effort', 'fast', 'agent', 'confirmUsage', 'relay'],
+    fields: ['sessionId', 'text', 'draftId', 'attachments', 'model', 'permission', 'effort', 'fast', 'agent', 'confirmUsage', 'relay', 'relayId'],
     check: (a) => {
       if (a.permission === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       const f = files(a);
@@ -961,6 +962,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         agent: optional(a, 'agent', oneOf(SELECTABLE_AGENTS)),
         confirmUsage: optional(a, 'confirmUsage', flag),
         relay: optional(a, 'relay', flag),
+        relayId: optional(a, 'relayId', id),
       });
     },
   },
@@ -1766,7 +1768,7 @@ const DELEGATED_FIELDS = ['localWork', 'link', 'from', 'fromBase', 'role', 'titl
  * The fields only a computer of the keyring may send: one session acting on another (`stop_session`,
  * `compact_session`). A phone asks these as the user, with none of them.
  */
-const BY_FIELDS: Partial<Record<ConnectOp, readonly string[]>> = { 'session.stop': ['by', 'reason'], 'session.compact': ['by'], 'session.reply': ['relay'] };
+const BY_FIELDS: Partial<Record<ConnectOp, readonly string[]>> = { 'session.stop': ['by', 'reason'], 'session.compact': ['by'], 'session.reply': ['relay', 'relayId'] };
 
 /** Which change a reply carries, if any: the mode is named apart from the model, effort and fast mode. */
 export function replyChanges(args: ConnectOpArgs['session.reply']): 'permission' | 'model' | null {

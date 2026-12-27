@@ -16,7 +16,7 @@ import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
 import { Refused } from '../workspace.ts';
 import { mergeProposal } from './merge.ts';
-import { openProposal, type ProposeOptions } from './propose.ts';
+import { openProposal, type OpenedProposal, type ProposeOptions } from './propose.ts';
 import { entriesHolding, entryAt, knowledgeRef, manifestAt, readKnowledge, type KnowledgeRead } from './repo.ts';
 
 export const KNOWLEDGE_KEY = 'knowledge-base';
@@ -59,7 +59,7 @@ export interface KnowledgeOptions {
   /** Where proposals are prepared, and (tests) the host's commands. */
   proposing?: ProposeOptions;
   /** Merges a proposal's request once the host says it is ready (merge.ts `mergeProposal`); tests pass a stand-in. */
-  merge?: (repo: string, branch: string, url: string) => Promise<void>;
+  merge?: (repo: string, branch: string, opened: OpenedProposal) => Promise<void>;
 }
 
 interface Base {
@@ -78,7 +78,7 @@ export class Knowledge {
   private readonly fetch: (repo: string) => Promise<void>;
   private readonly now: () => number;
   private readonly proposing: ProposeOptions;
-  private readonly merging: (repo: string, branch: string, url: string) => Promise<void>;
+  private readonly merging: (repo: string, branch: string, opened: OpenedProposal) => Promise<void>;
   private cache: { repo: string; read: KnowledgeRead } | null = null;
   private fetched: { repo: string; at: number; work: Promise<void> } | null = null;
   private readonly keys = new Map<string, string | null>();
@@ -91,7 +91,7 @@ export class Knowledge {
     this.fetch = opts.fetch ?? gitFetch;
     this.now = opts.now ?? Date.now;
     this.proposing = opts.proposing ?? { workDir: join(tmpdir(), 'kestrel-knowledge') };
-    this.merging = opts.merge ?? ((repo, branch, url) => mergeProposal(repo, branch, url, this.proposing.run));
+    this.merging = opts.merge ?? ((repo, branch, opened) => mergeProposal(repo, branch, opened, this.proposing.run));
   }
 
   async settings(): Promise<KnowledgeSettings> {
@@ -313,7 +313,7 @@ export class Knowledge {
    * The remote is fetched first, so the request is cut from the knowledge base as it is now, and
    * an entry somebody added in the meantime is not written over.
    */
-  async open(id: string, isUpdate: boolean, text: string, reason: string): Promise<{ url: string }> {
+  async open(id: string, isUpdate: boolean, text: string, reason: string): Promise<OpenedProposal> {
     const before = await this.inUse();
     await this.refresh(before.repo, true);
     const base = await this.inUse();
@@ -325,10 +325,10 @@ export class Knowledge {
     return openProposal(base.repo, base.read.ref, { id, isUpdate, entry: parsed.value, text }, reason, this.proposing);
   }
 
-  /** Merge the request `url` that `open` made for entry `id`, once the host says it is ready. Throws a `Refused` saying why it was left open. */
-  async merge(id: string, url: string): Promise<void> {
+  /** Merge the request `opened` that `open` made for entry `id`, once the host says it is ready. Throws a `Refused` saying why it was left open. */
+  async merge(id: string, opened: OpenedProposal): Promise<void> {
     const base = await this.inUse();
-    await this.merging(base.repo, proposalBranch(id), url);
+    await this.merging(base.repo, proposalBranch(id), opened);
   }
 
   /** The registered projects that are knowledge bases, by their manifest. */

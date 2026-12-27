@@ -371,7 +371,7 @@ export const gitlabCommands: HostCommands = {
   },
   async requestsOf(command, branch) {
     const all = parseGlabList(await command('glab', listArgs(branch)));
-    return all.flatMap((r) => (text(r.web_url) ? [{ url: text(r.web_url)!, headSha: text(r.sha) ?? '', createdAt: Date.parse(text(r.created_at) ?? '') || 0 }] : []));
+    return all.flatMap((r) => (text(r.web_url) ? [{ url: text(r.web_url)!, headSha: text(r.sha) ?? '', createdAt: Date.parse(text(r.created_at) ?? '') || 0, base: text(r.target_branch) ?? '', open: r.state === 'opened' }] : []));
   },
   commentCommand: (number, body) => ['glab', ['mr', 'note', String(number), `--message=${body}`]],
   labelCommand: (number, label) => ['glab', ['mr', 'update', String(number), `--label=${label}`]],

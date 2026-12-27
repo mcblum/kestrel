@@ -17,11 +17,9 @@ export interface OverviewRun {
   at: number;
 }
 
-/** The order of the kinds under All. Acknowledging a failure never moves its row, so no other slides under the pointer. */
-const RANK: Record<OverviewRun['kind'], number> = { Failed: 0, Running: 1, Completed: 2 };
-
 /**
- * The rows of an overview. `builtIn`: The Nest's own page, whose runs are the pull request workflow's, which every other
+ * The rows of an overview, most recently updated first whatever their kind (Matt, 2026-12-26), by the time the Updated
+ * column shows. Acknowledging a failure never moves its row, so no other slides under the pointer. `builtIn`: The Nest's own page, whose runs are the pull request workflow's, which every other
  * list of failed and completed runs leaves out.
  */
 export function overviewRuns(runs: readonly Run[], now: number, seen: Seen | null, builtIn = false): OverviewRun[] {
@@ -31,7 +29,7 @@ export function overviewRuns(runs: readonly Run[], now: number, seen: Seen | nul
     ...runs.filter(isRunningNow).map((run): OverviewRun => ({ run, kind: 'Running', isNew: false, at: run.updatedAt })),
     ...recentlyCompleted(runs, undefined, builtIn).map((run): OverviewRun => ({ run, kind: 'Completed', isNew: false, at: endedAtOf(run) })),
   ];
-  return rows.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at - a.at || a.run.id.localeCompare(b.run.id));
+  return rows.sort((a, b) => b.at - a.at || a.run.id.localeCompare(b.run.id));
 }
 
 export const inOverviewView = (row: OverviewRun, view: OverviewView): boolean => view === 'All' || row.kind === view;

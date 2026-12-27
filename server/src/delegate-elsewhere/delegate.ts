@@ -85,6 +85,8 @@ export interface RemoteTask {
   part: boolean;
 }
 
+/** How long a design's answer (a send-back, an approval) waits for the computer that carries it out: a turn begins there. */
+const RELAY_TIMEOUT_MS = 30_000;
 /** How long `session_status` waits for the computer that runs a session to say what only it knows. */
 const STATUS_THERE_MS = 4000;
 /** The longest last message a row carries from there (a report's own cut, with room for its note). */
@@ -108,13 +110,17 @@ export interface RemoteResult {
   id: string;
   title: string;
   project: string;
-  agent: Agent;
+  /** The agent that runs it, as its computer said; absent when that is not known (a role is resolved there). */
+  agent?: Agent;
   on: string;
   started: boolean;
   error?: string;
   from?: string;
   note?: string;
 }
+
+/** The agent a result names: what its computer said, else the one named here, which a part with a role may not run on. */
+const agentOn = (t: Pick<RemoteTask, 'agent' | 'role' | 'presetId'>, said: Agent | null): { agent?: Agent } => (said ? { agent: said } : t.role || t.presetId ? {} : { agent: t.agent });
 
 /** On an approval card, why a computer nobody named is there; '' for one that was named. Not its CPU: a card is compared after a restart. */
 export const routedWords = (t: Pick<RemoteTask, 'routedAt'>): string => (t.routedAt === undefined ? '' : ' (least busy)');
@@ -316,7 +322,7 @@ export class ElsewhereDelegation {
     let workstream = null as { name: string; created: boolean } | null;
     for (const [i, t] of tasks.entries()) {
       const title = titles[i] ?? titleFrom(t.brief);
-      const base = { id: '', title, project: t.project.name, agent: t.agent, on: t.machine.name, ...(t.wasGuest ? { note: notAGuest(t.machine.name) } : {}) };
+      const base = { id: '', title, project: t.project.name, ...agentOn(t, null), on: t.machine.name, ...(t.wasGuest ? { note: notAGuest(t.machine.name) } : {}) };
       let from: ElsewhereFrom | null = null;
       if (t.plan.kind === 'push') {
         const branch = sent.get(t.plan.branch)!;
@@ -333,7 +339,7 @@ export class ElsewhereDelegation {
       const part: PartElsewhere | null = t.part && from ? { intoId: this.rt.recordOf(callerId)?.guest?.hostId ?? callerId, from } : null;
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now(), ...(part ? { part } : {}) }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
-      const reason = await startThere(
+      const went = await startThere(
         { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, ...(t.folderThere ? { folderId: t.folderThere } : {}), agent: t.agent, ...(t.model ? { model: t.model } : {}), presetId: t.presetId, ...(t.settings ? { settings: t.settings } : {}), role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, ...(assignment?.fromBase && !from ? { fromBase: true as const } : {}), said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
@@ -341,9 +347,9 @@ export class ElsewhereDelegation {
         outcome(t, { ...base, started: false, error: error instanceof Error ? error.message : String(error) });
         throw error;
       });
-      if (reason) {
+      if (!went.ok) {
         await this.ws.dropChildElsewhere(startId);
-        add(t, { ...base, started: false, error: reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
+        add(t, { ...base, started: false, error: went.reason, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
         continue;
       }
       // It starts with the caller's tags, as a child here does (`copyTags`): its tags are the account's arrangement, set
@@ -351,7 +357,7 @@ export class ElsewhereDelegation {
       const tags = (await this.ws.state()).sessions.find((s) => s.id === callerId)?.tags ?? [];
       if (tags.length > 0) await this.ws.arrangement.setElsewhere({ [sessionField(startId, 'tags')]: [...tags] });
       if (assignment) await assignment.linked(startId);
-      add(t, { ...base, id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
+      add(t, { ...base, ...agentOn(t, went.agent), id: startId, started: true, ...(from ? { from: `${from.branch} @ ${shortSha(from.sha)}` } : {}) });
     }
     return { results, workstream };
   }
@@ -360,12 +366,12 @@ export class ElsewhereDelegation {
   async spawn(callerId: string, caller: Session, task: RemoteTask, title: string | null, said: UserSaid | null = null): Promise<RemoteResult> {
     const shown = title ?? titleFrom(task.brief);
     const startId = randomUUID();
-    const reason = await startThere(
+    const went = await startThere(
       { timeoutMinutes: await this.ws.sessionTimeoutMinutes(), machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role?.role ?? null, mode: remoteMode(childPermission(await this.rt.permissionOf(callerId)), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
       this.startDeps(),
     );
     void caller;
-    return { id: reason ? '' : startId, title: shown, project: task.project.name, agent: task.agent, on: task.machine.name, started: reason === null, ...(reason ? { error: reason } : {}) };
+    return { id: went.ok ? startId : '', title: shown, project: task.project.name, ...agentOn(task, went.ok ? went.agent : null), on: task.machine.name, started: went.ok, ...(went.ok ? {} : { error: went.reason }) };
   }
 
   /** The user's words a child there is given (shared/user-said.ts): their pictures read from the caller's attachments folder. */
@@ -463,15 +469,32 @@ export class ElsewhereDelegation {
   /**
    * A design card's note sent back to a designer on another computer (design-reviews.ts): the user's own message there,
    * marked as relayed so its turn is a pass that reports up (`session.reply` with `relay`). Null when sent, else why not.
+   * That computer answers once the designer's turn has begun, which may first bring its worktree and agent back, so it is
+   * given longer than a call's own wait, and asked once more when no answer came: `relayId` makes the two one note there.
    */
-  async relayDesignNote(designerId: string, note: string): Promise<string | null> {
+  async relayDesignNote(designerId: string, note: string, relayId: string): Promise<string | null> {
     const where = await this.whereRuns(designerId);
     if (!where) return 'that session is not on another computer of the account.';
     if (!this.rt.elsewhere) return `it runs on ${where.machine.name}, and Kestrel Connect is not connected on this computer.`;
     // Through the funnel (@kestrel/held), which finds the computer that runs it as `whereRuns` does.
-    const answer = await this.rt.held.attempt('session.reply', { sessionId: designerId, text: note, relay: true });
+    const args = { sessionId: designerId, text: note, relay: true };
+    // The user pressed the button now: a computer that did not answer a moment ago is tried again (`fresh`).
+    const opts = { timeoutMs: RELAY_TIMEOUT_MS, fresh: true };
+    let answer = await this.rt.held.attempt('session.reply', { ...args, relayId }, opts);
+    // Unknown whether it arrived. Not when it never left this computer: that one is away.
+    const unsure = !answer.ok && !answer.reached && !answer.notSent;
+    if (unsure) answer = await this.rt.held.attempt('session.reply', { ...args, relayId }, opts);
+    let once = true;
+    if (!answer.ok && answer.reached && answer.reason === 'session.reply takes no relayId.') {
+      // An older Kestrel there cannot tell a repeat: asked a single time.
+      once = false;
+      answer = await this.rt.held.attempt('session.reply', args, opts);
+    }
     if (answer.ok) return null;
-    return answer.reached ? answer.reason : `${where.machine.name} did not answer (${answer.reason}).`;
+    if (answer.reached) return answer.reason;
+    // The first may have arrived though the second never left: only when none can have is nothing sent.
+    if (answer.notSent && !(unsure && once)) return `${where.machine.name} could not be reached (${answer.reason}), so nothing was sent. Send it again when it is back.`;
+    return `${where.machine.name} did not answer in time, so the note may or may not have arrived. ${once ? 'Send the same note again: if it did arrive, the designer does not get it twice.' : 'Look at the designer’s session before you send it again.'}`;
   }
 
   /**
@@ -482,10 +505,10 @@ export class ElsewhereDelegation {
   async approveDesign(target: { id: string; title: string; machine: Machine }, designer: ApprovedDesign): Promise<string | undefined> {
     const args = { sessionId: target.id, designerId: designer.id, title: designer.title, finalPass: designer.finalPass };
     let left = '';
-    const result = await (designer.comments ? this.askThere('ask_session', target, 'design.approved', { ...args, comments: designer.comments }) : this.askThere('ask_session', target, 'design.approved', args)).catch(async (error: unknown) => {
+    const result = await (designer.comments ? this.askThere('ask_session', target, 'design.approved', { ...args, comments: designer.comments }, { timeoutMs: RELAY_TIMEOUT_MS }) : this.askThere('ask_session', target, 'design.approved', args, { timeoutMs: RELAY_TIMEOUT_MS })).catch(async (error: unknown) => {
       if (!designer.comments || !(error instanceof Refused) || !error.message.includes('design.approved takes no comments.')) throw error;
       left = `Your comments did not go with it: ${target.machine.name} runs an older Kestrel. Write them in “${target.title}”.`;
-      return this.askThere('ask_session', target, 'design.approved', args);
+      return this.askThere('ask_session', target, 'design.approved', args, { timeoutMs: RELAY_TIMEOUT_MS });
     }) as { deferred?: unknown } | null;
     const deferred = typeof result?.deferred === 'string' ? result.deferred : '';
     return [deferred, left].filter(Boolean).join(' ') || undefined;

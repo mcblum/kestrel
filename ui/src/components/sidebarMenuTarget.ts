@@ -20,7 +20,7 @@ import { contextMenu } from '../menuState.ts';
 import { heldFolderApps, loadFolderApps } from './folderApps.ts';
 import { appStore } from '../store.ts';
 import { projectPathOf } from './projectLabels.ts';
-import { dotFor } from './useRowDot.ts';
+import { isUnread } from '@kestrel/agent-contract/core';
 
 /** What a row says about itself in `data-menu-kind`. */
 export type RowKind = 'overview' | 'session' | 'folder' | 'project' | 'tag' | 'workstream';
@@ -55,7 +55,7 @@ function sessionTarget(ws: WorkspaceState, id: string, seen: Seen | null, pinned
     groupId: s.groupId,
     branch: s.branch,
     path: s.worktreePath,
-    unread: seen ? dotFor(s, seen) === 'unread' : undefined,
+    unread: seen ? isUnread(s, seen) : undefined,
     // Mark as read takes along what is drawn under the row; another computer's sessions too, the record being the account's.
     ...(seen ? { unreadAlong: unreadAlong(id, { sessions: ws.sessions, links: ws.links, workstreams: ws.workstreams }, seen) } : {}),
     // Only groups it may join: a project's group takes only that project's sessions.

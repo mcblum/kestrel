@@ -387,6 +387,9 @@ export function forkItem(sessionId: string, agent: Agent, running: boolean, turn
   return { id: 'fork', label: 'Fork', action: { type: 'fork-session', sessionId, ...from } };
 }
 
+/** The id another session or an agent's tools know a session by: the same on every computer of the account. */
+export const copySessionId = (sessionId: string, label = 'Copy session ID'): MenuItem => ({ id: 'copy-session-id', label, action: { type: 'copy', text: sessionId, what: 'session ID' } });
+
 export function sidebarMenu(target: MenuTarget): MenuItem[] {
   switch (target.kind) {
     case 'empty':
@@ -469,6 +472,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       return [
         { id: 'open-review', label: target.sessionId ? 'Open review' : 'Open', action: { type: 'open-review', key: k, ...(target.sessionId ? { sessionId: target.sessionId } : {}) } },
         ...host,
+        ...(target.sessionId ? [copySessionId(target.sessionId)] : []),
         ...read.map((item, i) => (i === 0 ? { ...item, separatorBefore: true } : item)),
         // A dismissed request is not drawn under PINNED, so it has no Pin.
         ...(target.dismissed ? [] : pinItem('review', k, target.pinned)),
@@ -519,6 +523,7 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       return [
         ...open,
         { id: 'rename-workstream', label: `Rename ${target.name}`, action: { type: 'rename-workstream', workstreamId: w }, separatorBefore: true },
+        ...(target.lead ? [copySessionId(target.lead.sessionId, 'Copy lead session ID')] : []),
         ...(target.running ? [{ id: 'stop-workstream', label: 'Stop all sessions', action: { type: 'stop-workstream', workstreamId: w } as MenuAction, separatorBefore: true }] : []),
         status,
         ...(target.archived
@@ -537,8 +542,9 @@ export function sidebarMenu(target: MenuTarget): MenuItem[] {
       const onDisk: MenuItem[] = [
         ...pathItems(target.path, target.canReveal, { kind: 'session', id: target.sessionId }, target.openIn),
         ...(target.branch ? [{ id: 'copy-branch', label: 'Copy branch name', action: { type: 'copy', text: target.branch, what: 'branch name' } as MenuAction }] : []),
+        copySessionId(target.sessionId),
       ];
-      if (onDisk[0]) onDisk[0] = { ...onDisk[0], separatorBefore: true };
+      onDisk[0] = { ...onDisk[0]!, separatorBefore: true };
       // Like a project's: open (and its read state) · rename, tag and moves · on disk · stop · archive and delete.
       return [
         item.openNewTab({ kind: 'session', id: target.sessionId }),

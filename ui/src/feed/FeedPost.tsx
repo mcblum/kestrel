@@ -21,7 +21,7 @@ import { feedPlace, usePostError } from './feedMemory.ts';
 import { hidePost, showPost } from './hiddenPosts.ts';
 import { PlanText, PostBody, usePostContent } from './PostBody.tsx';
 import { usePostMenu } from './postMenu.tsx';
-import { isCardClick, ReadMark } from './postRead.tsx';
+import { MarkReadButton, ReadMark } from './postRead.tsx';
 import { usePostUnread } from './useFeed.ts';
 import { isQuestion, PostAnswer, replyWays } from './PostAnswer.tsx';
 import { Expander, PostMeta, PostSource, ReplyBox, ReplyLink } from './PostParts.tsx';
@@ -163,7 +163,7 @@ function LivePost({ post, session, hidden, away }: { post: Post; session: Sessio
     void feedActions.markRead(post);
   };
   const menu = usePostMenu({
-    headline: content.headline, unread, end: ofMenu,
+    headline: content.headline, sessionId: session.id, unread, end: ofMenu,
     open: () => openPost(post, session.id, content.at, false),
     read: (on) => (on ? markRead() : void feedActions.markUnread(post)),
     hide: { hidden, effect: hideEffect(post, hidden), press: () => void (hidden ? showPost(post) : hidePost(post)) },
@@ -182,10 +182,10 @@ function LivePost({ post, session, hidden, away }: { post: Post; session: Sessio
     <article ref={ref} className={`feed-post ${unread ? 'feed-unread' : 'feed-was-read'}`} data-post={post.key} hidden={away} onContextMenu={menu.onContextMenu}>
       {/* Before the card, so a review that closes gives the focus back while the card is still there to keep it. */}
       {reviewing && !away && <PostReview post={post} told={told} content={content} design={design} close={() => setReviewing(false)} />}
-      <InteractionCard title={content.headline} minimizable={false} busy={reading} className="feed-card" onClick={(event) => { if (unread && isCardClick(event)) markRead(); }}
+      <InteractionCard title={content.headline} minimizable={false} busy={reading} className="feed-card"
         label={<PostSource post={post} session={session} at={content.at} />}
-        headerAction={<><span className="feed-state"><PostMeta at={post.at} kind={content.kind} unread={unread} /><ReadMark unread={unread} onRead={markRead} /></span>{menu.control}</>}
-        footerLead={lead} footer={answer && <div className="interaction-card-actions">{answer}</div>}>
+        headerAction={<><span className="feed-state"><PostMeta at={post.at} kind={content.kind} unread={unread} /><ReadMark unread={unread} /></span>{menu.control}</>}
+        footerLead={lead} footer={<>{unread && <MarkReadButton onRead={markRead} />}{answer && <div className="interaction-card-actions">{answer}</div>}</>}>
         <PostBody post={post} content={content} session={session} near={near} quiet={!!requestCard} onReview={() => setReviewing(true)}>
           {plan !== null && <PlanText text={plan} headline={content.headline} sessionId={session.id} open={planShown} />}
           {isQuestion(input) && !box && <Questions content={content} picks={picks} onPick={setPicks} />}

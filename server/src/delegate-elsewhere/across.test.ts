@@ -25,6 +25,7 @@ import { makeRepo } from '../test-repo.ts';
 import { type Quiescent, until, whenQuiet, type Turn } from '../test-agent.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
 import type { ToolResult } from '@kestrel/agent-contract';
+import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
 import { NOBODY, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { archivesOnAccount } from '../arrange-elsewhere.ts';
 import { archivedField } from '@kestrel/agent-contract/sidebar';
@@ -846,6 +847,21 @@ describe('delegate naming another computer', () => {
     expect(w.mini.fake.starts.at(-1)!.options.model).toBe('opus');
   });
 
+  it('a role part that runs on another agent there is reported and listed as that agent, not the caller\'s', async () => {
+    const w = await world();
+    const who: WhoDoesWhat = { ...NOBODY, presets: [{ id: 'drawing', name: 'Drawing', agent: 'codex', model: 'x', effort: '', fast: false }], roles: { ...NOBODY.roles, design: 'drawing' } };
+    await w.mini.runtime.whoDoesWhat.set(who);
+    await w.laptop.runtime.whoDoesWhat.set(who);
+    let answer = '';
+    await caller(w, async (turn) => {
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Redraw the checkout page.', title: 'Checkout look', role: 'design', machine: 'mac mini' }] })).text;
+    });
+    const [result] = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; started: boolean; agent?: string }[];
+    expect(result).toMatchObject({ started: true, agent: 'codex' });
+    expect((await childThere(w.mini, result!.id))!.agent).toBe('codex');
+    expect((await w.laptop.workspace.view()).sessions.find((s) => s.id === result!.id)).toMatchObject({ agent: 'codex' });
+  });
+
   it('a Design part there is told how to do Design work, after where it starts and before its brief', async () => {
     const w = await world();
     w.mini.fake.script = async (turn) => {
@@ -1065,6 +1081,82 @@ describe('delegate naming another computer', () => {
     await w.laptop.runtime.suggestions.answer(root.id, card()!.id, 'return', undefined, undefined, 'Calmer, like a receipt.');
     await until(() => w.mini.fake.turns.some((t) => t.text.includes('It is, as it was sent:\nCalmer, like a receipt.')), 'the orchestrator there hears the note');
     expect(card()!.line).toBe('Sent back with your note: the designer is redrawing it');
+  });
+
+  describe('a design sent back to a designer on another computer', () => {
+    /** The laptop's design card, drawn on the Mac mini; `ask` stands between the two for the send-back alone. */
+    async function drawnThere(ask: (n: number, args: Record<string, unknown>, opts: { timeoutMs?: number } | undefined, real: () => Promise<RemoteAnswer>) => Promise<RemoteAnswer>) {
+      const w = await world();
+      w.mini.fake.script = async (turn) => {
+        if (!turn.text.endsWith('Draw the checkout')) return;
+        writeFileSync(join(turn.options.directory, 'checkout-light.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        await turn.options.tools.sendFile({ path: 'checkout-light.png' });
+      };
+      const root = await caller(w, async (turn) => {
+        await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw the checkout', role: 'design', machine: 'Mac mini' }] });
+      });
+      const card = () => suggestionsIn(w.laptop.runtime.overlay(root.id)?.messages ?? []).find((c) => c.kind === 'design')!;
+      await until(() => !!card(), 'the laptop gets the design review');
+      const port = w.laptop.runtime.elsewhere!;
+      let n = 0;
+      w.laptop.runtime.useElsewhere({ ...port, ask: (machine, op, args, opts) => (op === 'session.reply' ? ask(++n, args, opts, () => port.ask(machine, op, args, opts)) : port.ask(machine, op, args, opts)) });
+      const sendBack = () => w.laptop.runtime.suggestions.answer(root.id, card().id, 'return', undefined, undefined, 'Calmer, like a receipt.');
+      const redraws = () => w.mini.fake.turns.filter((t) => t.text.includes('Calmer, like a receipt.')).length;
+      return { card, sendBack, redraws, asked: () => n };
+    }
+    const LATE: RemoteAnswer = { ok: false, reached: false, late: true, reason: 'That computer did not answer in time.' };
+
+    it('is given longer than a call\'s own wait, and a late answer is asked again without the designer getting it twice', async () => {
+      const waits: (number | undefined)[] = [];
+      const d = await drawnThere(async (n, _args, opts, real) => {
+        waits.push(opts?.timeoutMs);
+        const answer = await real();
+        return n === 1 ? LATE : answer;
+      });
+      await d.sendBack();
+      expect(d.card()).toMatchObject({ state: 'answered', line: 'Sent back with your note: the designer is redrawing it' });
+      expect(waits).toEqual([30_000, 30_000]);
+      await until(() => d.redraws() > 0, 'the designer redraws');
+      expect(d.redraws()).toBe(1);
+    });
+
+    it('never answered: the card stays open and says so, and sending it again reaches the designer once', async () => {
+      const d = await drawnThere(async (n, _args, _opts, real) => {
+        const answer = await real();
+        return n <= 2 ? LATE : answer;
+      });
+      await expect(d.sendBack()).rejects.toThrow('Mac mini did not answer in time, so the note may or may not have arrived. Send the same note again: if it did arrive, the designer does not get it twice.');
+      expect(d.card().state).toBe('open');
+      await d.sendBack();
+      expect(d.card().state).toBe('answered');
+      await until(() => d.redraws() > 0, 'the designer redraws');
+      expect(d.redraws()).toBe(1);
+    });
+
+    it('a computer that goes away before the second ask is not said to have been sent nothing', async () => {
+      const d = await drawnThere(async (n, _args, _opts, real) => {
+        if (n === 2) return { ok: false, reached: false, notSent: true, reason: 'That computer is not connected.' };
+        const answer = await real();
+        return n === 1 ? LATE : answer;
+      });
+      await expect(d.sendBack()).rejects.toThrow('the note may or may not have arrived. Send the same note again');
+      await d.sendBack();
+      await until(() => d.redraws() > 0, 'the designer redraws');
+      expect(d.redraws()).toBe(1);
+    });
+
+    it('a computer that is away is not asked twice, and an older one is asked once without the id', async () => {
+      const gone = await drawnThere(async () => ({ ok: false, reached: false, notSent: true, reason: 'That computer is not connected.' }));
+      await expect(gone.sendBack()).rejects.toThrow('so nothing was sent.');
+      expect(gone.asked()).toBe(1);
+      const older = await drawnThere(async (_n, args, _opts, real) => {
+        if (args.relayId) return { ok: false, reached: true, reason: 'session.reply takes no relayId.' };
+        await real();
+        return LATE;
+      });
+      await expect(older.sendBack()).rejects.toThrow('Look at the designer’s session before you send it again.');
+      expect(older.asked()).toBe(2);
+    });
   });
 
   it('an older computer that refuses the approval\'s comments still gets the approval, and the card\'s line says the comments did not go', async () => {

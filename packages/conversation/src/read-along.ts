@@ -1,13 +1,13 @@
 // What a session row's Mark as read takes along (Matt, 2026-11-29: "Mark as read as a right-click option for a
 // session which marks all of its children as read, too"). Pure, shared with the UI. What "unread" means is
-// unread.ts's (`sessionDot`); this only says which sessions go with the row.
+// unread.ts's (`isUnread`); this only says which sessions go with the row.
 //
 // A session takes along everything under it by `delegate` (`subtreeIds`; a handoff or a fork is not under it).
 // The lead of a workstream is drawn as the workstream's row, with every session of the workstream under it, so it
 // takes those along too, and so does the workstream's own menu.
 import type { Link, SessionState, Workstream } from '@kestrel/agent-contract/core';
 import { isChildLink } from '@kestrel/agent-contract/core';
-import { markSeen, sessionDot, type Seen } from '@kestrel/agent-contract/core';
+import { markSeen, isUnread, type Seen } from '@kestrel/agent-contract/core';
 import { leadOf } from '@kestrel/agent-contract/delegation';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 
@@ -56,7 +56,7 @@ export function unreadOf(ids: readonly string[], sessions: readonly Readable[], 
   const byId = new Map(sessions.map((s) => [s.id, s]));
   return ids.filter((id) => {
     const s = byId.get(id);
-    return s !== undefined && sessionDot(s, seen) === 'unread';
+    return s !== undefined && isUnread(s, seen);
   });
 }
 

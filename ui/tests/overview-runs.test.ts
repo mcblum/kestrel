@@ -16,9 +16,9 @@ const failed = (id: string, endedAt: number, workflow?: string): Run => run(id, 
 const running = run('go', { state: 'running', at: 's', endedAs: undefined, endedAt: undefined, updatedAt: 5_000 });
 const ids = (rows: ReturnType<typeof overviewRuns>): string[] => rows.map((row) => row.run.id);
 
-test('failures come first, then what runs, then what completed, each newest first', () => {
+test('the most recently updated run comes first, whatever its kind, in every view', () => {
   const rows = overviewRuns([run('done', { endedAt: 9_000 }), failed('old', 200), running, failed('late', 300)], NOW, {});
-  assert.deepEqual(ids(rows), ['late', 'old', 'go', 'done']);
+  assert.deepEqual(ids(rows), ['done', 'go', 'late', 'old']);
   assert.deepEqual(ids(rows.filter((row) => inOverviewView(row, 'Failed'))), ['late', 'old']);
   assert.deepEqual(ids(rows.filter((row) => inOverviewView(row, 'Running'))), ['go']);
   assert.deepEqual(ids(rows.filter((row) => inOverviewView(row, 'All'))), ids(rows));
@@ -29,7 +29,7 @@ test('acknowledging a failure leaves its row where it is', () => {
   const runs = [failed('old', 200), late, running];
   const [before, after] = [overviewRuns(runs, NOW, {}), overviewRuns(runs, NOW, { [workflowSeenKey(runSeenRef(late)!)]: 300 })];
   assert.deepEqual(ids(after), ids(before));
-  assert.deepEqual([before[0]!.isNew, after[0]!.isNew, after[1]!.isNew], [true, false, true]);
+  assert.deepEqual([before[1]!.isNew, after[1]!.isNew, after[2]!.isNew], [true, false, true]);
 });
 
 test("only The Nest's page lists the pull request workflow's ended runs", () => {

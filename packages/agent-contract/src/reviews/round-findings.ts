@@ -313,6 +313,8 @@ export interface ReviewEnd {
   continued?: true;
   /** The user brought the card back after it closed: a merge of the work does not close it again. */
   reopened?: true;
+  /** How many times it was brought back: each is an ending of its own to a window that put it away. Absent from older computers. */
+  restores?: number;
   /** Why it ended early, when it did (the reviewer could not look again). */
   problem?: string;
 }
@@ -333,6 +335,7 @@ export function sanitizeReviewEnd(value: unknown): ReviewEnd | null {
     state: v.state === 'closed' ? 'closed' : 'open',
     ...(v.state === 'closed' && v.continued === true ? { continued: true as const } : {}),
     ...(v.reopened === true ? { reopened: true as const } : {}),
+    ...(typeof v.restores === 'number' && Number.isSafeInteger(v.restores) && v.restores > 0 ? { restores: v.restores } : {}),
     ...(typeof v.problem === 'string' && v.problem ? { problem: v.problem } : {}),
   };
 }
@@ -393,10 +396,10 @@ export function reviewEndsOf(messages: Messages, roundCard: string): { id: strin
 
 /**
  * The mark a window puts on a review-end card it put away before the server answered: the card's id and which ending
- * it is (its round card and the reviewer's last message). A later review by the same reviewer gets a card with the
+ * it is (its round card, the reviewer's last message, and how many times the user brought it back). A later review by the same reviewer gets a card with the
  * same id (`reviewEndId`) but another ending, so a mark left over from the one before never hides it.
  */
-export const reviewEndMark = (id: string, end: Pick<ReviewEnd, 'card' | 'at'>): string => `${id}|${end.card ?? ''}|${end.at ?? ''}`;
+export const reviewEndMark = (id: string, end: Pick<ReviewEnd, 'card' | 'at' | 'restores'>): string => `${id}|${end.card ?? ''}|${end.at ?? ''}${end.restores ? `|${end.restores}` : ''}`;
 
 /**
  * The open review-end card of a conversation, the newest: what sits above the message box. The one rule for whether

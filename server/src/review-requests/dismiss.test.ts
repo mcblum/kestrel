@@ -82,7 +82,7 @@ describe('dismissing a request', () => {
     const labels = (target: Parameters<typeof sidebarMenu>[0]) => sidebarMenu(target).map((i) => i.label);
     expect(labels({ kind: 'review', key: 'k', pinned: false })).toEqual(['Open', 'Pin', 'Dismiss']);
     expect(labels({ kind: 'review', key: 'k', pinned: true, unread: true, url: 'https://github.com/a/b/pull/1', service: 'GitHub' })).toEqual(['Open', 'Open on GitHub', 'Copy link', 'Mark as read', 'Unpin', 'Dismiss']);
-    expect(labels({ kind: 'review', key: 'k', pinned: false, unread: false, sessionId: 's1' })).toEqual(['Open review', 'Mark as unread', 'Pin', 'Dismiss']);
+    expect(labels({ kind: 'review', key: 'k', pinned: false, unread: false, sessionId: 's1' })).toEqual(['Open review', 'Copy session ID', 'Mark as unread', 'Pin', 'Dismiss']);
     const items = sidebarMenu({ kind: 'review', key: 'k', pinned: false, unread: false });
     expect(items.find((i) => i.id === 'mark-review-read')!.action).toEqual({ type: 'mark-review-read', key: 'k', read: false });
     expect(items.at(-1)!.action).toEqual({ type: 'dismiss-review', key: 'k', dismissed: true });

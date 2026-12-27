@@ -26,14 +26,23 @@ export type CommandRunner = (command: string, args: readonly string[], options: 
 export type RepoCommand = (bin: string, args: string[]) => Promise<string>;
 
 /** A host's own commands for creating a pull request; git itself is the same for every host. */
+/** One pull request from a branch, as `HostCommands.requestsOf` lists it. */
+export interface BranchRequest {
+  url: string;
+  headSha: string;
+  createdAt: number;
+  base: string;
+  open: boolean;
+}
+
 export interface HostCommands {
   kind: HostKind;
   /** The repository's default branch, or null when the host does not say. */
   defaultBranch(command: RepoCommand): Promise<string | null>;
   /** The address of an open pull request from `branch`, or null when there is none. */
   openRequestUrl(command: RepoCommand, branch: string): Promise<string | null>;
-  /** Every pull request from `branch`, in any state: its address, its head commit and when it was opened (ms). */
-  requestsOf(command: RepoCommand, branch: string): Promise<{ url: string; headSha: string; createdAt: number }[]>;
+  /** Every pull request from `branch`, in any state: its address, its head commit, when it was opened (ms), the branch it goes to and whether it is open. */
+  requestsOf(command: RepoCommand, branch: string): Promise<BranchRequest[]>;
   /** The command that creates the pull request: [binary, arguments]. */
   createCommand(branch: string, form: PRForm): [string, string[]];
   /** The new pull request's address, from what the create command printed. */

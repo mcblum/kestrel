@@ -206,9 +206,11 @@ const namedFinding = (f: Finding, number: number | undefined): string => `Findin
 
 /**
  * How a review ended, in the words its author's delegate parent and waiters are told once it is over: clean, or
- * what became of each finding of its last round (sent to be fixed, dismissed, left open).
+ * what became of each finding of its last round (sent to be fixed, dismissed, left open). A review that ended with no
+ * finding to name (its reviewer failed, Kestrel restarted, it said something must change in its summary alone) says that
+ * and why (`problem`, from its review-end card): the session told may be on another computer, with nothing else to go by.
  */
-export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdict'>, findings: readonly Finding[]): string {
+export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdict' | 'summary'>, findings: readonly Finding[], problem = ''): string {
   const rounds = review.round === 1 ? '1 round' : `${review.round} rounds`;
   const head = `the review of its work by ${review.reviewer} is over (${rounds})`;
   const { shown, numberOf } = roundNumbered(findings);
@@ -219,7 +221,10 @@ export function reviewOutcome(review: Pick<Review, 'reviewer' | 'round' | 'verdi
   const open = kept.filter((f) => !f.fixAsked);
   const dismissed = findings.length - kept.length;
   const parts = [fixing.length > 0 ? `the user asked for ${fixing.length === 1 ? 'one' : fixing.length} to be fixed, and it worked on ${fixing.length === 1 ? 'it' : 'them'}: ${list(fixing)}` : '', open.length > 0 ? `${open.length} left open: ${list(open)}` : '', dismissed > 0 ? `${dismissed} dismissed by the user` : ''].filter(Boolean);
-  return `${head} with findings${parts.length > 0 ? `: ${parts.join('. ')}` : ''}.`;
+  if (parts.length > 0) return `${head} with findings: ${parts.join('. ')}.${problem ? ` ${problem}` : ''}`;
+  const said = review.summary?.trim();
+  if (said) return `${head}. It asked for changes but listed no separate findings.${problem ? ` ${problem}` : ''} What it said: ${said}`;
+  return `${head} and left no findings. ${problem || 'It did not say why; its conversation has what it wrote.'}`;
 }
 
 const VERDICT_CLEAN = 'VERDICT: NOTHING TO FIX';

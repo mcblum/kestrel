@@ -31,7 +31,7 @@ function attempt(answer: (op: ConnectOp, args: Record<string, unknown>) => Remot
 describe('the user\'s words, started on another computer', () => {
   it('sends their pictures ahead, then the start names them with the words', async () => {
     const { asked, run } = attempt((op) => (op === 'session.attach' ? { ok: true, result: { id: 'there-1' } } : { ok: true, result: { sessionId: startId } }));
-    expect(await run()).toBeNull();
+    expect(await run()).toEqual({ ok: true, agent: null });
     expect(asked.map((a) => a.op)).toEqual(['session.attach', 'session.start']);
     const start = asked[1]!.args;
     expect(start.timeoutMinutes).toBe(72);
@@ -42,7 +42,7 @@ describe('the user\'s words, started on another computer', () => {
 
   it('says a picture is on this computer when it cannot go, and sends none', async () => {
     const { asked, run } = attempt(() => ({ ok: true, result: { sessionId: startId } }), null);
-    expect(await run()).toBeNull();
+    expect(await run()).toEqual({ ok: true, agent: null });
     expect(asked.map((a) => a.op)).toEqual(['session.start']);
     expect(asked[0]!.args.userSaid).toEqual({ left: 0, messages: [{ text: 'Make it calm.', away: [{ machine: 'MacBook Pro', count: 1 }] }] });
     expect(asked[0]!.args.attachments).toBeUndefined();
@@ -53,14 +53,14 @@ describe('the user\'s words, started on another computer', () => {
       ? { ok: false, reached: true, reason: unknownNestedField('link', 'inheritsCommands') }
       : { ok: true, result: { sessionId: startId } }, null);
     const link = { parentId: 'parent', parentTitle: 'Parent', computer: 'Laptop', kind: 'delegate' as const, depth: 0 };
-    expect(await run({ ...link, inheritsCommands: true })).toBeNull();
+    expect(await run({ ...link, inheritsCommands: true })).toEqual({ ok: true, agent: null });
     expect(asked).toHaveLength(2);
     expect(asked[1]!.args).toEqual({ ...asked[0]!.args, link });
   });
 
   it('starts without the words on a computer from before, which refuses the field', async () => {
     const { asked, run } = attempt((op, args) => (op === 'session.attach' ? { ok: true, result: { id: 'there-1' } } : args.userSaid ? { ok: false, reached: true, reason: NO_USER_SAID } : { ok: true, result: { sessionId: startId } }));
-    expect(await run()).toBeNull();
+    expect(await run()).toEqual({ ok: true, agent: null });
     const starts = asked.filter((a) => a.op === 'session.start');
     expect(starts).toHaveLength(2);
     expect(starts[1]!.args).not.toHaveProperty('userSaid');
@@ -71,6 +71,6 @@ describe('the user\'s words, started on another computer', () => {
 it('never asks an older computer to start without the base it must start from', async () => {
   const { asked, run } = attempt((_op, args) => (args.fromBase ? { ok: false, reached: true, reason: NO_FROM_BASE } : { ok: true, result: { sessionId: startId } }));
   const link = { parentId: 'parent-1', parentTitle: 'Run', computer: 'MacBook Pro', kind: 'delegate' as const, depth: 1 };
-  expect(await run(link, { said: null, fromBase: true })).toBe(cannotStartFromBase('Mac mini'));
+  expect(await run(link, { said: null, fromBase: true })).toEqual({ ok: false, reason: cannotStartFromBase('Mac mini') });
   expect(asked.map((a) => [a.op, a.args.fromBase])).toEqual([['session.start', true]]);
 });

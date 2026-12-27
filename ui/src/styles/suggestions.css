@@ -9,6 +9,8 @@
 .kestrel .suggestion-title { flex: 1; min-width: 0; color: var(--s-ink); font-weight: 500; overflow-wrap: anywhere; }
 .kestrel .suggestion-more { flex: none; font-size: 10.5px; color: var(--s-muted); }
 .kestrel .suggestion-reason { margin: 0 0 0 21px; font-size: 11px; line-height: 1.5; color: var(--s-muted); }
+/* Why a card is open again: the work behind its answer failed. */
+.kestrel .suggestion-failed { margin: 0 0 0 21px; font-size: 12px; line-height: 1.5; color: var(--s-ink); overflow-wrap: anywhere; }
 .kestrel .suggested-followup { margin-inline: 21px 2px; }
 .kestrel .suggested-followup-items { max-height: 45dvh; overflow: auto; }
 /* The text an action would send (a ticket comment), whole: a quoted block that scrolls when long. */

@@ -152,7 +152,15 @@ export interface Suggestion {
    * in progress. It goes once the work ends, and the line then says what happened. Absent from older servers.
    */
   working?: true;
+  /**
+   * When the card opened again because the work behind its answer failed: `line` then says why, on the open card. A
+   * window that put the card away at the answer draws it again (`suggestionMark`). Absent from older servers.
+   */
+  reopened?: number;
 }
+
+/** The mark a window keeps for a card it put away: which opening of it, so one opened again after its work failed is drawn. */
+export const suggestionMark = (s: Pick<Suggestion, 'id' | 'reopened'>): string => (s.reopened === undefined ? s.id : `${s.id}|${s.reopened}`);
 
 /** A suggestion's message id in the conversation. */
 export const suggestionMessageId = (id: string): string => `suggestion-${id}`;

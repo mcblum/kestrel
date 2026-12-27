@@ -4,7 +4,7 @@
 // settlement wherever it is answered. The row carries only ids; the cards themselves are read from the owner's
 // conversation, and only by a view that will draw them. Pure and browser-safe.
 import type { ChatMessage, SessionView } from '../core/model.ts';
-import type { Suggestion } from '../core/suggestions.ts';
+import { suggestionMark, type Suggestion } from '../core/suggestions.ts';
 import { DESIGN_KIND } from '../reviews/design-review.ts';
 import { partsOfPayload, shows, slicesOf } from '../reviews/design-review-parts.ts';
 import { latestRound, sanitizeVerifyReport, VERIFY_KIND } from '../reviews/verify-report.ts';
@@ -17,6 +17,8 @@ export interface OpenSuggestionRef {
   about?: string;
   /** Which kind of card it is, so a view knows whether it waits on the user. Added 2026-12-24; absent from older computers. */
   kind?: string;
+  /** `Suggestion.reopened`: its work failed and it asks again. */
+  reopened?: number;
   /** A review of several designs: the other designers in it, `about` being the first. */
   also?: readonly string[];
 }
@@ -127,7 +129,7 @@ export function openCardsOf(messages: readonly Held[], reviewsById = reviewCards
   const suggestions = messages.flatMap(({ suggestion: s }) => {
     if (s?.state !== 'open') return [];
     const also = alsoOf(s);
-    return [{ id: s.id, ...(s.about && s.about !== s.sessionId ? { about: s.about } : {}), kind: s.kind, ...(also.length ? { also } : {}) }];
+    return [{ id: s.id, ...(s.about && s.about !== s.sessionId ? { about: s.about } : {}), kind: s.kind, ...(s.reopened !== undefined ? { reopened: s.reopened } : {}), ...(also.length ? { also } : {}) }];
   });
   const decided: SettledRef[] = messages.flatMap((m) => (m.suggestion ? decidedOn(m.suggestion) : []));
   const at = nextStepAtEnd(messages, false);
@@ -158,7 +160,7 @@ export function sameOpenCards(a: OpenCards | undefined, b: OpenCards | undefined
   if (!a || !b) return a === b;
   const as = a.suggestions ?? [];
   const bs = b.suggestions ?? [];
-  return JSON.stringify([a.reviews, a.settled]) === JSON.stringify([b.reviews, b.settled]) && a.next === b.next && a.todos === b.todos && as.length === bs.length && as.every((s, i) => s.id === bs[i]!.id && s.about === bs[i]!.about && s.kind === bs[i]!.kind && String(s.also ?? '') === String(bs[i]!.also ?? ''));
+  return JSON.stringify([a.reviews, a.settled]) === JSON.stringify([b.reviews, b.settled]) && a.next === b.next && a.todos === b.todos && as.length === bs.length && as.every((s, i) => s.id === bs[i]!.id && s.about === bs[i]!.about && s.kind === bs[i]!.kind && s.reopened === bs[i]!.reopened && String(s.also ?? '') === String(bs[i]!.also ?? ''));
 }
 
 /** Whether a row says something of other sessions that a projection from before 2026-12-24 left out. */
@@ -179,6 +181,8 @@ export interface MirroredCard {
   kind: 'suggestion' | 'next' | 'todos';
   /** The suggestion's id, or the message id of the next step or task list. */
   id: string;
+  /** `Suggestion.reopened`. */
+  reopened?: number;
 }
 
 /**
@@ -192,9 +196,10 @@ export function mirroredCards(viewing: string, sessions: readonly Pick<SessionVi
     if (s.id === viewing || !s.openCards) continue;
     const below = under.has(s.id);
     for (const ref of s.openCards.suggestions ?? []) {
+      const again = ref.reopened !== undefined ? { reopened: ref.reopened } : {};
       // A card placed on an ancestor about `viewing` is drawn here too; one about a third session is that one's.
-      if (below && ref.about === undefined) out.push({ holder: s.id, owner: s.id, kind: 'suggestion', id: ref.id });
-      else if (ref.about === viewing) out.push({ holder: s.id, owner: viewing, kind: 'suggestion', id: ref.id });
+      if (below && ref.about === undefined) out.push({ holder: s.id, owner: s.id, kind: 'suggestion', id: ref.id, ...again });
+      else if (ref.about === viewing) out.push({ holder: s.id, owner: viewing, kind: 'suggestion', id: ref.id, ...again });
     }
     if (!below) continue;
     if (s.openCards.next) out.push({ holder: s.id, owner: s.id, kind: 'next', id: s.openCards.next });
@@ -229,6 +234,6 @@ export function withAcknowledged(stored: string, key: string): string {
  * or x; `acknowledged` holds card keys), until its owner makes a new one. Keep the user's choice while it is visible.
  */
 export function shownMirroredCards(cards: readonly MirroredCard[], putAway: ReadonlySet<string>, chosen: string | null, acknowledged: ReadonlySet<string> = new Set()) {
-  const visible = cards.filter(card => !acknowledged.has(mirroredCardKey(card)) && (card.kind !== 'suggestion' || !putAway.has(card.id)));
+  const visible = cards.filter(card => !acknowledged.has(mirroredCardKey(card)) && (card.kind !== 'suggestion' || !putAway.has(suggestionMark(card))));
   return { visible, selected: visible.find(card => mirroredCardKey(card) === chosen) ?? visible[0] };
 }

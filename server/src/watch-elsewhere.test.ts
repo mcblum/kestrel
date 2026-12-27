@@ -194,7 +194,7 @@ describe.each(SELECTABLE_AGENTS)('a %s session opened while it is still being ma
 
     l.answer({ ok: true, result: {} });
     start.reply({ ok: true, result: { sessionId: startId } });
-    expect(await started).toBeNull();
+    expect(await started).toEqual({ ok: true, agent: null });
     await l.settled();
     expect(l.asked.map((a) => a.op)).toEqual(['session.start', 'session.snapshot', 'session.watch', 'session.read']);
     expect(l.published).toEqual([{ sessionId: startId, patch: { unreached: null } }]);

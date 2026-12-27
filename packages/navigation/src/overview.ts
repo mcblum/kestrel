@@ -15,7 +15,7 @@
 // What the dashboard shows of each, and when a row may move, is overview-preview.ts.
 import type { SessionView } from '@kestrel/agent-contract/core';
 import { statusOf, type Statused } from '@kestrel/agent-contract/core';
-import { sessionDot, type Seen } from '@kestrel/agent-contract/core';
+import { isUnread, type Seen } from '@kestrel/agent-contract/core';
 import { keyOf, newestFirst } from '@kestrel/agent-contract/sidebar';
 import { ancestorsOf, delegateParents, type DelegateLink } from './delegation.ts';
 
@@ -33,7 +33,7 @@ export function overviewSection(session: Listed, seen: Seen | null, requestNeeds
   if (status === 'needs-you' || status === 'failed') return 'needs-you';
   if (status === 'working') return 'working';
   if (requestNeedsYou) return 'needs-you';
-  if (sessionDot(session, seen) === 'unread') return 'unread';
+  if (isUnread(session, seen)) return 'unread';
   return status === 'stopped' ? 'done' : status;
 }
 

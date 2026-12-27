@@ -7,7 +7,7 @@ import { codeLines } from './code-spans.ts';
 import { visibleOffset } from './fence-blocks.ts';
 import { arrowOutOfBlock, blockBreak, deleteAtBlockEdge, instantBlock } from './fence-edits.ts';
 import { hasOpenFence, openRepairs, pairRepairs } from './fence-repair.ts';
-import { breakInList, breakInQuote, listMarker, type DraftEdit } from './list-lines.ts';
+import { breakInList, breakInQuote, eraseQuote, listMarker, pasteInQuote, type DraftEdit } from './list-lines.ts';
 import { nestItems, renumberEdits } from './list-renumber.ts';
 
 /** The draft and its selection. */
@@ -142,13 +142,21 @@ export function lineBreakChange(text: string, start: number, end: number): Chang
   return { edits: [inList ?? breakInQuote(text, start, end) ?? { start, end, inserted: '\n' }] };
 }
 
+/** Text pasted over the selection `start`..`end`: in a quote every line of it is quoted, elsewhere it goes in as it is. */
+export function pasteChange(text: string, start: number, end: number, pasted: string): Change {
+  return { edits: [pasteInQuote(text, start, end, pasted) ?? { start, end, inserted: pasted }] };
+}
+
 /**
  * Backspace (or Delete, `forward`) with the selection `start`..`end`, at the edge of a code block
- * whose fences are hidden (fence-edits.ts). Null where the delete is an ordinary one.
+ * whose fences are hidden (fence-edits.ts), or Backspace just after a quote's or list item's marker. Null where the delete is an ordinary one.
  */
 export function deleteChange(text: string, start: number, end: number, forward: boolean): Change | null {
   if (start !== end) return null;
-  return deleteAtBlockEdge(text, start, forward) ?? (forward ? null : listEdgeChange(text, start, true));
+  const block = deleteAtBlockEdge(text, start, forward);
+  if (block || forward) return block;
+  const quote = eraseQuote(text, start);
+  return quote ? { edits: [quote] } : listEdgeChange(text, start, true);
 }
 
 /** Arrow Down or Up with the caret at `caret`: a way out of a code block at the end or start of the draft, or null. */

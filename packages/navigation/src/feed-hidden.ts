@@ -8,7 +8,7 @@
 // The same record keeps a next step in the feed once its session was read or opened there (`keepMark`): the slot `kept`,
 // which no post has. It hides nothing, ends with the step, and a version that does not know it holds, passes on and
 // ends it as any other mark.
-import { sessionDot, sha256Hex, statusOf, type Seen } from '@kestrel/agent-contract/core';
+import { isUnread, sha256Hex, statusOf, type Seen } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import type { FeedPost, FeedSession } from './feed.ts';
 
@@ -94,7 +94,7 @@ export function sanitizeHidden(value: unknown): HiddenPosts {
 export function stillThere(id: string, rev: string, s: FeedSession, seen: Seen | null, cardsRead: boolean): boolean {
   const slot = id.slice(s.id.length + 1);
   const is = (text: string) => digest(text) === rev;
-  if (slot === RESULT) return sessionDot(s, seen) === 'unread' && is(`${s.id}@${activityAt(s)}`);
+  if (slot === RESULT) return isUnread(s, seen) && is(`${s.id}@${activityAt(s)}`);
   if (slot === 'failed') return statusOf(s) === 'failed' && is(activityRev(s));
   if (slot === 'waiting') return s.state === 'attention' && is(activityRev(s));
   if (slot.startsWith(REQUEST)) return s.request === 'open' || s.request === 'draft';

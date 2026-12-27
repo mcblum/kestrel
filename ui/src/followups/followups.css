@@ -174,13 +174,11 @@
   gap: 8px;
   margin-top: 16px;
 }
-/* A new followup's project: the foot's left end, beside Cancel and Save (Matt, 2026-12-06). */
+/* The followup's project while it is edited: the foot's left end, beside Cancel and Save (Matt, 2026-12-06). */
 /* One left edge for the column (16px): the bar's name, the title, and the picker's text, whose 8px padding and
    border reach out past it. */
 .kestrel .fu-edit-project { margin: 0 auto 0 -9px; padding: 0; border: 0; min-width: 0; max-width: 60%; }
 .kestrel .fu-edit-project .picker-button { padding-block: 5px; }
-/* An existing followup's project, under its title. */
-.kestrel .fu-railbody .fu-edit-project { margin-block: 0 10px; max-width: none; }
 
 .kestrel.fu-composer-dialog { width: min(820px, 95vw); }
 .kestrel.fu-composer-dialog .composer-wrap { max-width: none; margin: 0; padding: 0; }

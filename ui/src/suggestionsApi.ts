@@ -2,10 +2,13 @@
 // live channel like any message, so these only send the answer; a refusal shows in the error line.
 import type { RuleRow, RuleValue } from '@kestrel/navigation';
 import type { AnswerSource, StandingAnswer, TicketAnswer, TicketChange } from '@kestrel/factories';
-import type { Suggestion } from '@kestrel/agent-contract/core';
-import { act, bringBackCard, call, putAwayCard, submitCard } from './store.ts';
+import { suggestionMark, type Suggestion } from '@kestrel/agent-contract/core';
+import { act, bringBackCard, call, putAwayCard, submitCard, suggestionHeld } from './store.ts';
 
 const path = (sessionId: string, suggestionId: string, action: string) => `/api/sessions/${encodeURIComponent(sessionId)}/suggestions/${encodeURIComponent(suggestionId)}/${action}`;
+
+/** The mark that puts away the card as it is drawn now (`suggestionMark`). */
+const markNow = (sessionId: string, id: string) => suggestionMark({ id, reopened: suggestionHeld(sessionId, id)?.reopened });
 
 export const suggestionActions = {
   // An answer that archives a session (the offer after an approval) is announced with Undo by the store,
@@ -15,22 +18,25 @@ export const suggestionActions = {
   // `card`: a Factory Card's decision, the revision it was made on (server shared/factory-card-run.ts) and its form's
   // answers, sent apart from the note in `text` so each keeps its own bound. A run-change card sends only `answers`: what
   // the user changed on it (server followups/change-kind.ts).
-  answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string, card?: { revision?: string; answers?: Record<string, unknown> }) =>
-    act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}), ...(card?.revision !== undefined ? { revision: card.revision } : {}), ...(card?.answers ? { answers: card.answers } : {}) }) }), (result) => {
+  answer: (sessionId: string, suggestionId: string, button: string, picks?: readonly string[], toggles?: readonly string[], text?: string, card?: { revision?: string; answers?: Record<string, unknown> }) => {
+    const mark = markNow(sessionId, suggestionId);
+    return act(() => submitCard(sessionId, 'suggestion', suggestionId, button, () => call<{ suggestion: Suggestion }>(path(sessionId, suggestionId, 'answer'), { method: 'POST', body: JSON.stringify({ button, ...(picks ? { picks } : {}), ...(toggles ? { toggles } : {}), ...(text !== undefined ? { text } : {}), ...(card?.revision !== undefined ? { revision: card.revision } : {}), ...(card?.answers ? { answers: card.answers } : {}) }) }), (result) => {
       if (result.suggestion.state === 'open') return false;
-      putAwayCard(suggestionId);
+      putAwayCard(mark);
       return true;
-    })),
+    }));
+  },
   // Put the card away at once and restore it if the request could not be delivered.
   dismiss: (sessionId: string, suggestionId: string) =>
     act(() => {
       // Close even if an answer owns the submission lock. That answer still runs.
-      putAwayCard(suggestionId);
+      const mark = markNow(sessionId, suggestionId);
+      putAwayCard(mark);
       return submitCard(sessionId, 'suggestion', suggestionId, undefined, async () => {
         try {
           return await call(path(sessionId, suggestionId, 'dismiss'), { method: 'POST' });
         } catch (error) {
-          bringBackCard(suggestionId);
+          bringBackCard(mark);
           throw error;
         }
       }, () => false);

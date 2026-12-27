@@ -16,7 +16,7 @@ import { useMachineName } from '../machines.ts';
 import { memo, useMemo, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { LinkKind, Project, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
-import { sessionDot, statusOf, type Sort, type SortKey } from '@kestrel/agent-contract/core';
+import { isUnread, statusOf, type Sort, type SortKey } from '@kestrel/agent-contract/core';
 import { age, AGENT_LABEL, dotClass, filingMark, projectName, SESSION_MIME, statusText } from '../labels.ts';
 import { FilingTag } from '../components/FilingTag.tsx';
 import { useRowDot, waitsClass } from '../components/useRowDot.ts';
@@ -188,7 +188,7 @@ export function SessionTable({ selectable = false, action = 'archive', sessions:
   }
   // Read state is asked only where there is a bar to act on it, so a read-only table does not redraw on every look.
   const seen = useApp(s => selectable ? s.seen : null);
-  const selectedUnread = selectedSessions.filter(session => sessionDot(session, seen) === 'unread').map(session => session.id);
+  const selectedUnread = selectedSessions.filter(session => isUnread(session, seen)).map(session => session.id);
   const bar = selectionActions(action, { archive: selectedSessions.length > 0 && !selectedSessions.some(isOpenWork), read: selectedUnread.length > 0 }, destinations);
   function act(id: string) {
     if (id === 'archive') void actions.archiveSelectedSessions(selection.selected);

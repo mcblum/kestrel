@@ -119,6 +119,16 @@ test('waiting titles in the sidebar and the session table follow the row state a
     assert.ok(rowTitle('Prepare the release'), 'still folded over waiting children');
     await push({ ...workspace(), sessions: workspace().sessions.map((s) => (s.state === 'attention' ? { ...s, state: 'done', note: '' } : s)) });
     assert.deepEqual(sweeping(), []);
+    // A sub-session whose turn is over but whose pull request card waits lights its folded parent in yellow. Everything
+    // here has been looked at (`push`), which clears a green dot and never this one; settling the card does.
+    const offered = { choices: { order: 'draft', ci: true, merge: false, pipeline: false, complete: false }, index: 0, status: 'working', line: '', awaitingStart: true };
+    const settled = workspace().sessions.map((s) => (s.state === 'attention' ? { ...s, state: 'done', note: '' } : s)) as SessionView[];
+    const leadDots = () => [...[...document.querySelectorAll('.tree-row')].find((row) => row.querySelector('.sidebar-row-target')?.getAttribute('aria-label') === 'Prepare the release')!.querySelectorAll('.status-dot')].map((el) => el.className);
+    await push({ ...workspace(), sessions: settled.map((s) => (s.id === 'screens' ? { ...s, prWorkflows: [offered] } : s)) } as WorkspaceState);
+    assert.deepEqual(leadDots(), ['status-dot amber']);
+    assert.ok(rowTitle('Prepare the release'));
+    await push({ ...workspace(), sessions: settled });
+    assert.deepEqual(leadDots(), []);
     await push(workspace());
 
     // The class is on the title text only, never the row, the dot, the button that names it, or a rename box.

@@ -120,7 +120,7 @@ describe('sidebar menu', () => {
   it('on a session: a new tab and read state, rename, tag and moves, on disk, archive, delete', () => {
     const groups = [{ id: 'g1', name: 'One' }, { id: 'g2', name: 'Two' }];
     const idle = sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: 'g1', groups, branch: 'kestrel/x', path: '/wt/x', unread: false });
-    expect(labels(idle)).toEqual(['Open in new tab', 'Mark as unread', 'Mark complete', 'Rename', 'Tag…', 'Move to group', 'Show in Finder', 'Copy path', 'Copy branch name', 'Archive', 'Delete…']);
+    expect(labels(idle)).toEqual(['Open in new tab', 'Mark as unread', 'Mark complete', 'Rename', 'Tag…', 'Move to group', 'Show in Finder', 'Copy path', 'Copy branch name', 'Copy session ID', 'Archive', 'Delete…']);
     expect(idle.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Rename', 'Show in Finder', 'Archive']);
     const move = idle.find((m) => m.id === 'move')!;
     expect(labels(move.children!)).toEqual(['No group', 'Two']);
@@ -147,10 +147,19 @@ describe('sidebar menu', () => {
   });
   it('a working session can be stopped, but not archived or deleted', () => {
     const running = sidebarMenu({ kind: 'session', sessionId: 's', running: true, groupId: null, groups: [{ id: 'g1', name: 'One' }] });
-    expect(labels(running)).toEqual(['Open in new tab', 'Mark complete', 'Rename', 'Tag…', 'Move to group', 'Stop', 'Archive', 'Delete…']);
-    expect(running.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Rename', 'Stop', 'Archive']);
+    expect(labels(running)).toEqual(['Open in new tab', 'Mark complete', 'Rename', 'Tag…', 'Move to group', 'Copy session ID', 'Stop', 'Archive', 'Delete…']);
+    expect(running.filter((m) => m.separatorBefore).map((m) => m.label)).toEqual(['Rename', 'Copy session ID', 'Stop', 'Archive']);
     expect(running.find((m) => m.id === 'archive')).toMatchObject({ disabled: true });
     expect(running.find((m) => m.id === 'delete')).toMatchObject({ disabled: true });
+  });
+  it('copies the session ID from a session, a review with a session, and a workstream for its lead', () => {
+    const copied = (target: Parameters<typeof sidebarMenu>[0]) => sidebarMenu(target).find((m) => m.id === 'copy-session-id');
+    const action = { type: 'copy', text: 's', what: 'session ID' };
+    expect(copied({ kind: 'session', sessionId: 's', running: false, groupId: null, groups: [] })).toMatchObject({ label: 'Copy session ID', action });
+    expect(copied({ kind: 'review', key: 'k', pinned: false, sessionId: 's' })).toMatchObject({ label: 'Copy session ID', action });
+    expect(copied({ kind: 'review', key: 'k', pinned: false })).toBeUndefined();
+    expect(copied({ kind: 'workstream', workstreamId: 'w', name: 'Launch', lead: { sessionId: 's', pinned: false } })).toMatchObject({ label: 'Copy lead session ID', action });
+    expect(copied({ kind: 'workstream', workstreamId: 'w', name: 'Launch' })).toBeUndefined();
   });
   it('disables "Move to group" when there is nowhere to move', () => {
     const menu = sidebarMenu({ kind: 'session', sessionId: 's', running: false, groupId: null, groups: [] });

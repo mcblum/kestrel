@@ -31,7 +31,7 @@ import type { DelegationLimits } from '@kestrel/settings';
 import type { Live } from './runtime/record.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AttachmentStore } from './attachments/store.ts';
 
 /** A screenshot's bytes on this computer, read as they are (never re-encoded); null when it is gone. */
@@ -46,6 +46,13 @@ export function designShotBytes(shot: DesignShot, attachments: Pick<AttachmentSt
     return null;
   }
 }
+
+/**
+ * The id a note sent back to a designer on another computer goes under. The same card, pass and note give the same id,
+ * so sending it again after no answer came is the same note there; a changed note, or a later pass, is another.
+ */
+const relayIdOf = (card: Pick<Suggestion, 'id'>, design: Pick<DesignResult, 'designerId' | 'through'>, note: string): string =>
+  createHash('sha256').update(JSON.stringify([card.id, design.designerId, design.through ?? '', note])).digest('hex').slice(0, 40);
 
 /** What the design reviews need from the runtime. */
 export interface DesignReviewsHost {
@@ -68,8 +75,8 @@ export interface DesignReviewsHost {
   wakeForApproval(starterId: string, designer: ApprovedDesign): Promise<string | undefined>;
   /** The user's note, as their own message, to a designer here; its turn is a pass that reports up (`relay`). */
   relayNote(designerId: string, note: string): Promise<void>;
-  /** The same, to a designer on another computer (`session.reply` with `relay`): null when sent, else why not. */
-  relayElsewhere(designerId: string, note: string): Promise<string | null>;
+  /** The same, to a designer on another computer (`session.reply` with `relay`): null when sent, else why not. `relayId`: `relayIdOf`. */
+  relayElsewhere(designerId: string, note: string, relayId: string): Promise<string | null>;
   /** The address the designer's browser pane has on this computer, or null. */
   browserAddress(sessionId: string): string | null;
   /** Why this computer can take no screenshot (it has no screen, `needsWindow`), or null. */
@@ -664,7 +671,7 @@ export class DesignReviews {
       throw new Refused('The design has reached its redraw limit. Open the designer’s conversation to discuss changes.');
     }
     // A designer on another computer (`machine`, set when its result was carried here) gets it there.
-    const failed = result.machine ? await this.host.relayElsewhere(result.designerId, text) : (await this.host.relayNote(result.designerId, text), null);
+    const failed = result.machine ? await this.host.relayElsewhere(result.designerId, text, relayIdOf(card, result, text)) : (await this.host.relayNote(result.designerId, text), null);
     if (failed) throw new Refused(`The note could not reach the designer: ${failed}`);
     return `Sent back with your note: the designer is redrawing it${await this.tell(card, result, 'returned', text)}`;
   }
@@ -738,7 +745,7 @@ export class DesignReviews {
     const undelivered: { title: string; id: string; why: string }[] = [];
     for (const send of ordered) {
       const { designerId, machine, title } = send.slice.part;
-      const failed = machine ? await this.host.relayElsewhere(designerId, send.note) : await this.host.relayNote(designerId, send.note).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error)));
+      const failed = machine ? await this.host.relayElsewhere(designerId, send.note, relayIdOf(card, send.slice.part, send.note)) : await this.host.relayNote(designerId, send.note).then(() => null, (error: unknown) => (error instanceof Error ? error.message : String(error)));
       if (!failed) delivered.push(send);
       else if (delivered.length === 0) throw new Refused(`The note could not reach the designer of “${title}”: ${failed}`);
       else undelivered.push({ title, id: designerId, why: failed });

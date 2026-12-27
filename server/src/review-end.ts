@@ -63,7 +63,7 @@ export class ReviewEndActions {
     }
     if (action === 'close') return this.close(sessionId, cardId, end.state === 'open' ? { ...end, continued: true } : end);
     const { continued, ...decision } = end;
-    const next: ReviewEnd = { ...decision, state: 'open', reopened: true };
+    const next: ReviewEnd = { ...decision, state: 'open', reopened: true, ...(end.state === 'closed' ? { restores: (end.restores ?? 0) + 1 } : {}) };
     this.put(sessionId, cardId, next);
     return next;
   }

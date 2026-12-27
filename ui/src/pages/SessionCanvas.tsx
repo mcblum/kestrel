@@ -4,7 +4,7 @@ import { CircleCheck, CircleHelp, Folder } from 'lucide-react';
 import type { SessionView, TreeNode, WorkspaceState } from '@kestrel/agent-contract/core';
 import { buildTree } from '@kestrel/agent-contract/core';
 import { activeSince, activityAt, orderTree } from '@kestrel/agent-contract/sidebar';
-import { sessionDot } from '@kestrel/agent-contract/core';
+import { isUnread } from '@kestrel/agent-contract/core';
 import { useApp } from '../store.ts';
 import { statusOf } from '@kestrel/agent-contract/core';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
@@ -150,7 +150,7 @@ export function SessionCanvas({ sessions, workspace, needs }: {
     const s = byId.get(node.sessionId)!;
     const waiting = attention.has(s.id);
     const running = statusOf(s) === 'working';
-    const unread = sessionDot(s, seen) === 'unread';
+    const unread = isUnread(s, seen);
     const state = canvasCardState(waiting, running, unread);
     const lookup = pullRequests.get(s.id);
     const request = canvasRequestState(lookup);

@@ -50,6 +50,13 @@ test('a followup is added from the sidebar: + in its bar, and New followup under
   assert.match(pinned, /create=\{\{ label: 'New followup', run: openNewFollowup \}\}/);
 });
 
+test('the project is chosen in the foot, for a new followup and an existing one alike', () => {
+  const editor = source('followups/EditFollowup.tsx');
+  const [body, foot] = editor.split('<footer');
+  assert.match(foot!, /choosesProject && <ProjectField /);
+  assert.doesNotMatch(body!.slice(body!.indexOf('fu-railbody')), /<ProjectField/);
+});
+
 test('shared checklist rows show current linked session status and navigate outside the checkbox label', () => {
   const card = source('followups/FollowupCard.tsx');
   // Only a session still in sight: an archived one cannot be opened, and its item may be started again.

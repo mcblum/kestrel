@@ -100,3 +100,53 @@ export function breakInQuote(text: string, start: number, end: number): DraftEdi
   if (start === end && !line.slice(prefix.length).trim()) return { start: from, end: from + line.length, inserted: '' };
   return { start, end, inserted: `\n${prefix.trimEnd()} ` };
 }
+
+const QUOTE_MARKS = /^(?: {0,3}>[ \t]?)+/;
+/** How deep in quotes a line is. */
+const quoteLevels = (line: string): number => QUOTE_MARKS.exec(line)?.[0].match(/>/g)?.length ?? 0;
+/** The line with up to `levels` of its quote markers taken off. */
+function withoutQuotes(line: string, levels: number): string {
+  let from = 0;
+  for (let level = 0; level < levels; level++) from += quotePrefix(line.slice(from)).length;
+  return line.slice(from);
+}
+/** The least quoted of `lines`, at most `most` deep; blank ones say nothing. 0 when all are blank. A loop: a paste may have more lines than a call takes arguments. */
+function sharedQuoteLevels(lines: readonly string[], most: number): number {
+  let shared: number | null = null;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    shared = Math.min(shared ?? most, quoteLevels(line));
+    if (shared === 0) break;
+  }
+  return shared ?? 0;
+}
+
+/**
+ * Text pasted over `start`..`end` with the caret in a quote's text: every pasted line joins the
+ * quote, at the caret's own level of a nested one. Text whose later lines are quoted already (copied from inside a quote) is not quoted twice.
+ * Null outside a quote or for a single line: an ordinary paste.
+ */
+export function pasteInQuote(text: string, start: number, end: number, pasted: string): DraftEdit | null {
+  if (!pasted.includes('\n')) return null;
+  const from = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  const to = text.indexOf('\n', start);
+  if (start < from + quotePrefix(text.slice(from, to < 0 ? text.length : to)).length) return null;
+  const prefix = QUOTE_MARKS.exec(text.slice(from, start))?.[0];
+  if (!prefix || inFence(text, from)) return null;
+  const lines = pasted.split('\n');
+  const levels = sharedQuoteLevels(lines.slice(1), quoteLevels(prefix));
+  const bare = lines.map((line) => withoutQuotes(line, levels));
+  return { start, end, inserted: bare.join(`\n${prefix.trimEnd()} `) };
+}
+
+/** Backspace at the start of a quote's text: the whole marker goes at once (its space is not seen), one level of a nested quote. */
+export function eraseQuote(text: string, caret: number): DraftEdit | null {
+  const from = caret === 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
+  const to = text.indexOf('\n', caret);
+  const marks = QUOTE_MARKS.exec(text.slice(from, to < 0 ? text.length : to))?.[0];
+  if (!marks || caret !== from + marks.length || inFence(text, from)) return null;
+  const last = / {0,3}>[ \t]?$/.exec(marks)!;
+  // The space before a nested marker belongs to the marker outside it.
+  const start = last.index > 0 && marks[last.index] === ' ' ? last.index + 1 : last.index;
+  return { start: from + start, end: caret, inserted: '' };
+}

@@ -76,7 +76,7 @@ const ASK = 'Clear the staging table?';
 const RESULT = 'Tidy the folder';
 
 test('every kind of post has the same items in the same order; Dismiss only where its card has a cancel, in its words', async () => {
-  const base = ['Mark as read', 'Open session'];
+  const base = ['Mark as read', 'Open session', 'Copy session ID'];
   await withFeed(async (feed) => {
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], fail: [asked, failedSaid], thin: [asked, thinSaid], words: [asked, said('w', { text: 'Which name?' })] });
     const check = async (title: string, labels: string[]) => {
@@ -177,7 +177,7 @@ test('caught up, the page says what is hidden, shows it in place, and Show bring
     await press('Show hidden posts');
     assert.equal(live(), 3);
     // Shown in place it is still hidden, and can be answered there.
-    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Mark as read', 'Open session', 'Cancel request']);
+    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Mark as read', 'Open session', 'Copy session ID', 'Cancel request']);
     await feed.press(ASK, 'Show');
     assert.equal(document.querySelector('.feed-counts')!.textContent, '1 waiting for you');
     assert.ok(has(feed, ASK));
@@ -200,7 +200,7 @@ test('Mark as read takes the new mark off a post that waits and leaves it there;
     await settle();
     assert.equal(dot(ASK), null);
     assert.ok(feed.post(ASK)!.textContent!.includes('Allow once'), 'still there to answer');
-    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Mark as unread', 'Open session', 'Cancel request']);
+    assert.deepEqual((await openMenu(feed, ASK)).labels, ['Mark as unread', 'Open session', 'Copy session ID', 'Cancel request']);
     feed.server.answer = () => ({ status: 500, body: { error: 'Not now.' } });
     await pick(feed, ASK, 'Mark as unread');
     assert.equal(dot(ASK), null, 'refused: as it was');

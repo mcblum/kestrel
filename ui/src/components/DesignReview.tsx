@@ -10,7 +10,7 @@ import { memo, useLayoutEffect, useMemo } from 'react';
 import { readCardSetting, saveCardSetting } from '../cardMinimized.ts';
 import { cardKey, DRAFT_PARTS, draftToKeys, reviewIdOf, draftAction, hasOwnDraft, openDesignKey, type DraftCard, type DraftPart } from '../designDraft.ts';
 import { DESIGN_KIND, designDraftId, draftDesignerOf } from '@kestrel/agent-contract/reviews';
-import type { Suggestion } from '@kestrel/agent-contract/core';
+import { suggestionMark, type Suggestion } from '@kestrel/agent-contract/core';
 import { DESIGN_ANSWER, screenDecisionText } from '@kestrel/agent-contract/reviews';
 import { decisionsText, designCardView, PICTURE_GONE, type DesignCardView } from '../designCard.ts';
 import { stampKept } from '../designRounds.ts';
@@ -71,7 +71,7 @@ export const DesignReview = memo(function DesignReview({ sessionId, suggestion, 
   const urls = useBlobUrls(view?.pictures ?? NO_PICTURES, suggestion.id);
   // The x puts it away at once, before the server answers (the store's `putAway`).
   const prefs = useCompletionPrefs();
-  const closed = useApp((s) => s.putAway.has(suggestion.id));
+  const closed = useApp((s) => s.putAway.has(suggestionMark(suggestion)));
   useDesignDraft(sessionId, suggestion, view?.designerId ?? null, view && !view.legacy ? view.screens : NO_SCREENS);
   if (!view || (closed && suggestion.state === 'open')) return overlay ? null : <SuggestionLine sessionId={sessionId} suggestion={suggestion} />;
   // A screen's identity on the card is its drawing's key (two designs may share a name); its name is only shown

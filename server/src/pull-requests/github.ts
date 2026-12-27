@@ -286,9 +286,9 @@ export const githubCommands: HostCommands = {
     return (Array.isArray(existing) && text((existing[0] as { url?: unknown } | undefined)?.url)) || null;
   },
   async requestsOf(command, branch) {
-    const all: unknown = JSON.parse(await command('gh', ['pr', 'list', `--head=${branch}`, '--state=all', '--json', 'url,headRefOid,createdAt']));
+    const all: unknown = JSON.parse(await command('gh', ['pr', 'list', `--head=${branch}`, '--state=all', '--json', 'url,headRefOid,createdAt,baseRefName,state']));
     if (!Array.isArray(all)) return [];
-    return (all as Record<string, unknown>[]).flatMap((r) => (text(r.url) ? [{ url: text(r.url)!, headSha: text(r.headRefOid) ?? '', createdAt: Date.parse(text(r.createdAt) ?? '') || 0 }] : []));
+    return (all as Record<string, unknown>[]).flatMap((r) => (text(r.url) ? [{ url: text(r.url)!, headSha: text(r.headRefOid) ?? '', createdAt: Date.parse(text(r.createdAt) ?? '') || 0, base: text(r.baseRefName) ?? '', open: r.state === 'OPEN' }] : []));
   },
   createCommand: (branch, form) => ['gh', ['pr', 'create', `--head=${branch}`, `--base=${form.base}`, `--title=${form.title}`, `--body=${form.body}`, ...(form.draft ? ['--draft'] : [])]],
   commentCommand: (number, body) => ['gh', ['pr', 'comment', String(number), `--body=${body}`]],

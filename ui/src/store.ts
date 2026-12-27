@@ -24,7 +24,7 @@ import { createStore } from 'zustand/vanilla';
 import type { CommandOutput } from '@kestrel/agent-contract';
 import type { SignInProgress } from '@kestrel/agent-contract/connect';
 import type { ConnectView } from '@kestrel/agent-contract/connect';
-import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { Agent, ChatMessage, Group, LivePatch, PinKind, Project, SessionDetail, SessionQueue, SessionSettings, SessionView, Suggestion, WorkspaceState } from '@kestrel/agent-contract/core';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import type { AskLocalWork, BaseChoice, LocalWorkQuestion, LocalWorkAnswer } from '@kestrel/settings';
 import { isPinned, pinKey, placePin, type PinRef } from '@kestrel/agent-contract/sidebar';
@@ -415,7 +415,17 @@ function settledReplies(id: string, messages: readonly ChatMessage[], queue?: Se
 }
 
 type CardKind = 'input' | 'suggestion' | 'next';
-type CardSubmission = { optionId: string | undefined; sent: boolean };
+/** `reopened`: which opening of a suggestion was answered, when it had opened again before (`Suggestion.reopened`). */
+type CardSubmission = { optionId: string | undefined; sent: boolean; reopened?: number };
+
+/** A suggestion as this window holds it now, its live copy first. */
+export function suggestionHeld(sessionId: string, id: string): Suggestion | undefined {
+  for (const source of [current().live.get(sessionId), current().details.get(sessionId)]) {
+    const found = source?.messages?.find((m) => m.suggestion?.id === id)?.suggestion;
+    if (found) return found;
+  }
+  return undefined;
+}
 const cardKey = (sessionId: string, kind: CardKind, id: string) => JSON.stringify([sessionId, kind, id]);
 
 /** The same, read once, for work that follows a press past the view it was made in. */
@@ -429,13 +439,15 @@ export function useCardSubmission(sessionId: string, kind: CardKind, id: string)
 export async function submitCard<T>(sessionId: string, kind: CardKind, id: string, optionId: string | undefined, work: () => Promise<T>, waitForCard: (result: T) => boolean = () => true): Promise<T | undefined> {
   const key = cardKey(sessionId, kind, id);
   if (current().cardSubmissions.has(key)) return;
-  set({ cardSubmissions: new Map(current().cardSubmissions).set(key, { optionId, sent: false }) });
+  const reopened = kind === 'suggestion' ? suggestionHeld(sessionId, id)?.reopened : undefined;
+  const opening = reopened === undefined ? {} : { reopened };
+  set({ cardSubmissions: new Map(current().cardSubmissions).set(key, { optionId, sent: false, ...opening }) });
   try {
     const result = await work();
     const state = current();
     const submissions = new Map(state.cardSubmissions);
     if (waitForCard(result)) {
-      submissions.set(key, { optionId, sent: true });
+      submissions.set(key, { optionId, sent: true, ...opening });
       settleCardSubmissions(submissions, sessionId, state.live.get(sessionId)?.messages ?? []);
       settleCardSubmissions(submissions, sessionId, state.details.get(sessionId)?.messages ?? []);
     } else {
@@ -458,6 +470,12 @@ function settleCardSubmissions(submissions: Map<string, CardSubmission>, session
       : suggestion && suggestion.state !== 'open' ? cardKey(sessionId, 'suggestion', suggestion.id)
       : id && next?.done ? cardKey(sessionId, 'next', id) : undefined;
     if (key && submissions.get(key)?.sent) submissions.delete(key);
+    // Its work failed and it is open again: a copy that never showed it answered must not keep it locked.
+    if (suggestion?.state === 'open' && suggestion.reopened !== undefined) {
+      const again = cardKey(sessionId, 'suggestion', suggestion.id);
+      const sent = submissions.get(again);
+      if (sent?.sent && suggestion.reopened > (sent.reopened ?? 0)) submissions.delete(again);
+    }
   }
 }
 

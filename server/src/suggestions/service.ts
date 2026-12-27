@@ -15,7 +15,7 @@ import { cardSession, isPlacedCard, isRequestCard } from '@kestrel/code-review';
 import { aboutLine, choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
 import { Refused } from '../workspace.ts';
 import type { SuggestionPrefs } from './prefs.ts';
-import type { Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
+import type { AfterDone, Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
 import { declinedBefore } from './declined.ts';
 
 /** What the model reads when its suggestion is shown. */
@@ -57,7 +57,7 @@ export class Suggestions {
   /** Work that carries on after an answer (`Pressed.after`), until it ends. */
   private readonly working = new Set<Promise<void>>();
   /** The cards whose work this server run is carrying on (`carryOn`). */
-  private readonly carrying = new Set<string>();
+  private readonly carrying = new Map<string, Promise<void>>();
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly log: (line: string) => void;
@@ -345,8 +345,11 @@ export class Suggestions {
     const work = (async () => {
       let line: string;
       let added: Record<string, unknown> | undefined;
+      let done: AfterDone | undefined;
       try {
-        line = await after.run();
+        const came = await after.run();
+        done = typeof came === 'string' ? undefined : came;
+        line = typeof came === 'string' ? came : came.line;
       } catch (error) {
         const reason = message(error);
         if (!(error instanceof Refused)) this.log(`the work of a "${kind.kind}" suggestion in session ${settled.sessionId} failed: ${reason}`);
@@ -364,7 +367,7 @@ export class Suggestions {
           // A card that opens again as something else replaces its payload, text and answers whole: nothing it no longer
           // holds is merged back from before.
           const reopened = said.card ? { ...before, ...said.card } : { ...before, ...(said.payload ? { payload: { ...before.payload, ...said.payload } } : {}) };
-          this.host.show(settled.sessionId, { ...reopened, state: 'open', line: said.reopen });
+          this.host.show(settled.sessionId, { ...reopened, state: 'open', line: said.reopen, reopened: this.now() });
           return null;
         });
         if (reopened === null) return;
@@ -373,15 +376,19 @@ export class Suggestions {
       }
       // As the card is now (a later step may have changed it), without its in-progress mark.
       const now = suggestionsIn((await this.host.messages(settled.sessionId).catch(() => null)) ?? []).find((s) => s.id === settled.id) ?? settled;
-      const { working: _working, ...done } = now;
-      this.host.show(settled.sessionId, { ...done, ...(added ? { payload: { ...done.payload, ...added } } : {}), line, answeredAt: this.now() });
+      const { working: _working, ...rest } = now;
+      const next: Suggestion = { ...rest, ...(added ? { payload: { ...rest.payload, ...added } } : {}), ...(done?.state ? { state: done.state } : {}), ...(done?.link ? { link: done.link } : {}), ...(done?.after ? { working: true as const } : {}), line, answeredAt: this.now() };
+      this.host.show(settled.sessionId, next);
+      if (done?.after) this.carryOn(kind, next, done.after, before);
     })().catch((error: unknown) => this.log(`a "${kind.kind}" suggestion in session ${settled.sessionId} could not be settled: ${message(error)}`));
     this.working.add(work);
-    this.carrying.add(settled.id);
-    void work.finally(() => {
+    this.carrying.set(settled.id, work);
+    const over = () => {
       this.working.delete(work);
-      this.carrying.delete(settled.id);
-    });
+      // Its next step, when it had one, is under way already and keeps the card.
+      if (this.carrying.get(settled.id) === work) this.carrying.delete(settled.id);
+    };
+    void work.finally(over);
   }
 
   /**
@@ -394,6 +401,12 @@ export class Suggestions {
       if (!s.working || this.carrying.has(s.id)) continue;
       const kind = this.deps.registry.get(s.kind);
       const line = ('reason' in kind ? undefined : kind.interrupted?.(s, session)) ?? INTERRUPTED_LINE;
+      if (typeof line !== 'string') {
+        // Open as it was before the answer, which is to be given again.
+        const { working: _w, answer: _a, answeredAt: _at, auto: _auto, undo: _undo, opens: _opens, ...asked } = s;
+        this.host.show(s.sessionId, { ...asked, state: 'open', line: line.reopen, reopened: this.now() });
+        continue;
+      }
       const { working: _working, ...done } = s;
       this.host.show(s.sessionId, { ...done, line, answeredAt: this.now() });
     }

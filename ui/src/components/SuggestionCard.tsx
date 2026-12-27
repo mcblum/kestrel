@@ -16,9 +16,9 @@ import { opener, openSession, wantsNewTab } from '../route.ts';
 // (the store's `putAway`), before the server answers. A card whose work carries on after
 // the answer (a move) leaves its line drawn as in progress until the work ends.
 import { memo, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Lightbulb } from 'lucide-react';
+import { ChevronDown, Lightbulb, LoaderCircle } from 'lucide-react';
 import type { ChatMessage } from '@kestrel/agent-contract/core';
-import { inOptions, isCancelButton, JOB_CARD, shownSuggestion, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/agent-contract/core';
+import { inOptions, isCancelButton, JOB_CARD, shownSuggestion, suggestionMark, tickedChoices, type Suggestion, type SuggestionButton } from '@kestrel/agent-contract/core';
 import { cardSession, requestCardGone } from '@kestrel/code-review';
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import { REVIEW_OFFER_KIND } from '@kestrel/factories';
@@ -178,7 +178,7 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
     <InteractionCard compact="wrap" icon={<Lightbulb />} acknowledge={answers === 0} title={suggestion.title} foldKey={suggestion.id} exitLabel="Not now"
       cancel={cancelButton && answers > 0 ? suggestionCancel(suggestion.kind) : undefined}
       label={<span className="interaction-card-label-icon"><Lightbulb aria-hidden /> Suggestion</span>}
-      status={answers > 0 ? { text: busy ? (submission?.sent ? 'Sent' : 'Sending…') : 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
+      status={answers > 0 ? { text: 'Awaiting answer', waiting: !busy } : undefined} busy={busy} onExit={() => void suggestionActions.dismiss(sessionId, suggestion.id)}
       footer={answers > 0 && <div className="suggestion-footer">
         {suggestion.kind !== 'tag' && optionsMenu}
         <div className="suggestion-buttons interaction-card-actions">
@@ -189,10 +189,12 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
             const choices = choicesOf(b);
             // A group of choices answers with the button itself and the ticked choices; else the single toggle picks the button.
             const sends = !choices && b.toggle && on ? b.toggle.id : b.id;
+            const pressed = busy && submission.optionId === sends;
             const picksSent = picked(sends);
             const menu = suggestion.buttons.filter((m) => m.menuOf === b.id && !m.folded);
             const main = (
-              <button type="button" className={b.primary ? 'primary-button' : 'secondary-button'} disabled={busy || picksSent?.length === 0} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => press(sends, choices)}>
+              <button type="button" className={b.primary ? 'primary-button' : 'secondary-button'} disabled={busy || picksSent?.length === 0} aria-busy={pressed || undefined} title={picksSent?.length === 0 ? 'Choose a tag first' : undefined} onClick={() => press(sends, choices)}>
+                {pressed && <LoaderCircle className="is-running" aria-hidden />}
                 {suggestion.kind === 'followup' && b.id === 'save' && b.label === 'Save to Bearings' ? 'Create followup' : b.label}
               </button>
             );
@@ -221,7 +223,8 @@ export function SuggestionCard({ sessionId, suggestion, waiting }: { sessionId: 
             +{waiting}
           </span>
         )}
-      {submission && <p className="suggestion-reason" role="status">{submission.sent ? 'Sent' : 'Sending…'}</p>}
+      {/* Open again because the work behind its answer failed: why. */}
+      {suggestion.line && <p className="suggestion-failed" role="alert">{suggestion.line}</p>}
       {suggestion.kind === 'followup' && Array.isArray(suggestion.payload.items) && (
         <SuggestedFollowup suggestion={suggestion} />
       )}
@@ -266,7 +269,7 @@ export const SuggestionDock = memo(function SuggestionDock({ sessionId, messages
   const pullRequests = useApp((s) => s.pullRequests);
   const putAway = useApp((s) => s.putAway);
   // A design card is drawn in the conversation itself (DesignReview.tsx), not here; so is a verify card (VerifyReport.tsx).
-  const shown = useMemo(() => shownSuggestion(messages, (s) => s.kind !== DESIGN_KIND && s.kind !== VERIFY_KIND && !putAway.has(s.id) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
+  const shown = useMemo(() => shownSuggestion(messages, (s) => s.kind !== DESIGN_KIND && s.kind !== VERIFY_KIND && !putAway.has(suggestionMark(s)) && requestCardGone(s, pullRequests.get(cardSession(s))) === null), [messages, pullRequests, putAway]);
   const about = shown?.suggestion.about;
   const aboutTitle = useApp((s) => (about && about !== sessionId ? s.sessionsById.get(about)?.title : undefined));
   if (!shown) return null;

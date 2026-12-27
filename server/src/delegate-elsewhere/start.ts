@@ -4,7 +4,7 @@
 // session is listed here at once under the start id, under its parent (its provisional head carries the link), and is
 // taken back when the start is refused or not answered.
 import { randomUUID } from 'node:crypto';
-import type { Agent, Project } from '@kestrel/agent-contract/core';
+import { isSelectableAgent, type Agent, type Project } from '@kestrel/agent-contract/core';
 import { unknownNestedField } from '@kestrel/agent-contract/connect';
 import { askStart } from '../remote-starts/start-elsewhere.ts';
 import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
@@ -84,8 +84,15 @@ export interface StartThereDeps {
   startTimeoutMs?: number;
 }
 
-/** Starts it there: null when it started, else the reason in that computer's words (or why it could not be asked). */
-export async function startThere(s: StartThere, deps: StartThereDeps): Promise<string | null> {
+/**
+ * How a start there went. `agent`: the one that computer says runs it. A role is resolved there, by its own Who does
+ * what, so the agent named here says nothing about it; null when that computer did not say.
+ */
+export type StartedThere = { ok: true; agent: Agent | null } | { ok: false; reason: string };
+
+/** Starts it there: refused with the reason in that computer's words (or why it could not be asked). */
+export async function startThere(s: StartThere, deps: StartThereDeps): Promise<StartedThere> {
+  const no = (reason: string): StartedThere => ({ ok: false, reason });
   const now = deps.now();
   const head: AccountHead = {
     id: s.startId,
@@ -141,17 +148,21 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<s
     if (!went.ok) {
       await deps.withdraw(s.startId);
       const reason = (went.answer.body as { error?: string } | undefined)?.error;
-      if (s.fromBase && reason?.includes(NO_FROM_BASE)) return cannotStartFromBase(s.machine.name);
-      return reason ?? `${s.machine.name} did not start it, and did not say why.`;
+      if (s.fromBase && reason?.includes(NO_FROM_BASE)) return no(cannotStartFromBase(s.machine.name));
+      return no(reason ?? `${s.machine.name} did not start it, and did not say why.`);
     }
-    const made = (went.result as { sessionId?: unknown } | null)?.sessionId;
+    const answered = went.result as { sessionId?: unknown; agent?: unknown } | null;
+    const made = answered?.sessionId;
     if (made !== s.startId) {
       // A computer from before made an id of its own: it does not know a delegated start (it would have refused the link).
       await deps.withdraw(s.startId);
-      return `${s.machine.name} runs a Kestrel too old to take delegated work. Update Kestrel there, or do this part here.`;
+      return no(`${s.machine.name} runs a Kestrel too old to take delegated work. Update Kestrel there, or do this part here.`);
     }
+    const agent = typeof answered?.agent === 'string' && isSelectableAgent(answered.agent) ? answered.agent : null;
+    // Its row says the agent that runs it at once, not the one named here, until its own head arrives.
+    if (agent && agent !== s.agent) await deps.started(s.machine, { ...head, agent });
     deps.answered(s.startId);
-    return null;
+    return { ok: true, agent };
   } catch (error) {
     await deps.withdraw(s.startId);
     throw error;

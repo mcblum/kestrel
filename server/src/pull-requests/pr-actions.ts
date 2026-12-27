@@ -12,7 +12,7 @@
 //
 // What a session has only one of (its review, its Autopilot) is held by one workflow at a time: another waits, and says
 // so. A session's workflows are looked at in the order they started, each after the one before has been written.
-import { Refused } from '@kestrel/agent-contract/core';
+import { Refused, REQUEST_CLOSED_LINE } from '@kestrel/agent-contract/core';
 import type { SessionView } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import { isWanted, minutesText, type AutopilotStop } from '@kestrel/agent-contract/reviews';
@@ -361,7 +361,7 @@ async function carryOut(deps: PRActionDeps, ctx: StepContext): Promise<void> {
     await save({ autopilotRun: runId, retry: undefined });
   };
   if (pr?.state === 'closed') {
-    await save({ awaitingStart: false, status: 'failed', terminal: true, line: 'The pull request was closed.', form: undefined });
+    await save({ awaitingStart: false, status: 'failed', terminal: true, line: REQUEST_CLOSED_LINE, form: undefined });
     return;
   }
   if (flow.awaitingStart) {

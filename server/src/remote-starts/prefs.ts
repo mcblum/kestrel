@@ -2,7 +2,7 @@
 // kestrel-connect.md, "Actions"). On by default. Off, a start asked by another device of the account is
 // refused with `REMOTE_STARTS_OFF`. Kept on this computer only: it is this computer's own choice.
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
-import { StartIds } from './start-ids.ts';
+import { RELAY_IDS_KEY, StartIds } from './start-ids.ts';
 
 export const REMOTE_STARTS_KEY = 'remote-starts';
 
@@ -33,10 +33,13 @@ export class RemoteStarts {
 
   /** The starts other devices asked by id, so a retry is answered with the session the first made (start-ids.ts). */
   readonly ids: StartIds;
+  /** The design notes other computers sent back to designers here, by id: one sent again is taken once. */
+  readonly relays: StartIds;
 
   constructor(opts: { settings?: SettingStore } = {}) {
     this.store = opts.settings ?? memorySettings();
     this.ids = new StartIds(this.store);
+    this.relays = new StartIds(this.store, Date.now, RELAY_IDS_KEY);
   }
 
   async prefs(): Promise<RemoteStartPrefs> {

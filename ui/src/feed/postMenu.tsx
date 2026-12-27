@@ -3,7 +3,8 @@
 // card the post is of, under that card's words, and Hide is always apart from it, since it ends nothing.
 import { useRef, type MouseEvent, type ReactNode } from 'react';
 import { Ellipsis } from 'lucide-react';
-import type { MenuItem } from '@kestrel/agent-contract/core';
+import { copySessionId, type MenuItem } from '@kestrel/agent-contract/core';
+import { runMenuAction } from '../commands.ts';
 import type { CardEnd } from '../components/InlineCard.tsx';
 import { SplitButton } from '../components/SplitButton.tsx';
 import { contextMenu } from '../menuState.ts';
@@ -11,6 +12,7 @@ import { isTypedText } from '../typed-text.ts';
 
 export interface PostMenu {
   headline: string;
+  sessionId: string;
   open: () => void;
   unread: boolean;
   /** Mark it read (true) or unread. */
@@ -22,9 +24,11 @@ export interface PostMenu {
 
 export function postMenuItems(menu: PostMenu): { items: MenuItem[]; pick: (item: MenuItem) => void } {
   const end = menu.end();
+  const copyId = copySessionId(menu.sessionId);
   const all: [MenuItem, () => void][] = [
     [{ id: 'read', label: menu.unread ? 'Mark as read' : 'Mark as unread' }, () => menu.read(menu.unread)],
     [{ id: 'open', label: 'Open session' }, menu.open],
+    [copyId, () => void runMenuAction(copyId.action!)],
     ...(end ? [[{ id: 'end', label: end.label, separatorBefore: true, ...(end.busy ? { disabled: true } : {}) }, end.run] as [MenuItem, () => void]] : []),
   ];
   return { items: all.map(([item]) => item), pick: (picked) => all.find(([item]) => item.id === picked.id)?.[1]() };

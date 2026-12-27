@@ -2491,7 +2491,10 @@ export class Delegation {
   /** How the review of `authorId`'s work ended, in the words of its one report (`reviewOutcome`). */
   private reviewOutcomeOf(authorId: string): string {
     const review = this.rt.recordOf(authorId)?.review;
-    return review ? reviewOutcome(review, this.lastRound(authorId)?.findings ?? []) : '';
+    if (!review) return '';
+    // Why it ended early is on its review-end card alone.
+    const problem = this.rt.recordOf(authorId)?.reviewCards[endIdOf(review)]?.reviewEnd?.problem;
+    return reviewOutcome(review, this.lastRound(authorId)?.findings ?? [], problem);
   }
 
   /** The one report of how a review ended was sent: nothing more is owed for it. */
@@ -3744,8 +3747,8 @@ export class Delegation {
   }
 
   /** A design card's note for a designer on another computer (design-reviews.ts): null when sent, else why not. */
-  relayDesignNoteElsewhere(designerId: string, note: string): Promise<string | null> {
-    return this.away.relayDesignNote(designerId, note);
+  relayDesignNoteElsewhere(designerId: string, note: string, relayId: string): Promise<string | null> {
+    return this.away.relayDesignNote(designerId, note, relayId);
   }
 
   /**

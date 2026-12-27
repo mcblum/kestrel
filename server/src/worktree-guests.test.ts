@@ -80,6 +80,15 @@ describe('where a review stands for those who hear of the author\'s turns (Matt,
     expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'clean' }, [f('f1', 'A note.', { blocking: false })])).toBe('the review of its work by Critic is over (2 rounds): nothing must change; it left 1 finding that does not block.');
     expect(reviewOutcome({ reviewer: 'Critic', round: 2, verdict: 'findings' }, [f('f1', 'Divides by zero.', { fixAsked: true }), f('f2', 'No test.'), f('f3', 'Gone.', { dismissed: true })])).toBe('the review of its work by Critic is over (2 rounds) with findings: the user asked for one to be fixed, and it worked on it: Finding 1 (Divides by zero.). 1 left open: Finding 2 (No test.). 1 dismissed by the user.');
   });
+
+  it('never says only "with findings": one that left none to name says so, and why it ended', () => {
+    const review = { reviewer: 'Critic', round: 1, verdict: 'findings' as const };
+    const f = { id: 'f1', brief: 'No test.', priority: 'high' as const, blocking: true, refs: [] };
+    expect(reviewOutcome(review, [], 'Critic failed before it finished, so the review ended there.')).toBe('the review of its work by Critic is over (1 round) and left no findings. Critic failed before it finished, so the review ended there.');
+    expect(reviewOutcome({ ...review, summary: 'The totals are wrong.' }, [])).toBe('the review of its work by Critic is over (1 round). It asked for changes but listed no separate findings. What it said: The totals are wrong.');
+    expect(reviewOutcome(review, [f], 'It could not look again: gone.')).toBe('the review of its work by Critic is over (1 round) with findings: 1 left open: Finding 1 (No test.). It could not look again: gone.');
+    expect(reviewOutcome(review, [])).toContain('left no findings. It did not say why');
+  });
 });
 
 describe('the rule in words', () => {

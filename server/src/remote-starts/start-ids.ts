@@ -7,6 +7,8 @@
 import type { SettingStore } from '../suggestions/prefs.ts';
 
 export const START_IDS_KEY = 'remote-start-ids';
+/** The same record for design notes sent back from another computer (runtime.ts `relayDesignNote`), by the send-back's id. */
+export const RELAY_IDS_KEY = 'design-relay-ids';
 /**
  * How long a start id is remembered. Far longer than a starting device retries (two waits of `START_TIMEOUT_MS`), so a
  * person who sends the same draft again after "did not answer in time" still gets the session that started.
@@ -54,11 +56,12 @@ export class StartIds {
   constructor(
     private readonly store: SettingStore,
     private readonly now: () => number = Date.now,
+    private readonly key = START_IDS_KEY,
   ) {}
 
   /** The session `id` started, if it is remembered. */
   async started(id: string): Promise<string | null> {
-    return startedBy(parseStartIds(await this.store.getSetting(START_IDS_KEY)), id, this.now());
+    return startedBy(parseStartIds(await this.store.getSetting(this.key)), id, this.now());
   }
 
   /**
@@ -87,8 +90,8 @@ export class StartIds {
   private remember(id: string, sessionId: string): Promise<void> {
     const work = this.writes.then(async () => {
       const now = this.now();
-      const list = parseStartIds(await this.store.getSetting(START_IDS_KEY));
-      await this.store.putSetting(START_IDS_KEY, JSON.stringify(withStart(list, { id, sessionId, at: now }, now)));
+      const list = parseStartIds(await this.store.getSetting(this.key));
+      await this.store.putSetting(this.key, JSON.stringify(withStart(list, { id, sessionId, at: now }, now)));
     });
     this.writes = work.catch(() => undefined);
     return work;

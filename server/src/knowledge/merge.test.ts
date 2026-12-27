@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MergeOffer } from '../pull-requests/merge.ts';
 import type { PullRequest } from '@kestrel/agent-contract/core';
-import { mergeWhenReady, requestNumber, type MergeSteps } from './merge.ts';
+import { MergedOtherwise, mergeWhenReady as mergeApproved, requestNumber, type MergeSteps } from './merge.ts';
 
 const pr = (over: Partial<PullRequest>): PullRequest => ({ number: 7, title: 'knowledge: x', state: 'open', checks: 'none', review: 'none', url: 'https://example.test/pull/7', headSha: 'a'.repeat(40), baseBranch: 'main', ...over }) as PullRequest;
+const APPROVED = { commit: 'a'.repeat(40), base: 'main' };
+const mergeWhenReady = (steps: MergeSteps, waitMs?: number, pollMs?: number) => mergeApproved(steps, APPROVED, waitMs, pollMs);
 const METHODS = [{ id: 'squash', label: 'Squash and merge' }];
 
 /** A host that answers each read with the next request in `answers` (the last repeats), on a clock that sleeping moves. */
@@ -39,6 +41,26 @@ describe('merging a proposal once the host says it is ready', () => {
     const failed = host([pr({ checks: 'failing' })]);
     await expect(mergeWhenReady(failed.steps)).rejects.toThrow(/Checks failed/);
     expect([...h.merges, ...failed.merges]).toEqual([]);
+  });
+  it('never merges another commit or into another branch than the user approved, even one that changes while it waits', async () => {
+    for (const over of [{ headSha: 'b'.repeat(40) }, { baseBranch: 'other' }]) {
+      const h = host([pr({ checks: 'running' }), pr({ checks: 'passing', readiness: 'ready', ...over })]);
+      await expect(mergeWhenReady(h.steps)).rejects.toThrow(/no longer what you approved/);
+      expect(h.merges).toEqual([]);
+    }
+  });
+  it('does not say it was added when someone merged it changed, or when what was merged cannot be read', async () => {
+    for (const over of [{ headSha: 'b'.repeat(40) }, { baseBranch: 'other' }, { headSha: undefined }]) {
+      const h = host([pr({ checks: 'running' }), pr({ state: 'merged', ...over })]);
+      await expect(mergeWhenReady(h.steps)).rejects.toThrow(MergedOtherwise);
+    }
+  });
+  it('reads the request again when the merge fails: merged meanwhile is told by what was merged, else the reason stands', async () => {
+    const ready = pr({ checks: 'passing', readiness: 'ready' });
+    const refusing = (after: PullRequest) => ({ ...host([ready, after]).steps, merge: async () => { throw new Error('the host said no'); } });
+    await expect(mergeWhenReady(refusing(pr({ state: 'merged' })))).resolves.toBeUndefined();
+    await expect(mergeWhenReady(refusing(pr({ state: 'merged', headSha: 'b'.repeat(40) })))).rejects.toThrow(MergedOtherwise);
+    await expect(mergeWhenReady(refusing(ready))).rejects.toThrow('the host said no');
   });
   it('stops waiting at the time limit, and never sleeps past it', async () => {
     const h = host([pr({ checks: 'running' })]);

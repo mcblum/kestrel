@@ -196,7 +196,8 @@ for (const theme of ['light', 'dark']) {
     try {
       await tab.goto(`${url}?page=failures&theme=${theme}`);
       const rows = tab.locator('.overview-runs tbody tr');
-      await rows.first().waitFor();
+      // All is by time alone, so its first row need not be a failure.
+      await tab.getByRole('button', { name: 'Failed 11' }).click();
       assert.equal(await tab.evaluate(() => matchMedia('(hover: none)').matches), true);
       const button = rows.first().getByRole('button');
       assert.equal(await button.evaluate((el: Element) => getComputedStyle(el).opacity), '1');

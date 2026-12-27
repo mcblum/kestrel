@@ -163,6 +163,19 @@ describe('a card whose work was under way when Kestrel stopped', () => {
     expect(w.card('a').line).toBe('It was done');
   });
 
+  it('is open again, to be answered again, when its kind says so', async () => {
+    const kind: SuggestionKind = { ...slowKind({ go: async () => ({ state: 'answered', line: 'Done' }) }), interrupted: () => ({ reopen: 'Answer again' }) };
+    const before = world(slowKind({ go: async () => ({ state: 'answered', line: 'Doing it…', after: { run: () => deferred<string>().promise, failed: () => 'Not done' } }) }));
+    const raised = await before.raise();
+    await before.service.answer('s1', raised.id, 'go');
+    const after = world(kind, before.messages());
+    after.service.interrupted(HERE, after.messages());
+    const card = after.card(raised.id);
+    expect(card).toMatchObject({ state: 'open', line: 'Answer again', reopened: expect.any(Number) });
+    expect([card.working, card.answer, card.answeredAt]).toEqual([undefined, undefined, undefined]);
+    expect(await after.service.answer('s1', raised.id, 'go')).toMatchObject({ state: 'answered', line: 'Done' });
+  });
+
   it('a move says it moved when the session is in the project now, and that it did not otherwise', () => {
     const kind = moveKind({ where: async () => 'Docs', refusal: async () => null, move: async () => '', failed: () => undefined });
     const card = { id: 'm', sessionId: 's1', kind: 'move', title: '', payload: { project: 'p1', folder: 'f1', where: 'Docs' }, buttons: [], state: 'answered', createdAt: 1, working: true } as Suggestion;

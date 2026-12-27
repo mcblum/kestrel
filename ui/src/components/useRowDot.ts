@@ -1,17 +1,20 @@
 // The dot class for a session row or tab: what is waiting for the user there.
 import { dotSeenAt, sessionDot, type RowDot } from '@kestrel/agent-contract/core';
-import type { SessionView } from '@kestrel/agent-contract/core';
+import type { CardHolder, SessionView } from '@kestrel/agent-contract/core';
 import { rowWaits } from '@kestrel/agent-contract/core';
 import { useApp } from '../store.ts';
+
+/** What a row's dot is worked out from: with the cards the session holds, so one waiting on the user is yellow. */
+type DottedRow = Pick<SessionView, 'id' | 'state' | 'updatedAt' | 'lastActivityAt'> & CardHolder;
 
 const CLASS: Record<RowDot, string> = { 'needs-you': 'amber', unread: 'green', working: 'working', none: 'none' };
 const LABEL: Record<RowDot, string> = { 'needs-you': 'Needs your answer', unread: 'New since you last looked', working: 'Working', none: '' };
 
 /** `seen` is null until the first run has recorded what exists; nothing is unread before then. */
-export const dotFor = (session: Pick<SessionView, 'id' | 'state' | 'updatedAt' | 'lastActivityAt'>, seen: Readonly<Record<string, number>> | null): RowDot => sessionDot(session, seen);
+export const dotFor = (session: DottedRow, seen: Readonly<Record<string, number>> | null): RowDot => sessionDot(session, seen);
 
 /** A row's dot: its class, what it says, and whether its title carries the waiting sweep (status.ts, `rowWaits`). */
-export function useRowDot(session: Pick<SessionView, 'id' | 'state' | 'updatedAt' | 'lastActivityAt'> | undefined): { className: string; label: string; waits: boolean } {
+export function useRowDot(session: DottedRow | undefined): { className: string; label: string; waits: boolean } {
   const seenAt = useApp((s) => (session && s.seen ? s.seen[session.id] : undefined));
   const known = useApp((s) => s.seen !== null);
   if (!session) return { className: 'none', label: '', waits: false };
