@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  byClusterOrder, clusterComputers, clusterCounts, clusterFootnote, clusterState, computerFacts, countsLine, mapLine, reportAge, toneOf,
+  byClusterOrder, clusterComputers, clusterCounts, clusterFootnote, clusterState, computerFacts, coresInUse, countsLine, mapLine, reportAge, toneOf,
 } from './cluster.ts';
 import type { ConnectDevice } from '../connect/connect.ts';
 import type { MachineLoad, MachineStatus } from '../connect/machine-load.ts';
@@ -66,12 +66,12 @@ describe('clusterComputers', () => {
 
   it('carries readings in whole percentages, a dash (null) for what is missing, and the sessions and takes work given', () => {
     const studio = rows.find((r) => r.id === 'here')!;
-    expect(studio).toMatchObject({ state: 'online', cpu: 38, memory: 58, load1: 1.25, cores: 8, memoryGB: 16, sessions: 2, takesWork: true, here: true });
+    expect(studio).toMatchObject({ state: 'online', cpu: 38, memory: 58, cores: 8, coresBusy: 3, memoryGB: 16, sessions: 2, takesWork: true, here: true });
     const windows = rows.find((r) => r.id === 'w')!;
-    expect(windows.load1).toBeNull();
+    expect(coresInUse(windows)).toBe('1 of 8'); // Known without a load average (Windows).
     expect(windows.takesWork).toBe(false);
     const silent = rows.find((r) => r.id === 'a1')!;
-    expect(silent).toMatchObject({ state: 'no-status', cpu: null, memory: null, load1: null, cores: null, at: null, sessions: 0 });
+    expect(silent).toMatchObject({ state: 'no-status', cpu: null, memory: null, cores: null, coresBusy: null, at: null, sessions: 0 });
   });
 
   it('counts and words the states', () => {
@@ -105,6 +105,22 @@ describe('words', () => {
     expect(mapLine(row(beat(0.12, 0.5), 1, false), NOW)).toBe('Not taking work · 12% CPU');
     expect(mapLine(row({ ...beat(0.3, 0.6, false), at: NOW - 18 * 60_000 }), NOW)).toBe('Offline · 18m ago');
     expect(mapLine(row(null), NOW)).toBe('No status');
+  });
+
+  it('says how many cores are busy, rounded, and all of them only when CPU is high', () => {
+    const words = (cpu: number, cores: number) => coresInUse(row(beat(cpu, 0.1, true, { cores })));
+    expect(words(0.5, 4)).toBe('2 of 4');
+    expect(words(0.05, 4)).toBe('<1 of 4');
+    expect(words(0, 4)).toBe('<1 of 4');
+    expect(words(0.89, 4)).toBe('3 of 4');
+    expect(words(0.9, 4)).toBe('4 of 4');
+    expect(words(0.5, 1)).toBe('<1 of 1');
+    expect(words(0.8, 2)).toBe('1 of 2');
+    // Many cores: no jump to a full count where CPU becomes high.
+    expect(words(0.8999, 64)).toBe('58 of 64');
+    expect(words(0.9, 64)).toBe('58 of 64');
+    expect(words(1, 64)).toBe('64 of 64');
+    expect(coresInUse(row(null))).toBeNull();
   });
 
   it('says what a computer is, with its size once it has reported', () => {

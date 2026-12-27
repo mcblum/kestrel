@@ -73,12 +73,12 @@ test('Cluster is a remembered third tab that draws each computer’s state, and 
     const cells = (id: string) => [...document.querySelector(`tr[data-computer="${id}"]`)!.querySelectorAll('td')].map((td) => td.textContent!.trim());
     // Phones are left out; the order is by name, this computer among the others.
     assert.deepEqual(rows().map((r) => r.dataset.computer), ['atlas', 'orion', 'studio', 'travel', 'willow', 'windows']);
-    assert.deepEqual(cells('orion').slice(1), ['High CPU', '96%', '82%', '1.50', '2', 'Yes', '3s ago']);
+    assert.deepEqual(cells('orion').slice(1), ['High CPU', '96%', '82%', '8 of 8', '2', 'Yes', '3s ago']);
     assert.deepEqual(cells('atlas').slice(1, 2), ['Idle']);
-    assert.deepEqual(cells('studio').slice(1, 7), ['Online', '38%', '58%', '1.50', '1', 'Yes']);
-    // Load on Windows is a dash; a computer that does not take sessions says No.
-    assert.deepEqual(cells('windows').slice(4, 7), ['—', '0', 'No']);
-    assert.deepEqual(cells('willow').slice(1), ['Offline', '32%', '63%', '1.50', '—', '—', '18m ago']);
+    assert.deepEqual(cells('studio').slice(1, 7), ['Online', '38%', '58%', '3 of 8', '1', 'Yes']);
+    // Cores in use needs no load average, which Windows lacks; a computer that does not take sessions says No.
+    assert.deepEqual(cells('windows').slice(4, 7), ['1 of 8', '0', 'No']);
+    assert.deepEqual(cells('willow').slice(1), ['Offline', '32%', '63%', '3 of 8', '—', '—', '18m ago']);
     assert.deepEqual(cells('travel').slice(1), ['No status', '—', '—', '—', '—', '—', 'Never']);
     assert.match(document.querySelector('.cluster-caption')!.textContent!, /Computers · 6\s*4 online · 1 offline · 1 without status/);
     assert.equal(document.querySelector('.cluster-key')!.textContent, 'Reports every 15 seconds. Offline computers show their last readings. No status means no report has arrived.');

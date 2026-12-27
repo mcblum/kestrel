@@ -7,12 +7,15 @@ import { browser, skip, url } from './listings-harness.ts';
 
 const INSET = 12;
 const CLEAR = 'rgba(0, 0, 0, 0)';
+/** A whole page load, unbundled, on a busy CI runner; what is done on the page keeps the shorter timeout. */
+const LOAD_MS = 60_000;
 
 interface Shown { tab: any; asked: () => Promise<{ path: string; method: string; body: any }[]> }
 
 async function onPage(query: string, run: (shown: Shown) => Promise<void>, size: { width?: number; height?: number } = {}): Promise<void> {
   const tab = await browser!.newPage({ viewport: { width: 1360, height: 900, ...size } });
   tab.setDefaultTimeout(8_000);
+  tab.setDefaultNavigationTimeout(LOAD_MS);
   const errors: string[] = [];
   tab.on('pageerror', (error: Error) => errors.push(error.message));
   try {

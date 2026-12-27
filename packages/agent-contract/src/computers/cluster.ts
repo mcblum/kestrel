@@ -39,11 +39,12 @@ export interface ClusterComputer {
   kind: 'desktop' | 'node';
   here: boolean;
   state: ClusterState;
-  /** Whole percentages and the 1-minute load, from its last status; null with none (load: also where the system has none or it is not known). */
+  /** Whole percentages, from its last status; null with none. */
   cpu: number | null;
   memory: number | null;
-  load1: number | null;
+  /** The cores it may use, and how many of them are busy in whole cores (0: less than one). */
   cores: number | null;
+  coresBusy: number | null;
   /** Physical memory in whole gigabytes, from its last status. */
   memoryGB: number | null;
   /** When the service took its last status, or null when it has sent none. */
@@ -64,6 +65,17 @@ export function clusterState(beat: MachineStatus | null | undefined, running: nu
 }
 
 const memoryShare = (beat: MachineStatus): number => 1 - beat.load.memAvailable / beat.load.memTotal;
+
+/**
+ * Busy cores, rounded to whole ones; below a high CPU never all of them, so a full count never sits beside a calm state.
+ * `cores` is a fractional quota rounded up, so under one the count may be over by less than a core.
+ */
+const busyCores = (cpu: number, cores: number): number =>
+  Math.min(cpu >= HIGH_SHARE ? cores : cores - 1, Math.round(cpu * cores));
+
+/** "2 of 4", "<1 of 4" when less than one core is busy, or null before a first report. */
+export const coresInUse = ({ cores, coresBusy }: Pick<ClusterComputer, 'cores' | 'coresBusy'>): string | null =>
+  cores === null || coresBusy === null ? null : `${coresBusy === 0 ? '<1' : coresBusy} of ${cores}`;
 
 /** Names compared the same way on every computer, whatever its language; ids settle equal names. */
 export const byClusterOrder = (a: Pick<ConnectDevice, 'id' | 'name'>, b: Pick<ConnectDevice, 'id' | 'name'>): number =>
@@ -93,8 +105,8 @@ export function clusterComputers({ devices, running, takesWork }: ClusterInputs)
         state: clusterState(beat, sessions),
         cpu: beat ? Math.round(beat.load.cpu * 100) : null,
         memory: beat ? Math.round(memoryShare(beat) * 100) : null,
-        load1: beat?.load.load1 ?? null,
         cores: beat?.load.cores ?? null,
+        coresBusy: beat ? busyCores(beat.load.cpu, beat.load.cores) : null,
         memoryGB: beat ? Math.round(beat.load.memTotal / 2 ** 30) : null,
         at: beat?.at ?? null,
         sessions,

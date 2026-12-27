@@ -151,6 +151,7 @@ function cardProblems(expected: { name: string; card: boolean }[]): string[] {
 
 let vite: { close(): Promise<void>; httpServer: { address(): AddressInfo | string | null } | null } | undefined;
 let origin = '';
+const WARM_UP_MS = 120_000;
 
 before(async () => {
   if (skip) return;
@@ -164,6 +165,15 @@ before(async () => {
   await server.listen();
   vite = server;
   origin = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}`;
+  // As in listings-harness.ts: the first load waits for Vite to prepare the gallery, longer than a test's own timeout on
+  // a cold CI runner. Load it once here so every test opens a page that is ready.
+  const tab = await browser!.newPage();
+  try {
+    await tab.goto(`${origin}/design/card-style-guide/?next-step-test`, { timeout: WARM_UP_MS });
+    await tab.getByText('The work is underway.', { exact: true }).waitFor({ timeout: WARM_UP_MS });
+  } finally {
+    await tab.close();
+  }
 });
 
 after(async () => {

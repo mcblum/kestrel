@@ -3,7 +3,7 @@
 // computer of the account and in a plain browser: everything comes from the store (useCluster.ts).
 import { Monitor, Server } from 'lucide-react';
 import {
-  CLUSTER_STATE_LABEL, clusterCounts, clusterFootnote, computerFacts, countsLine, reportAge, toneOf, type ClusterComputer,
+  CLUSTER_STATE_LABEL, clusterCounts, clusterFootnote, computerFacts, coresInUse, countsLine, reportAge, toneOf, type ClusterComputer,
 } from '@kestrel/agent-contract/computers';
 import { Listing } from '../components/Listing.tsx';
 import { opener, openView } from '../route.ts';
@@ -47,7 +47,7 @@ function ComputerRow({ c, now }: { c: ClusterComputer; now: number }) {
       <td><span className="cluster-condition"><span className={`status-dot ${DOT[tone]}`} aria-hidden />{CLUSTER_STATE_LABEL[c.state]}</span></td>
       <td data-label="CPU"><Reading value={c.cpu} high={live && c.state === 'high-cpu'} quiet={quiet} /></td>
       <td data-label="Memory"><Reading value={c.memory} high={live && c.state === 'high-memory'} quiet={quiet} /></td>
-      <td data-label="Load (1m)">{c.load1 === null ? DASH : c.load1.toFixed(2)}</td>
+      <td data-label="Cores in use">{coresInUse(c) ?? DASH}</td>
       <td data-label="Sessions">{live ? c.sessions : DASH}</td>
       <td data-label="Takes work">{takes}</td>
       <td data-label="Last report">{reportAge(c.at, now)}</td>
@@ -90,7 +90,7 @@ export function ClusterView() {
         <Listing className="cluster-table" aria-label="Computer health">
           <thead>
             <tr>
-              <th>Computer</th><th>Status</th><th>CPU</th><th>Memory</th><th>Load (1m)</th><th>Sessions</th><th>Takes work</th><th>Last report</th>
+              <th>Computer</th><th>Status</th><th>CPU</th><th>Memory</th><th>Cores in use</th><th>Sessions</th><th>Takes work</th><th>Last report</th>
             </tr>
           </thead>
           <tbody>{computers.map((c) => <ComputerRow key={c.id} c={c} now={now} />)}</tbody>
