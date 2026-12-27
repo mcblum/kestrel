@@ -1,8 +1,15 @@
 #!/bin/sh
 set -eu
 
-# Most commits do not touch release notes. Avoid starting Node for those.
-if git diff --cached --quiet --no-renames --diff-filter=AMT -- ':(top,glob)whats-new/*.md'; then
-  exit 0
+# Quick checks only: each looks first at whether the commit touches what it checks, so most commits start no Node.
+
+# A file added to, or gone from, the top of server/src or ui/src, or a change to the list of those that may be there: the
+# same rule CI runs, asked about what is staged.
+if ! git diff --cached --quiet --no-renames --diff-filter=AD -- ':(top,glob)server/src/*.ts' ':(top,glob)server/src/*.tsx' ':(top,glob)ui/src/*.ts' ':(top,glob)ui/src/*.tsx' \
+  || ! git diff --cached --quiet --no-renames -- ':(top)scripts/ci/layout-legacy.json'; then
+  LAYOUT_STAGED=1 node --test --test-reporter=dot scripts/ci/layout.test.mjs >&2
 fi
-exec node scripts/check-staged-release-notes.mjs
+
+if ! git diff --cached --quiet --no-renames --diff-filter=AMT -- ':(top,glob)whats-new/*.md'; then
+  node scripts/check-staged-release-notes.mjs
+fi

@@ -14,6 +14,9 @@ const flush = async () => {
   for (let i = 0; i < 50; i++) await Promise.resolve();
 };
 
+/** These tests let an hour pass in a moment: measuring this computer's real load all that time would take seconds. */
+const NO_LOAD = { sample: async () => null };
+
 function setup(opts: { vault?: VaultData; enabled?: boolean; unavailable?: string; setupRequired?: boolean; service?: FakeService; projectIds?(): Promise<readonly string[]> } = {}) {
   const identity = new FakeIdentity();
   const service = (opts.service ?? new FakeService()) as FakeService & { readAttention?: (token: string) => Promise<boolean | null> };
@@ -21,7 +24,7 @@ function setup(opts: { vault?: VaultData; enabled?: boolean; unavailable?: strin
   const settings = memorySettings();
   const listener = fakeListener();
   if (opts.enabled) void settings.putSetting(CONNECT_PREFS_KEY, JSON.stringify({ enabled: true }));
-  const connect = new KestrelConnect({ vault, identity, service, settings, setupRequired: opts.setupRequired, computerName: 'Desk', projectIds: opts.projectIds, listen: listener.listen, unavailable: opts.unavailable ?? null, random: () => 1 });
+  const connect = new KestrelConnect({ vault, identity, service, settings, setupRequired: opts.setupRequired, computerName: 'Desk', projectIds: opts.projectIds, listen: listener.listen, unavailable: opts.unavailable ?? null, random: () => 1, loadSampler: NO_LOAD });
   const views: string[] = [];
   connect.onChange((v) => views.push(`${v.account.state}/${v.link.state}`));
   return { identity, service, vault, settings, listener, connect, views };

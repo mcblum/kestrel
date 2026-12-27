@@ -340,7 +340,9 @@ Group code by the concern it serves, so the layout says what a module does:
   `register<Domain>Ops(held, deps)`, called from the `SessionRuntime` constructor (see `workflows/held-ops.ts`).
 - Import another package through its name and exports, never by a relative path into it.
 - `scripts/ci/layout.test.mjs` fails the build on a new file at the top of `server/src` or `ui/src`. The files
-  already there are listed in `scripts/ci/layout-legacy.json`, which only shrinks.
+  already there are listed in `scripts/ci/layout-legacy.json`, which only shrinks. The pre-commit hook runs the same
+  test when a commit adds or removes such a file. `pnpm install` turns on the hooks (`scripts/enable-git-hooks.mjs`)
+  unless the clone already has hooks of its own.
 
 ### Provider boundaries
 

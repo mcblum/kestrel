@@ -7,8 +7,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const TOP = /^(server|ui)\/src\/[^/]+\.(ts|tsx)$/;
-const legacy = new Set(JSON.parse(readFileSync(new URL('./layout-legacy.json', import.meta.url), 'utf8')).files);
-const now = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'server/src', 'ui/src'], { encoding: 'utf8' })
+// The pre-commit hook asks about the commit being made (LAYOUT_STAGED=1): the staged files and the staged list, whatever
+// else lies in the folder. Without it, the folder as it is.
+const staged = process.env.LAYOUT_STAGED === '1';
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+const list = staged ? git('show', ':scripts/ci/layout-legacy.json') : readFileSync(new URL('./layout-legacy.json', import.meta.url), 'utf8');
+const legacy = new Set(JSON.parse(list).files);
+const now = git('ls-files', '--cached', ...(staged ? [] : ['--others', '--exclude-standard']), 'server/src', 'ui/src')
   .split('\n').filter((f) => TOP.test(f));
 
 test('no new file at the top of server/src or ui/src', () => {

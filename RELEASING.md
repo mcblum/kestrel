@@ -204,8 +204,8 @@ The app remembers the page it showed, so an update that reuses unchanged notes l
   plain Markdown, each `##` section then read as one entry; one that has some of them but not the whole
   sequence fails the test, which says what is missing. A test over every notes file
   (`server/src/whats-new/whats-new.test.ts`, `notesFormatProblems` in `shared/whats-new-layout.ts`) fails
-  and names the entry that breaks this. Enable the pre-commit hook once per clone with
-  `git config --local core.hooksPath .githooks` to check staged release notes against the same rules. A picture is `![what it shows](images/<name>.png)` from
+  and names the entry that breaks this. The pre-commit hook checks staged
+  release notes against the same rules; `pnpm install` turns it on (or `git config --local core.hooksPath .githooks`). A picture is `![what it shows](images/<name>.png)` from
   `whats-new/images/`; the host's notes leave every picture out, captions included, and keep the headings.
 - **The spotlight's illustration and caption.** They come from the release, not the app:
   1. Draw the illustration as an SVG and save it as `whats-new/images/<name>.svg` (0.0.32's is
