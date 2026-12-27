@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanTitle, titleIsEnough } from './title.ts';
+import { cleanTitle, titleFrom, titleIsEnough } from './title.ts';
 
 describe('cleanTitle', () => {
   it('keeps a plain title as it is', () => {
@@ -44,5 +44,17 @@ describe('titleIsEnough', () => {
   it('does not skip a long title or a prompt of several lines', () => {
     expect(titleIsEnough('Please look at why the upload page hangs after', 'Please look at why the upload page hangs after a while')).toBe(false);
     expect(titleIsEnough('Fix the build', 'Fix the build\nIt fails on CI with a linker error')).toBe(false);
+  });
+
+  it('does not skip a title cut from a long line with few spaces, such as an alert webhook\'s JSON', () => {
+    const alert = JSON.stringify({ receiver: 'email', status: 'firing', alerts: [{ status: 'firing', labels: { alertname: 'BackupNeverSucceeded', job: 'db-backup' } }] });
+    expect(titleIsEnough(titleFrom(alert), alert)).toBe(false);
+  });
+
+  it('skips a few words that end in an ellipsis of their own', () => {
+    expect(titleIsEnough(titleFrom('Fix the build…'), 'Fix the build…')).toBe(true);
+    const longest = `${'a'.repeat(69)}…`;
+    expect(titleFrom(longest)).toBe(longest);
+    expect(titleIsEnough(titleFrom(longest), longest)).toBe(true);
   });
 });

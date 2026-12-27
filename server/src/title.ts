@@ -9,10 +9,15 @@ const SHORT_WORDS = 4;
  */
 const LEADING_REFS = /^(?:[[(]?\s*(?:[A-Z][A-Z0-9]{0,9}-\d+|(?:https?:\/\/|www\.)\S+)\s*[\])]?[\s.,;:|–—-]*)+/;
 
+/** The first line of a text without a leading ticket key or address (kept when nothing else is on the line), uncut. */
+const titleLine = (text: string): string => {
+  const first = (text.trim().split('\n')[0] ?? '').trim();
+  return first.replace(LEADING_REFS, '').trim() || first;
+};
+
 /** A one-line title from a prompt, summary or brief, without a leading ticket key or address (kept when nothing else is on the line). */
 export const titleFrom = (text: string): string => {
-  const first = (text.trim().split('\n')[0] ?? '').trim();
-  const line = first.replace(LEADING_REFS, '').trim() || first;
+  const line = titleLine(text);
   return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line;
 };
 
@@ -20,10 +25,11 @@ const words = (text: string): string[] => text.split(/\s+/).filter(Boolean);
 
 /**
  * True when a generated title would add nothing: the prompt is one line and the title taken
- * from it is already a few words.
+ * from it is already a few words. A title cut from a longer line never is, however few its words: a webhook's JSON
+ * has hardly a space in it, so its first characters count as one word.
  */
 export const titleIsEnough = (provisional: string, prompt: string): boolean =>
-  !prompt.trim().includes('\n') && words(provisional).length <= SHORT_WORDS;
+  titleLine(prompt).length <= TITLE_MAX && !prompt.trim().includes('\n') && words(provisional).length <= SHORT_WORDS;
 
 const WRAP = `\\s"'\`*_“”‘’`;
 const LEADING_WRAP = new RegExp(`^[${WRAP}]+`);
