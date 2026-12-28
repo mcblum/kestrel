@@ -153,25 +153,6 @@
   grid-template-columns: var(--listing-check) minmax(0, 1fr) 22% 28px;
 }
 
-/* Table or Grid, beside Add file. */
-.kestrel .art-view-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  padding: 2px;
-  border: 1px solid var(--s-line);
-  border-radius: 6px;
-}
-.kestrel .art-view-switch .icon-button {
-  height: 24px;
-  width: 28px;
-  color: var(--s-muted);
-}
-.kestrel .art-view-switch [aria-pressed='true'] {
-  background: var(--s-soft);
-  color: var(--s-ink);
-}
-
 /* Grid: the same rows as tiles, the thumbnail above the name. */
 .kestrel .inbox-list.art-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(229px, 100%), 1fr));

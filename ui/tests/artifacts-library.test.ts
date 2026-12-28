@@ -10,7 +10,7 @@ const RELEASE = { key: 'factory:f1', kind: 'factory', name: 'Release engineering
 let n = 0;
 const row = (name: string, scope: object, extra: object = {}) => {
   n += 1;
-  return { id: `a${n}`, name, kind: 'markdown', kindLabel: 'Markdown', size: 10, version: 1, versionId: `v${n}`, at: 1_000_000 - n, by: 'You', madeBy: 'You', scope, runnable: false, awaiting: null, note: null, removedAt: null, expires: null, preview: null, ...extra };
+  return { id: `a${n}`, name, kind: 'markdown', kindLabel: 'Markdown', size: 10, version: 1, versionId: `v${n}`, at: 1_000_000 - n, createdAt: n, by: 'You', madeBy: 'You', scope, runnable: false, awaiting: null, note: null, removedAt: null, expires: null, preview: null, ...extra };
 };
 const LONG = 'Findings/December/Provider compatibility report for every provider and platform.md';
 const rows = [
@@ -93,7 +93,7 @@ test('folders come first and only open, files show their last name part, the vie
     // Search covers every folder and shows each result's folder.
     // (Typed words are kept as the filter, per account; linkedom does not drive React's input, so the kept filter is set.)
     assert.ok(document.querySelector('input[aria-label="Search artifacts"]'));
-    localStorage.setItem(accountStorageKey('artifact-filters:library'), JSON.stringify({ text: 'provider', scope: '', kind: '', by: '' }));
+    localStorage.setItem(accountStorageKey('artifact-filters:library'), JSON.stringify({ text: 'provider', scope: '', type: '', by: '' }));
     await act(() => window.dispatchEvent(new window.Event('storage')));
     {
       assert.deepEqual(titles(), ['Provider compatibility report for every provider and platform.md']);
@@ -101,6 +101,30 @@ test('folders come first and only open, files show their last name part, the vie
       localStorage.removeItem(accountStorageKey('artifact-filters:library'));
       await act(() => window.dispatchEvent(new window.Event('storage')));
     }
+
+    // The order is a menu, kept per account and list; the folders stay first, A to Z, and Created says that time instead.
+    const files = () => [...document.querySelectorAll('.art-row:not(.art-folder-row) .inbox-title')].map((e) => e.textContent);
+    const sorter = document.querySelector('select[aria-label="Sort artifacts"]')!;
+    assert.deepEqual([...sorter.querySelectorAll('option')].slice(0, 3).map((o) => o.textContent), ['Updated · newest first', 'Updated · oldest first', 'Created · newest first']);
+    assert.deepEqual(files(), ['loose.md', 'second.md']);
+    localStorage.setItem(accountStorageKey('artifact-sort:library:all'), 'created-desc');
+    await act(() => window.dispatchEvent(new window.Event('storage')));
+    assert.deepEqual(titles(), ['Findings', 'Infrastructure', 'second.md', 'loose.md']);
+    assert.match(document.querySelector('.art-row:not(.art-folder-row) .art-by small')!.textContent!, /^Created /);
+    localStorage.removeItem(accountStorageKey('artifact-sort:library:all'));
+    await act(() => window.dispatchEvent(new window.Event('storage')));
+    assert.deepEqual(files(), ['loose.md', 'second.md']);
+
+    // Hide folders lists every file under the place, however deep, with its folder; the folder list still narrows it.
+    await click(document.querySelector('[aria-label="Hide folders"]'));
+    assert.equal(document.querySelectorAll('.art-folder-row').length, 0);
+    assert.deepEqual(files(), ['loose.md', 'second.md', 'one.md', 'Provider compatibility report for every provider and platform.md', 'hosts.md', 'from-account.md']);
+    assert.deepEqual([...document.querySelectorAll('.art-folder-line')].map((e) => e.textContent), ['Findings', 'Findings/December', 'Infrastructure', 'Findings']);
+    await click([...document.querySelectorAll('.art-folders .rail a')].find((e) => e.textContent!.includes('Findings'))!);
+    assert.deepEqual(titles(), ['one.md', 'Provider compatibility report for every provider and platform.md', 'from-account.md']);
+    await click(document.querySelector('.art-path a'));
+    await click(document.querySelector('[aria-label="Hide folders"]'));
+    assert.deepEqual(titles(), ['Findings', 'Infrastructure', 'loose.md', 'second.md']);
 
     // Table or Grid, one choice kept per account.
     assert.ok(document.querySelector('.inbox-list.art-table'));

@@ -43,6 +43,9 @@ export function filtersFrom(saved: string): ArtifactFilters {
   }
 }
 
+/** The order of a library's files, kept per library and per list. */
+export const sortKeyOf = (list: 'all' | 'removed', owner?: ArtifactOwner) => `artifact-sort:${libraryKey(owner)}:${list}`;
+
 /** New folder: its name is asked for where it will appear. A search shows no folders, so it ends; the scope stays. */
 export function startNewFolder(owner?: ArtifactOwner): void {
   const key = filtersKeyOf(owner);

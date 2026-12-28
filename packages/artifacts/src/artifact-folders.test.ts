@@ -25,7 +25,7 @@ const WREN: ArtifactScopeChoice = { key: 'project:w', kind: 'project', name: 'Wr
 const KESTREL: ArtifactScopeChoice = { key: 'project:k', kind: 'project', name: 'Kestrel', projectId: 'k' };
 
 const row = (name: string, scope: ArtifactScopeChoice): ArtifactRow => ({
-  id: `${scope.key}:${name}`, name, kind: 'markdown', kindLabel: 'Markdown', size: 1, version: 1, versionId: 'v', at: 0, by: 'You', madeBy: 'You',
+  id: `${scope.key}:${name}`, name, kind: 'markdown', kindLabel: 'Markdown', size: 1, version: 1, versionId: 'v', at: 0, createdAt: 1, by: 'You', madeBy: 'You',
   scope, runnable: false, awaiting: null, note: null, removedAt: null, expires: null,
 });
 

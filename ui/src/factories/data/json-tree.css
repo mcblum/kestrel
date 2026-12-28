@@ -19,3 +19,5 @@
   .floor .json-tree-actions { position: static; margin: var(--listing-gap) var(--listing-inset) 0; }
   .floor .json-tree-all { position: static; }
 }
+/* In its collection's tree the record's key has already opened it: only its closing brace is drawn. */
+.floor .json-tree.in-branch .jer-editor-container > .jer-component > .jer-collection-header-row { display: none; }

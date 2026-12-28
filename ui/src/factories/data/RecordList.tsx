@@ -1,8 +1,8 @@
 // One collection of a factory's store: searched, filtered, sorted, picked from and exported, all over the whole of it,
-// with one record open in its place when the address names one. The list keeps its rows, its scroll and the row a
+// as a table or as one JSON tree, with one record open in its place when the address names one. The list keeps its rows, its scroll and the row a
 // record was opened from, so Back returns to them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Download, Plus } from 'lucide-react';
+import { Download, List, ListTree, Plus } from 'lucide-react';
 import { STORE_NAMES_UNKNOWN, type StoreCollection } from '@kestrel/agent-contract/factories';
 import { STORE_UNSYNCED, storeFocus, storeQueryFits, storeRowsAsked, type StoreBrowseQuery, type StorePageView } from '@kestrel/factories';
 import { InboxPick, InboxSearch } from '../../components/InboxList.tsx';
@@ -10,12 +10,15 @@ import { ListingActionButton } from '../../components/ListingActionButton.tsx';
 import { ListingMore } from '../../components/ListingMore.tsx';
 import { LISTING_PAGE, useListingPages } from '../../components/listingPages.ts';
 import { ListingControls, useListingSelection } from '../../components/ListingSelection.tsx';
+import { ViewSwitch, type ViewChoice } from '../../components/ViewSwitch.tsx';
 import { PageSection } from '../../components/PageSection.tsx';
 import { openView } from '../../route.ts';
 import { act } from '../../store.ts';
 import { selectionKey, useRemembered } from '../remembered.ts';
+import { CollectionTree } from './CollectionTree.tsx';
 import { EditRecord, NewRecord } from './EditRecord.tsx';
 import { useListPlace, type Place } from './listPlace.ts';
+import { useOpenedRecords } from './openedRecords.ts';
 import { ReadFailed } from './ReadFailed.tsx';
 import { RecordPage } from './RecordPage.tsx';
 import { RecordTable } from './RecordTable.tsx';
@@ -25,8 +28,9 @@ import { useDeletion } from './useDeletion.tsx';
 
 /** How long typing pauses before the collection is searched. */
 const SEARCH_MS = 250;
-/** The most opened rows remembered for one collection; any number are open while it is shown. */
-const OPENED_KEPT = 300;
+type Shown = 'table' | 'tree';
+const VIEWS: readonly ViewChoice<Shown>[] = [{ value: 'table', label: 'Table', Icon: List }, { value: 'tree', label: 'Tree', Icon: ListTree }];
+const isShown = (saved: string): boolean => VIEWS.some(({ value }) => value === saved);
 const NO_IDS: readonly string[] = [];
 /** In a record id's place while a new one is made; no id can be it. */
 const NEW = '+';
@@ -42,15 +46,6 @@ function useSettled(value: string): string {
   }, [value]);
   return settled;
 }
-
-const idsIn = (saved: string): string[] => {
-  try {
-    const value: unknown = JSON.parse(saved);
-    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-};
 
 /** An export under way: its button says so, and a second press waits for the first. */
 function useExport(factory: string, collection: string) {
@@ -82,8 +77,9 @@ export function RecordList({ factory, collection, collections, newCollection, un
   const [path, setPath] = useRemembered(`${remembered}path`, '', storeQueryFits);
   const [is, setIs] = useRemembered(`${remembered}is`, '', storeQueryFits);
   const [sort, setSort] = useRemembered(`${remembered}sort`, '', (saved) => storeQueryFits(saved.slice(1)));
-  const [openedSaved, saveOpened] = useRemembered(`${remembered}open`, '[]');
-  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(idsIn(openedSaved)));
+  const [opened, setOpen] = useOpenedRecords(`${remembered}open`);
+  const [shown, setShown] = useRemembered(`${remembered}presentation`, 'table', isShown);
+  const tree = shown === 'tree';
   const words = useSettled(search);
   // '' is Last changed, '+' the oldest change first; a field's sort is its path after its direction.
   const query: StoreBrowseQuery = useMemo(() => ({ search: words, path, is, sort: sort.slice(1), descending: !sort.startsWith('+') }), [words, path, is, sort]);
@@ -106,15 +102,6 @@ export function RecordList({ factory, collection, collections, newCollection, un
     void goneIds(factory, collection, [...pickedNow.current]).then((gone) => { if (gone.length) selectShown(gone, false); }, () => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [factory, collection, mark]);
-
-  const openedNow = useRef(opened);
-  useEffect(() => { openedNow.current = opened; }, [opened]);
-  const setOpen = useCallback((which: readonly string[], open: boolean) => {
-    const others = [...openedNow.current].filter((id) => !which.includes(id));
-    openedNow.current = new Set(open ? [...others, ...which] : others);
-    setOpened(openedNow.current);
-    saveOpened(JSON.stringify([...openedNow.current].slice(-OPENED_KEPT)));
-  }, [saveOpened]);
 
   const frame = useRef<HTMLDivElement>(null);
   const { width, place, restore } = useListPlace(frame);
@@ -151,6 +138,7 @@ export function RecordList({ factory, collection, collections, newCollection, un
       title={<><span className="collection-title">{collection}{page && <span className="num">{number(page.total)}</span>}</span>
         <CollectionPicker factory={factory} collection={collection} collections={collections} newCollection={newCollection} /></>}
       headingAction={page && <span className="record-actions">
+        {page.total > 0 && <ViewSwitch choices={VIEWS} value={tree ? 'tree' : 'table'} onChange={setShown} />}
         {page.total > 0 && <button type="button" className="secondary-button small" disabled={exporting.busy} onClick={() => void exporting.run({ partial })}>
           <Download aria-hidden />{partial ? `Export the ${number(page.total)} readable here` : `Export all ${number(page.total)} as JSON`}
         </button>}
@@ -158,18 +146,19 @@ export function RecordList({ factory, collection, collections, newCollection, un
       </span>}>
       {page && page.total > 0 && <Controls page={page} query={query} search={search} setSearch={setSearch} sort={sort} setSort={setSort} searching={searching} clear={clear}
         setPath={(next) => { setPath(next); setIs(''); }} setIs={setIs}>
-        <ListingControls selection={selection} scoped picked={picked.size} label={`Select all ${number(rows.length)} shown`}>
+        {!tree && <ListingControls selection={selection} scoped picked={picked.size} label={`Select all ${number(rows.length)} shown`}>
           {selectAll && <button type="button" className="link-button" onClick={selectAll.run}>Select all {number(selectAll.count)}</button>}
           {picked.size > selected.length && <button type="button" className="link-button" onClick={() => selectShown([...picked], false)}>Clear selection</button>}
           <ListingActionButton label="Export selected" disabled={!picked.size || exporting.busy} onClick={() => void exporting.run({ ids: [...picked] })}
             menu={{ label: 'More record actions', disabled: !picked.size, items: [DELETE_SELECTED], onPick: () => void deletion.askFor([...picked], (id) => pickedNow.current.has(id)) }} />
-        </ListingControls>
+        </ListingControls>}
       </Controls>}
     </PageSection>
     {failed !== null ? <ReadFailed what="these records" reason={failed} again={refresh} clear={!page && narrowed ? () => { clear(); setSort(''); } : undefined} />
       : !page ? <p role="status" className="note">Loading records…</p>
       : !page.total ? <div className="empty-quiet" role="status"><p className="empty-quiet-title">No records in {collection}.</p><p>{page.notice ?? 'Its records were deleted, or the link is wrong.'}</p></div>
       : !rows.length ? <div className="empty-quiet" role="status"><p className="empty-quiet-title">No records match.</p><p>Try another search or clear the filters.</p></div>
+      : tree ? <CollectionTree factory={factory} collection={collection} remembered={remembered} rows={rows} total={page.matched} busy={searching} leaving={leaving} />
       : <RecordTable page={page} rows={rows} label={(at) => pathLabel(page, at)} busy={searching} width={width} opened={opened} setOpen={setOpen} picked={picked} toggle={toggle} leaving={leaving}
         factory={factory} collection={collection} focus={storeFocus(page.documents, query)} folds={`${remembered}folds`} />}
     {failed === null && page && rows.length > 0 && <ListingMore shown={rows.length} total={page.matched} next={Math.min(page.matched, storeRowsAsked(rows.length, LISTING_PAGE)) - rows.length} onMore={() => pages.showMore()} />}

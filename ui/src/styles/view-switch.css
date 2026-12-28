@@ -1,0 +1,18 @@
+/* How a listing is drawn, at its page's head (ViewSwitch.tsx). */
+.kestrel .view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+}
+.kestrel .view-switch .icon-button {
+  height: 24px;
+  width: 28px;
+  color: var(--s-muted);
+}
+.kestrel .view-switch [aria-pressed='true'] {
+  background: var(--s-soft);
+  color: var(--s-ink);
+}

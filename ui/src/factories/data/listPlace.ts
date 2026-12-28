@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 
 /** Narrower than this, a record's JSON and whether it synced go under its id rather than beside it. */
 export const STACKED_PX = 480;
+/** One record of the list, in the table or in the tree. */
+const RECORD = 'tbody tr, .tree-record';
 /** The page's width is followed in steps this wide, so dragging its edge does not draw the list at every pixel. */
 const STEP_PX = 20;
 
@@ -17,7 +19,7 @@ function placeOf(frame: HTMLElement): Place {
   const page = pageOf(frame);
   if (!page) return { top: 0 };
   const edge = page.getBoundingClientRect().top;
-  const rows = frame.querySelectorAll<HTMLElement>('tbody tr');
+  const rows = frame.querySelectorAll<HTMLElement>(RECORD);
   const below = (at: number) => rows[at]!.getBoundingClientRect().top - edge;
   // Above its rows the page stays where it is.
   if (!rows.length || below(0) >= 0) return { top: page.scrollTop };
@@ -37,7 +39,7 @@ function goTo(frame: HTMLElement, { row }: Place) {
   const page = pageOf(frame);
   const link = row && frame.querySelector(`[data-record="${CSS.escape(row.id)}"]`);
   if (!page || !row || !link) return;
-  const off = link.closest('tr')!.getBoundingClientRect().top - page.getBoundingClientRect().top - row.below;
+  const off = link.closest(RECORD)!.getBoundingClientRect().top - page.getBoundingClientRect().top - row.below;
   if (Math.abs(off) >= 1) page.scrollTop += off;
 }
 

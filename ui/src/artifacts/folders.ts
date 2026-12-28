@@ -1,5 +1,5 @@
 // What the Artifacts library remembers per account besides its filters (docs/designs/kestrel-artifacts.md, Additions
-// after approval, 2026-12-22): Table or Grid (one choice for every library), where each library is (Home or a folder of
+// after approval, 2026-12-22): Table or Grid and whether folders are listed (one choice each for every library), where each library is (Home or a folder of
 // one owner), and whether its folder rail is shown and how wide. Kept like the listing's other choices, so returning
 // from a file, a reload or another tab finds the same place.
 import { useMemo } from 'react';
@@ -10,6 +10,7 @@ import { readCardSetting, saveCardSetting, useCardSetting } from '../cardMinimiz
 export type ArtifactViewChoice = 'table' | 'grid';
 
 const VIEW_KEY = 'artifact-view';
+const HIDE_FOLDERS_KEY = 'artifact-hide-folders';
 const RAIL_KEY = 'artifact-folders-rail';
 const WIDTH_KEY = 'artifact-folders-width';
 const OPEN_KEY = 'artifact-folders-open';
@@ -25,6 +26,11 @@ export const libraryKey = (owner?: ArtifactOwner): string => (owner ? `${owner.k
 export function useArtifactView(): [ArtifactViewChoice, (next: ArtifactViewChoice) => void] {
   const saved = useCardSetting(VIEW_KEY, 'table');
   return [saved === 'grid' ? 'grid' : 'table', (next) => saveCardSetting(VIEW_KEY, next)];
+}
+
+/** Whether the listing leaves out the folders and lists every file under the place instead; the folder list is the way through them. */
+export function useHideFolders(): [boolean, (next: boolean) => void] {
+  return [useCardSetting(HIDE_FOLDERS_KEY, '') === '1', (next) => saveCardSetting(HIDE_FOLDERS_KEY, next ? '1' : '')];
 }
 
 /**

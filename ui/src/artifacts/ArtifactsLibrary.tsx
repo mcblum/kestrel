@@ -1,22 +1,26 @@
 // The Artifacts library (docs/designs/kestrel-artifacts.md, section 10 and Additions after approval, 2026-12-22; the
 // library, folders, grid, scope and expire drawings in design/artifacts/): one Listing with the Code reviews controls,
-// in Table or Grid. Search and filters for scope, kind and who made it, kept per account and per list; multiselect with
+// in Table or Grid. Search, filters for scope, file type and who made it, and the order of the files (folders stay first,
+// A to Z), kept per account and per list; multiselect with
 // Save a copy as the action and Expiration date and Remove in its menu (Restore under Removed). The folders are the `/`
 // prefixes of names, one tree: at the root its top folders come first as entries, then the files in no folder; in a
 // folder, `..`, its subfolders, then its files. Removed is the same view over removed files. A folder entry has no
 // checkbox and is never selected; a right-click renames it, or removes an empty one, and New folder's name is asked for
 // where the folder will be (artifactNames.ts). A file's right-click is its … menu. Searching or
-// filtering lists every matching file under the place with its folder. A file shows the last part of its name, on one
+// filtering lists every matching file under the place with its folder, and so does Hide folders for every file. A file shows the last part of its name, on one
 // line, the whole in its title. The Artifacts page and a project's or factory's Artifacts tab are this one listing, the
 // latter with the owner fixed.
 import { memo, useEffect, useMemo, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
-import { CornerLeftUp, Folder, LayoutGrid, List } from 'lucide-react';
+import { CornerLeftUp, Folder, FolderMinus, LayoutGrid, List } from 'lucide-react';
 import {
   artifactBaseName,
   artifactFolderOf,
   artifactFolders,
+  artifactSortFrom,
+  artifactSorts,
   childFolders,
   expiryLine,
+  fileTypeChoices,
   filterChoices,
   inFolder,
   isDirectlyIn,
@@ -30,6 +34,7 @@ import {
   type ArtifactFolder,
   type ArtifactFolderPlace,
   type ArtifactRow,
+  type ArtifactSortBy,
   type MadeArtifactFolder,
 } from '@kestrel/artifacts';
 import { artifactSize } from '@kestrel/agent-contract/artifacts';
@@ -39,6 +44,7 @@ import { Listing } from '../components/Listing.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { ListingCheckbox, ListingControls, rangeClick, rowClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { InboxPick, InboxRowMenu, InboxSearch } from '../components/InboxList.tsx';
+import { ViewSwitch, type ViewChoice } from '../components/ViewSwitch.tsx';
 import { RenameInput } from '../components/SidebarRename.tsx';
 import { openFrom } from '../components/controls/anchor.ts';
 import { saveCardSetting, useCardSetting } from '../cardMinimized.ts';
@@ -47,16 +53,19 @@ import { activeTab, tabActions, tabsView } from '../tabsStore.ts';
 import { actions, useApp } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { handOverDrop, makeFolder, ownerScope, removeArtifacts, renameFolder, renameInPlace, restoreArtifacts, saveCopies, setRunnable, useArtifactLibrary } from './library.ts';
-import { entryMenu, fileNaming, filtersFrom, filtersKeyOf, folderMenu, folderNaming, nameClick, newFolderNaming, useNamingEnds, type EntryMenu } from './artifactNames.ts';
+import { entryMenu, fileNaming, filtersFrom, filtersKeyOf, folderMenu, folderNaming, nameClick, newFolderNaming, sortKeyOf, useNamingEnds, type EntryMenu } from './artifactNames.ts';
 import { LIBRARY_SOURCE, readAt } from './tabChoice.ts';
 import { ArtifactFolders, placeKey } from './ArtifactFolders.tsx';
 import { ArtifactThumb } from './ArtifactThumb.tsx';
 import { openExpiry } from './ArtifactExpiry.tsx';
-import { libraryKey, seedRemovedPlace, useArtifactView, usePlace, type ArtifactViewChoice } from './folders.ts';
+import { libraryKey, seedRemovedPlace, useArtifactView, useHideFolders, usePlace, type ArtifactViewChoice } from './folders.ts';
 import '../styles/artifacts-library.css';
 
 /** When, as the library says it: "12 minutes ago" within the day, then "Yesterday" or the date. */
 const whenLine = (at: number, now: number) => (now - at < 20 * 3_600_000 ? agoText(at, now) : dayLabel(at, now));
+
+/** The same for a file's making, in a sentence: "Created yesterday", "Created Dec 25". */
+const createdLine = (at: number, now: number) => `Created ${whenLine(at, now).replace(/^(Today|Yesterday)$/, (day) => day.toLowerCase())}`;
 
 /** Opens an artifact in a tab of the top strip: a tab of its own, or the one already showing it. */
 export function openArtifact(id: string, opts: { changesTo?: string } = {}): void {
@@ -114,7 +123,7 @@ function ExpiryLine({ at, now }: { at: number; now: number }) {
   return <span className={line.soon ? 'art-expiry soon' : 'art-expiry'} title={new Date(at).toLocaleString()}>{line.text}</span>;
 }
 
-const ArtifactLine = memo(function ArtifactLine({ row, checked, toggle, now, showFolder, showOwner }: { row: ArtifactRow; checked: boolean; toggle: (key: string, checked: boolean, range: boolean) => void; now: number; showFolder: boolean; showOwner: boolean }) {
+const ArtifactLine = memo(function ArtifactLine({ row, checked, toggle, now, showFolder, showOwner, sortedBy }: { row: ArtifactRow; checked: boolean; toggle: (key: string, checked: boolean, range: boolean) => void; now: number; showFolder: boolean; showOwner: boolean; sortedBy: ArtifactSortBy }) {
   const removed = row.removedAt !== null;
   const folder = artifactFolderOf(row.name);
   const naming = useApp((s) => s.renaming === fileNaming(row.id)) && !removed;
@@ -163,7 +172,7 @@ const ArtifactLine = memo(function ArtifactLine({ row, checked, toggle, now, sho
       )}
       <div className="art-by">
         {row.by}
-        <small>{whenLine(row.at, now)}</small>
+        <small title={`Created ${new Date(row.createdAt).toLocaleString()}\nUpdated ${new Date(row.at).toLocaleString()}`}>{sortedBy === 'created' ? createdLine(row.createdAt, now) : whenLine(row.at, now)}</small>
       </div>
       <InboxRowMenu label={`More for ${row.name}`} onClick={(e) => { const { items, onPick } = artifactMenu(row); openFrom(e.currentTarget, items, onPick); }} />
     </li>
@@ -250,19 +259,18 @@ function UpLine({ to, label, go, showOwner }: { to: ArtifactFolderPlace; label: 
   );
 }
 
-/** Table or Grid, beside Add file: one choice for every library, kept per account. */
+const VIEWS: readonly ViewChoice<ArtifactViewChoice>[] = [{ value: 'table', label: 'Table', Icon: List }, { value: 'grid', label: 'Grid', Icon: LayoutGrid }];
+
+/** Hide folders, and Table or Grid, beside Add file: one choice each for every library, kept per account. */
 export function ArtifactViewSwitch() {
   const [view, setView] = useArtifactView();
-  const choices: [ArtifactViewChoice, string, typeof List][] = [['table', 'Table', List], ['grid', 'Grid', LayoutGrid]];
-  return (
-    <div className="art-view-switch" role="group" aria-label="View">
-      {choices.map(([value, label, Icon]) => (
-        <button key={value} type="button" className="icon-button" aria-pressed={view === value} aria-label={label} title={label} onClick={() => setView(value)}>
-          <Icon aria-hidden />
-        </button>
-      ))}
+  const [hidden, setHidden] = useHideFolders();
+  return <>
+    <div className="view-switch">
+      <button type="button" className="icon-button" aria-pressed={hidden} aria-label="Hide folders" title={hidden ? 'Show folders' : 'Hide folders'} onClick={() => setHidden(!hidden)}><FolderMinus aria-hidden /></button>
     </div>
-  );
+    <ViewSwitch choices={VIEWS} value={view} onChange={setView} />
+  </>;
 }
 
 const NO_ROWS: readonly ArtifactRow[] = [];
@@ -274,6 +282,7 @@ export function ArtifactsLibrary({ list, owner, head }: { list: 'all' | 'removed
   const { value } = useArtifactLibrary();
   const now = useMinuteNow();
   const [view] = useArtifactView();
+  const [hideFolders] = useHideFolders();
   const [allPlace] = usePlace(owner);
   const [listPlace, setPlace] = usePlace(owner, list);
   // Removed starts where All is each time it is entered, then moves on its own (review, 2026-12-22).
@@ -289,6 +298,8 @@ export function ArtifactsLibrary({ list, owner, head }: { list: 'all' | 'removed
   const filtersText = useCardSetting(filtersKey, '');
   const filters = useMemo<ArtifactFilters>(() => filtersFrom(filtersText), [filtersText]);
   const setFilters = (next: ArtifactFilters) => saveCardSetting(filtersKey, isFilteringArtifacts(next) ? JSON.stringify(next) : '');
+  const sortKey = sortKeyOf(list, owner);
+  const { sort, value: sortValue } = artifactSortFrom(list, useCardSetting(sortKey, ''));
   const whose = owner ? (owner.kind === 'project' ? { projectId: owner.id } : { factoryId: owner.id }) : undefined;
   const library = value.state === 'ready' ? value.value : null;
   const all = library?.artifacts ?? NO_ROWS;
@@ -298,9 +309,9 @@ export function ArtifactsLibrary({ list, owner, head }: { list: 'all' | 'removed
   const creating = useApp((s) => s.renaming === newFolderNaming(owner)) && list === 'all';
   useNamingEnds();
   const inList = useMemo(() => libraryRows(all, list, NO_ARTIFACT_FILTERS, whose), [all, list, whose?.projectId, whose?.factoryId]);
-  const filtered = useMemo(() => libraryRows(all, list, filters, whose), [all, list, filters, whose?.projectId, whose?.factoryId]);
-  // Searching (words, a kind or a maker) lists every match under the place; otherwise the place's own files.
-  const searching = !!(filters.text.trim() || filters.kind || filters.by);
+  const filtered = useMemo(() => libraryRows(all, list, filters, whose, sort), [all, list, filters, whose?.projectId, whose?.factoryId, sort]);
+  // Searching (words, a file type or a maker) or hiding the folders lists every match under the place; otherwise the place's own files.
+  const flat = hideFolders || !!(filters.text.trim() || filters.type || filters.by);
   // The place, or its nearest ancestor that still has a file (or was made by hand) once the last one left it: only against a library that
   // has arrived, so a load or a failed request never moves the kept place to the root (review, 2026-12-22). Removed
   // stays in the folder even when it has nothing removed (it shows empty, with `..`).
@@ -309,12 +320,12 @@ export function ArtifactsLibrary({ list, owner, head }: { list: 'all' | 'removed
   useEffect(() => {
     if (ready && list === 'all' && placeKey(here) !== placeKey(place)) setPlace(here);
   }, [ready, list, placeKey(here), placeKey(place)]);
-  const rows = useMemo(() => filtered.filter((r) => (searching ? isWithin(r, here) : isDirectlyIn(r, here))), [filtered, searching, placeKey(here)]);
+  const rows = useMemo(() => filtered.filter((r) => (flat ? isWithin(r, here) : isDirectlyIn(r, here))), [filtered, flat, placeKey(here)]);
   const folderEntries = useMemo(() => {
-    if (searching) return [];
+    if (flat) return [];
     const scoped = <T extends { scope: { key: string } }>(items: readonly T[]) => (filters.scope ? items.filter((r) => r.scope.key === filters.scope) : items);
     return childFolders(scoped(inList), here, scoped(made));
-  }, [searching, inList, made, filters.scope, placeKey(here)]);
+  }, [flat, inList, made, filters.scope, placeKey(here)]);
   // How many files each holds whoever owns them, when the scope filter hides some: only an empty one can be removed.
   const heldCounts = useMemo(() => new Map(artifactFolders(inList).map((f) => [f.path, f.count])), [inList]);
   const choices = useMemo(() => filterChoices(inList, made), [inList, made]);
@@ -339,20 +350,23 @@ export function ArtifactsLibrary({ list, owner, head }: { list: 'all' | 'removed
   // A new folder is the tab's owner's; on the page the scope filter's, else the account's.
   const newFolderScope = ownScope ?? library.scopes.find((s) => (filters.scope ? s.key === filters.scope : s.kind === 'account'));
   const makeHere = (name: string) => newFolderScope && void makeFolder({ path: inFolder(here?.path ?? '', name), scope: newFolderScope }, owner);
-  // Up one level, first in a folder's own listing (not in search results, which are under the place already).
+  // Up one level, first in a folder's own listing (not in a flat list, which is under the place already).
   const parentPath = here ? here.path.split('/').slice(0, -1).join('/') : '';
-  const up = here && !searching
+  const up = here && !flat
     ? { to: parentPath ? { path: parentPath } : null, label: parentPath ? parentPath.split('/').pop()! : root }
     : null;
   const listing = (
     <div className="art-library inbox-page" key={listKey} onDragOver={(e) => list === 'all' && e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={onDrop}>
       {head}
       {list === 'removed' && <p className="inbox-view-note">Removed artifacts are kept for 30 days.</p>}
-      <div className="inbox-toolbar" role="group" aria-label="Filter artifacts">
+      <div className="inbox-toolbar" role="group" aria-label="Filter and sort artifacts">
         <InboxSearch label="Search artifacts" value={filters.text} onChange={(text) => setFilters({ ...filters, text })} />
         {!owner && <InboxPick label="Scope" any="All scopes" value={filters.scope} choices={choices.scopes.map((s) => ({ value: s.key, label: s.name }))} onChange={(scope) => setFilters({ ...filters, scope })} />}
-        <InboxPick label="Kind" any="All kinds" value={filters.kind} choices={choices.kinds} onChange={(kind) => setFilters({ ...filters, kind })} />
+        <InboxPick label="File type" any="All file types" value={filters.type} choices={fileTypeChoices(choices.types, filters.type)} onChange={(type) => setFilters({ ...filters, type })} />
         <InboxPick label="Made by" any="Made by anyone" value={filters.by} choices={choices.makers} onChange={(by) => setFilters({ ...filters, by })} />
+        <select className="form-control inbox-pick set inbox-sort" aria-label="Sort artifacts" value={sortValue} onChange={(event) => saveCardSetting(sortKey, event.target.value === artifactSorts(list)[0]!.value ? '' : event.target.value)}>
+          {artifactSorts(list).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        </select>
       </div>
       {filtering && inList.length > 0 && (
         <div className="inbox-filter-summary">
@@ -390,7 +404,7 @@ export function ArtifactsLibrary({ list, owner, head }: { list: 'all' | 'removed
             <FolderLine key={f.key} folder={f} count={heldCounts.get(f.path) ?? 0} showOwner={showOwner} owner={owner} readOnly={list === 'removed'} open={(folder) => setPlace({ path: folder.path })} />
           ))}
           {rows.map((row) => (
-            <ArtifactLine key={row.id} row={row} checked={picked.has(row.id)} toggle={toggle} now={now} showFolder={searching} showOwner={showOwner} />
+            <ArtifactLine key={row.id} row={row} checked={picked.has(row.id)} toggle={toggle} now={now} showFolder={flat} showOwner={showOwner} sortedBy={sort.by} />
           ))}
         </Listing>
         {nothing && list === 'all' && !filtering && <div className="empty-quiet">{EMPTY_HINT}</div>}

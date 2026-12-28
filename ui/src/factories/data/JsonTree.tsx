@@ -18,6 +18,9 @@ const NEVER_CUT = 1_000_000;
 
 const Toggle = createContext<(path: JsonPath, folded: boolean) => void>(() => undefined);
 
+/** On the record's own page, under a listing row, or a branch of its collection's tree. In the last two what is above it opens and folds the whole. */
+type Place = 'page' | 'row' | 'branch';
+
 const isBranch = (value: unknown): boolean => storeEntries(value as StoreValue).length > 0;
 
 /** A branch's name folds and opens it. In the editor F2 or a double click renames either kind, and a plain value's name is pressed to. */
@@ -40,12 +43,12 @@ function Name({ nodeData, name, path, styles, canEditKey, startEditingKey }: Cus
     }}>{path.length > 0 && `${name}:`}</button>;
 }
 
-const themeOf = (inRow: boolean): ThemeStyles => ({
-  container: { backgroundColor: 'transparent', color: 'var(--s-ink)', fontFamily: 'var(--mono)', lineHeight: 1.6, ...(inRow ? { padding: 0 } : {}) },
+const themeOf = (place: Place): ThemeStyles => ({
+  container: { backgroundColor: 'transparent', color: 'var(--s-ink)', fontFamily: 'var(--mono)', lineHeight: 1.6, ...(place === 'page' ? {} : { padding: 0 }) },
   property: { color: 'var(--code-name)', fontWeight: 400 },
   bracket: { color: 'var(--code-punct)', fontWeight: 400 },
-  // Guide lines on a record's page and in its editor; none in a listing row, whose own fold already frames the tree.
-  collectionInner: { borderLeft: inRow ? 'none' : '1px solid var(--s-line)' },
+  // Guide lines on a record's page, in its editor and in its collection's tree; none in a listing row, whose own fold already frames the tree.
+  collectionInner: { borderLeft: place === 'row' ? 'none' : '1px solid var(--s-line)' },
   headerRow: { minHeight: '24px' },
   valueRow: { minHeight: '24px' },
   itemCount: { color: 'var(--s-muted)', fontStyle: 'normal' },
@@ -57,28 +60,28 @@ const themeOf = (inRow: boolean): ThemeStyles => ({
   iconEdit: 'var(--s-muted)', iconDelete: 'var(--s-muted)', iconAdd: 'var(--s-muted)', iconOk: 'var(--s-ink)', iconCancel: 'var(--s-muted)',
   iconCollection: 'var(--s-muted)',
 });
-const THEMES = { page: themeOf(false), row: themeOf(true) };
+const THEMES = { page: themeOf('page'), row: themeOf('row'), branch: themeOf('branch') };
 
 const namesWhere = (condition: (node: NodeData) => boolean): CustomNodeDefinition[] => [{ condition, keyComponent: Name }];
-const NAMES = { page: namesWhere(({ value }) => isBranch(value)), row: namesWhere(({ value, path }) => isBranch(value) && path.length > 0) };
+const INNER_NAMES = namesWhere(({ value, path }) => isBranch(value) && path.length > 0);
+const NAMES = { page: namesWhere(({ value }) => isBranch(value)), row: INNER_NAMES, branch: INNER_NAMES };
 const EDITED_NAMES = namesWhere(() => true);
 
 /** Levels open before anything is folded or opened. */
-const OPEN_DEPTH = { page: 3, row: 1 };
+const OPEN_DEPTH = { page: 3, row: 1, branch: 1 };
 
 export default function JsonTree({ value, store, record, place, edit }: {
   value: StoreValue;
   /** Where the collection's folds are remembered, and which record these are of. */
   store: string;
   record: string;
-  /** Under a listing row, or on the record's own page. */
-  place: 'page' | 'row';
+  place: Place;
   /** Given, the tree is a draft's, and each edit applied in it is handed back. */
   edit?: TreeEdit;
 }) {
   const [folds, setFolds] = useFolds(store, record, !edit);
   const branches = useMemo(() => branchPaths(value), [value]);
-  const inRow = place === 'row';
+  const inRow = place !== 'page';
   const folded = useCallback(({ path }: Pick<NodeData, 'path'>) => !(inRow && !path.length) && isFolded(folds, path, OPEN_DEPTH[place]), [folds, inRow, place]);
   const frame = useRef<HTMLDivElement>(null);
   const editing = useTreeEditing(frame, value, edit);
@@ -99,8 +102,8 @@ export default function JsonTree({ value, store, record, place, edit }: {
     showCollectionCount: 'when-collapsed' as const, showClipboardButton: false, stringTruncateLength: NEVER_CUT,
   };
   return <Toggle.Provider value={fold}>
-    <div ref={frame} className={inRow ? 'json-tree in-row' : edit ? 'json-tree editable' : 'json-tree'}>
-      {inRow ? inner.length > 0 && <button type="button" className="link-button json-tree-all" aria-expanded={allOpen} onClick={() => foldAll(allOpen)}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
+    <div ref={frame} className={inRow ? `json-tree in-row${place === 'branch' ? ' in-branch' : ''}` : edit ? 'json-tree editable' : 'json-tree'}>
+      {inRow ? place === 'row' && inner.length > 0 && <button type="button" className="link-button json-tree-all" aria-expanded={allOpen} onClick={() => foldAll(allOpen)}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
         : <div className="json-tree-actions">
           <button type="button" className="link-button" disabled={busy} onClick={() => foldAll(false)}>Expand all</button>
           <button type="button" className="link-button" disabled={busy} onClick={() => foldAll(true)}>Collapse all</button>

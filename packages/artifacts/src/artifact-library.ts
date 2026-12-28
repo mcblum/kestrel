@@ -40,7 +40,7 @@ export interface ArtifactRow {
   id: string;
   name: string;
   kind: ArtifactKind;
-  /** "Markdown", "Code": the kind in words, the Kind filter's choice. */
+  /** "Markdown", "JSON", "CSV": the file type in words (`fileTypeLabel`), the File type filter's choice. */
   kindLabel: string;
   /** The current version's size. */
   size: number;
@@ -49,6 +49,8 @@ export interface ArtifactRow {
   versionId: string;
   /** When the current version was made. */
   at: number;
+  /** When the artifact was first made. */
+  createdAt: number;
   /** Who made the current version, short: "You", "Codex", "Release checks · verify", "kestrel artifacts". */
   by: string;
   /** The Made by filter's group: "You", the agent, "Runs", "kestrel artifacts". */
@@ -121,6 +123,20 @@ export interface ArtifactRowFacts {
 export const TWIN_LINE = 'Another artifact here has this name · Rename one to tell them apart';
 export const awaitingLine = (version: number): string => `Version ${version} awaits your approval`;
 
+/** The kinds that hold many file types, told apart by the name's ending. */
+const MIXED_KINDS: ReadonlySet<ArtifactKind> = new Set(['code', 'text', 'file']);
+/** An ending that reads as a file type; anything else ("report.2026-12-01") is only part of the name. */
+const FILE_TYPE = /\.([a-z][a-z0-9]{0,7})$/i;
+/** Endings that are one type under several names, or that read better as a word. */
+const FILE_TYPE_NAMES: Record<string, string> = { txt: 'Text', yml: 'YAML', bash: 'Shell', sh: 'Shell', zsh: 'Shell', py: 'Python', js: 'JavaScript', mjs: 'JavaScript', jsx: 'JavaScript', ts: 'TypeScript', tsx: 'TypeScript', rb: 'Ruby', go: 'Go', rs: 'Rust', diff: 'Diff', patch: 'Diff', log: 'Log' };
+
+/** The file type a row says and the filter offers: the kind in words, or the ending where a kind holds many ("JSON", "CSV"). */
+export function fileTypeLabel(name: string, kind: ArtifactKind): string {
+  const ending = MIXED_KINDS.has(kind) ? FILE_TYPE.exec(artifactBaseName(name))?.[1]?.toLowerCase() : undefined;
+  if (!ending) return kindLabel(kind);
+  return Object.hasOwn(FILE_TYPE_NAMES, ending) ? FILE_TYPE_NAMES[ending]! : ending.toUpperCase();
+}
+
 /** A row, or null for an artifact with no version kept (purged: nothing is left to list or restore). */
 export function artifactRowOf(record: ArtifactRecord, facts: ArtifactRowFacts): ArtifactRow | null {
   const current = currentVersion(record);
@@ -132,11 +148,12 @@ export function artifactRowOf(record: ArtifactRecord, facts: ArtifactRowFacts): 
     id: record.id,
     name,
     kind,
-    kindLabel: kindLabel(kind),
+    kindLabel: fileTypeLabel(name, kind),
     size: current.size,
     version: versionNumber(record, current.id),
     versionId: current.id,
     at: current.at,
+    createdAt: record.createdAt,
     by: shortMaker(current.by),
     madeBy: makerGroup(current.by),
     scope: facts.scope,
@@ -178,52 +195,130 @@ export interface ArtifactLibrary {
 
 // ---- the page's filters ---------------------------------------------------------------------------------------------
 
-/** The library's toolbar (section 10): search, and scope, kind and who made it. Empty means any. */
+/** The library's toolbar (section 10): search, and scope, file type and who made it. Empty means any. */
 export interface ArtifactFilters {
   text: string;
   scope: string;
-  kind: string;
+  /** A row's file type (`fileTypeLabel`), or one of `WHOLE_KINDS`' values. */
+  type: string;
   by: string;
 }
 
-export const NO_ARTIFACT_FILTERS: ArtifactFilters = { text: '', scope: '', kind: '', by: '' };
+export const NO_ARTIFACT_FILTERS: ArtifactFilters = { text: '', scope: '', type: '', by: '' };
 
-export const isFilteringArtifacts = (f: ArtifactFilters): boolean => !!(f.text.trim() || f.scope || f.kind || f.by);
+/**
+ * Before 2026-12-27 the filter chose a kind and was kept as `kind`. Three kinds have been many file types since, two of
+ * them under names that are also a type's (Text, File), so an old choice of one is read as the whole kind, apart from any
+ * type. It is offered only while it is the one chosen.
+ */
+const WHOLE_KINDS: Readonly<Record<string, { value: string; kind: ArtifactKind; label: string }>> = {
+  Code: { value: 'kind:code', kind: 'code', label: 'All code' },
+  Text: { value: 'kind:text', kind: 'text', label: 'All text' },
+  File: { value: 'kind:file', kind: 'file', label: 'All other files' },
+};
+const wholeKind = (type: string) => Object.values(WHOLE_KINDS).find(({ value }) => value === type);
+
+/** The File type menu's choices for the types there are, and the whole kind chosen before, while it is. */
+export function fileTypeChoices(types: readonly string[], chosen: string): { value: string; label: string }[] {
+  const whole = wholeKind(chosen);
+  return [...(whole ? [{ value: whole.value, label: whole.label }] : []), ...types.map((type) => ({ value: type, label: type }))];
+}
+
+export const isFilteringArtifacts = (f: ArtifactFilters): boolean => !!(f.text.trim() || f.scope || f.type || f.by);
 
 /** Filters read back from where they were kept, anything else dropped. */
 export function asArtifactFilters(raw: unknown): ArtifactFilters {
   const v = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const s = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : '');
-  return { text: s(v.text), scope: s(v.scope), kind: s(v.kind), by: s(v.by) };
+  const kind = s(v.kind);
+  return { text: s(v.text), scope: s(v.scope), type: s(v.type) || (Object.hasOwn(WHOLE_KINDS, kind) ? WHOLE_KINDS[kind]!.value : kind), by: s(v.by) };
 }
 
-/** Forgiving search: every word somewhere in the name, the kind, where it belongs or who made it. */
+/** Forgiving search: every word somewhere in the name, the file type or kind, where it belongs or who made it. */
 export function matchesArtifact(row: ArtifactRow, f: ArtifactFilters): boolean {
   if (f.scope && row.scope.key !== f.scope) return false;
-  if (f.kind && row.kindLabel !== f.kind) return false;
+  const whole = wholeKind(f.type);
+  if (whole ? row.kind !== whole.kind : f.type && row.kindLabel !== f.type) return false;
   if (f.by && row.madeBy !== f.by) return false;
   const words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = `${row.name} ${row.kindLabel} ${row.scope.name} ${row.by}`.toLowerCase();
+  const hay = `${row.name} ${row.kindLabel} ${kindLabel(row.kind)} ${row.scope.name} ${row.by}`.toLowerCase();
   return words.every((w) => hay.includes(w));
 }
 
-/** The rows of one list: All (not removed) or Removed, optionally one owner's, filtered, the newest first. */
-export function libraryRows(rows: readonly ArtifactRow[], list: 'all' | 'removed', filters: ArtifactFilters, owner?: { projectId?: string; factoryId?: string }): ArtifactRow[] {
+// ---- the page's order -----------------------------------------------------------------------------------------------
+
+/** What the files are ordered by; `removed` is only Removed's. */
+export type ArtifactSortBy = 'updated' | 'created' | 'removed' | 'name' | 'size';
+export interface ArtifactSort {
+  by: ArtifactSortBy;
+  descending: boolean;
+}
+
+const SORT_LABELS: readonly { sort: ArtifactSort; label: string }[] = [
+  { sort: { by: 'removed', descending: true }, label: 'Removed · newest first' },
+  { sort: { by: 'removed', descending: false }, label: 'Removed · oldest first' },
+  { sort: { by: 'updated', descending: true }, label: 'Updated · newest first' },
+  { sort: { by: 'updated', descending: false }, label: 'Updated · oldest first' },
+  { sort: { by: 'created', descending: true }, label: 'Created · newest first' },
+  { sort: { by: 'created', descending: false }, label: 'Created · oldest first' },
+  { sort: { by: 'name', descending: false }, label: 'Name · A to Z' },
+  { sort: { by: 'name', descending: true }, label: 'Name · Z to A' },
+  { sort: { by: 'size', descending: true }, label: 'Size · largest first' },
+  { sort: { by: 'size', descending: false }, label: 'Size · smallest first' },
+];
+
+export interface ArtifactSortChoice {
+  /** What is kept, and the menu's value: `updated-desc`. */
+  value: string;
+  label: string;
+  sort: ArtifactSort;
+}
+
+/** The orders a list offers, its own first: newest updated for All, newest removed for Removed. */
+export const artifactSorts = (list: 'all' | 'removed'): readonly ArtifactSortChoice[] =>
+  SORT_LABELS.filter(({ sort }) => list === 'removed' || sort.by !== 'removed').map(({ sort, label }) => ({ value: `${sort.by}-${sort.descending ? 'desc' : 'asc'}`, label, sort }));
+
+/** The order kept for a list, or the list's own when none is, or it is one the list does not have. */
+export function artifactSortFrom(list: 'all' | 'removed', kept: string): ArtifactSortChoice {
+  const sorts = artifactSorts(list);
+  return sorts.find((s) => s.value === kept) ?? sorts[0]!;
+}
+
+const byName = (a: ArtifactRow, b: ArtifactRow): number =>
+  artifactBaseName(a.name).localeCompare(artifactBaseName(b.name), undefined, { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);
+
+const SORT_VALUE: Record<Exclude<ArtifactSortBy, 'name'>, (row: ArtifactRow) => number> = {
+  updated: (r) => r.at,
+  created: (r) => r.createdAt,
+  removed: (r) => r.removedAt ?? 0,
+  size: (r) => r.size,
+};
+
+/** Two files in an order; the same time or size is settled by name, A to Z either way. */
+export function compareArtifacts(a: ArtifactRow, b: ArtifactRow, { by, descending }: ArtifactSort): number {
+  const sign = descending ? -1 : 1;
+  if (by === 'name') return sign * byName(a, b);
+  const value = SORT_VALUE[by];
+  return sign * (value(a) - value(b)) || byName(a, b);
+}
+
+/** The rows of one list: All (not removed) or Removed, optionally one owner's, filtered, in the order asked for or the list's own. */
+export function libraryRows(rows: readonly ArtifactRow[], list: 'all' | 'removed', filters: ArtifactFilters, owner?: { projectId?: string; factoryId?: string }, sort: ArtifactSort = artifactSorts(list)[0]!.sort): ArtifactRow[] {
   return rows
     .filter((r) => (list === 'removed') === (r.removedAt !== null))
     .filter((r) => !owner || (owner.projectId ? r.scope.projectId === owner.projectId : owner.factoryId ? r.scope.factoryId === owner.factoryId : true))
     .filter((r) => matchesArtifact(r, filters))
-    .sort((a, b) => (list === 'removed' ? (b.removedAt ?? 0) - (a.removedAt ?? 0) : b.at - a.at) || (a.name < b.name ? -1 : 1));
+    .sort((a, b) => compareArtifacts(a, b, sort));
 }
 
 /** The choices a filter offers: only what the rows have, and the owners of folders made by hand (one may hold nothing else). */
-export function filterChoices(rows: readonly ArtifactRow[], made: readonly MadeArtifactFolder[] = []): { scopes: ArtifactScopeChoice[]; kinds: string[]; makers: string[] } {
+export function filterChoices(rows: readonly ArtifactRow[], made: readonly MadeArtifactFolder[] = []): { scopes: ArtifactScopeChoice[]; types: string[]; makers: string[] } {
   const scopes = new Map<string, ArtifactScopeChoice>();
   for (const { scope } of [...made, ...rows]) scopes.set(scope.key, scope);
   return {
     scopes: [...scopes.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    kinds: [...new Set(rows.map((r) => r.kindLabel))].sort(),
+    types: [...new Set(rows.map((r) => r.kindLabel))].sort(),
     makers: [...new Set(rows.map((r) => r.madeBy))].sort((a, b) => (a === 'You' ? -1 : b === 'You' ? 1 : a.localeCompare(b))),
   };
 }

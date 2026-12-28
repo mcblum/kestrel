@@ -144,7 +144,7 @@ export function ArtifactFolders({ rows, made, place, choose, root, owner, readOn
     if (closedAbove.length) setOpenFolder(closedAbove, true);
   }, [place?.path]);
   const parts = place ? place.path.split('/') : [];
-  const toggleLabel = rail.shown ? 'Hide folders' : 'Show folders';
+  const toggleLabel = rail.shown ? 'Hide the folder list' : 'Show the folder list';
   return (
     <div ref={frame} className="floor art-folders">
       <header className="top">
