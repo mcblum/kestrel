@@ -213,7 +213,7 @@ import { GRANT_TAKEN_BACK, grantedWorkflow } from './pull-requests/run-grant.ts'
 import type { RunGrant } from './pull-requests/pr-runs.ts';
 import { connectCompletionRefusal } from './shared/connect-visibility.ts';
 import { COMPLETE_KEPT_OFF } from '@kestrel/agent-contract/connect';
-import { endedByUserAt, findWorkflow, workflowLive, writtenSince } from './pull-requests/workflow-records.ts';
+import { endedByUserAt, findWorkflow, workflowInTheWay, workflowLive, writtenSince } from './pull-requests/workflow-records.ts';
 import { reviewEndId } from '@kestrel/agent-contract/reviews';
 import { PR_STEPS, readPRWorkflow, sessionWorkflows, workflowSteps, type CheckedFollowup, type PRWorkflowChoices } from '@kestrel/agent-contract/reviews';
 import { startAskedIn } from './shared/typed-start.ts';
@@ -4123,7 +4123,7 @@ export class SessionRuntime implements McpSessions {
       // Handed in again because Kestrel stopped before that was written down.
       if (run && !current.awaitingStart) return { opened: true, text: 'Its pull request workflow is running. End your turn.' };
       if (current.awaitingStart) return { text: 'The workflow card is already waiting for your choice. End your turn.' };
-      throw new Refused('A pull request workflow is already running.');
+      throw new Refused(workflowInTheWay(current));
     }
     const prefs = await this.completionPrefs.prefs();
     const canReview = !!(await this.workflowReviewer(id)).reviewer;
@@ -4250,7 +4250,7 @@ export class SessionRuntime implements McpSessions {
     }
     const progress = this.workflowOfBranch(session.id, (await this.workspace.prWorkflowLists())[session.id], branch);
     if (progress?.cancelled) throw new Refused('The previous workflow is still being cancelled.');
-    if (progress) throw new Refused('A pull request workflow is already running.');
+    if (progress) throw new Refused(workflowInTheWay(progress));
     await this.rememberStart(choices, remember);
     const started = await this.workspace.setPRWorkflow(session.id, {
       choices, form, branch, base: form.base, index: 0, status: 'working', line: PR_STEPS[workflowSteps(choices)[0]!],

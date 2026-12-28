@@ -10,29 +10,14 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ChangedFile, ProjectChanges, ProjectFolder } from '@kestrel/agent-contract/core';
 import { branchName, branchSlug, shortId } from '@kestrel/settings';
 import { NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
+import { isWorktreeOf, recordBase, recordedBase, recordedBases, rememberStart, worktreeBase, type BranchBase } from './repository/branch-bases.ts';
+import { addNewBranchWorktree } from './repository/git-branches.ts';
+import { git, gitEnv } from './repository/git-run.ts';
 import { Refused } from './workspace.ts';
 
 const MAX_DIFF_BYTES = 200_000;
-/**
- * The environment every git call here runs in: the server's own, read at each call (on a worker node it carries the
- * node's key, commit name and email, which `kestrel node git` can change while it runs: node-control/node-git-env.ts),
- * with no terminal prompt and no optional locks.
- */
-export const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' });
 
-export async function git(cwd: string, args: string[], opts: { allowFail?: boolean; env?: Record<string, string> } = {}): Promise<string> {
-  try {
-    const { stdout } = await runCommand('git', args, { cwd, env: { ...gitEnv(), ...opts.env }, maxBuffer: 64 * 1024 * 1024 });
-    return stdout;
-  } catch (error) {
-    if (opts.allowFail) return '';
-    const stderr = (error as { stderr?: string }).stderr?.trim();
-    // Named by its subcommand, past any `-c name=value` given before it.
-    let at = 0;
-    while (args[at] === '-c') at += 2;
-    throw new Refused(`git ${args[at] ?? args[0]} failed in ${cwd}: ${stderr || (error as Error).message}`);
-  }
-}
+export { git, gitEnv };
 
 /** The repository root when `path` is inside a work tree, else null. */
 export async function repoRoot(path: string): Promise<string | null> {
@@ -77,7 +62,7 @@ export interface WorktreeStart {
 /**
  * A new worktree on a new branch cut from the project's current HEAD (or from `start`), named
  * `<prefix>/<title>-<id>` (shared/branch-prefix.ts; '' for no prefix). The caller resolves the
- * prefix from the settings. The base commit is kept in the branch's own git config so the diff can
+ * prefix from the settings. The base commit is recorded (repository/branch-bases.ts) so the diff can
  * always be taken against it.
  */
 export function createWorktree(repoPath: string, worktreesDir: string, sessionId: string, title: string, prefix: string, start?: WorktreeStart): Promise<Worktree> {
@@ -88,15 +73,14 @@ export function createWorktree(repoPath: string, worktreesDir: string, sessionId
 export async function worktreeStart(worktreePath: string, branch: string): Promise<WorktreeStart> {
   const head = await headCommit(worktreePath);
   const base = (await baseOf(worktreePath, branch)) ?? head;
-  const baseRef = (await git(worktreePath, ['config', '--get', `branch.${branch}.kestrelbaseref`], { allowFail: true })).trim();
-  return { head, base, baseRef: baseRef || null };
+  return { head, base, baseRef: (await recordedBase(worktreePath, branch))?.baseRef ?? null };
 }
 
 const repoQueues = new Map<string, Promise<unknown>>();
 
 /**
  * Worktree changes run one at a time per repository: two at once (sessions started together, a
- * delegate's children) fight over `.git/config.lock` and one fails.
+ * delegate's children) fight over `.git/config.lock`. Git run by anyone else is not in this queue (repository/git-config.ts).
  */
 export function oneAtATime<T>(repoPath: string, work: () => Promise<T>): Promise<T> {
   const next = (repoQueues.get(repoPath) ?? Promise.resolve()).then(work);
@@ -116,40 +100,49 @@ async function addWorktree(repoPath: string, worktreesDir: string, sessionId: st
   const enclosing = await repoRoot(worktreesDir);
   if (enclosing) throw new Refused(`The worktrees folder ${worktreesDir} is inside the git work tree ${enclosing}. Set KESTREL_DATA_DIR to a folder outside any repository.`);
   if (existsSync(path)) throw new Refused(`A worktree already exists at ${path}.`);
-  await git(repoPath, ['worktree', 'add', '-b', branch, path, head]);
   const base = start?.base ?? head;
-  await git(repoPath, ['config', `branch.${branch}.kestrelbase`, base]);
   // The branch the worktree was cut from: the line its base moves along when it is rebased (`movedBase`).
   const from = start ? start.baseRef : await currentBranch(repoPath);
-  if (from) await git(repoPath, ['config', `branch.${branch}.kestrelbaseref`, from], { allowFail: true });
+  await addNewBranchWorktree(repoPath, { path, branch, start: head }, () => recordBase(repoPath, branch, { base, baseRef: from }));
+  await keepStart(path, branch);
   return { path: realpathSync(path), branch, base };
 }
 
+/** `rememberStart`, for a caller that goes on without it: it is made up when the base is next read. */
+export const keepStart = (worktreePath: string, branch: string): Promise<void> =>
+  rememberStart(worktreePath, branch).catch((error: unknown) => console.error('[kestrel] could not keep in', worktreePath, 'where', branch, 'started:', error instanceof Error ? error.message : error));
+
 /**
  * The base commit of a session's branch: the one recorded when its worktree was made. A branch the
- * agent (or the user) made inside the worktree afterwards has none recorded, so it is recovered
- * (`recoveredBase`) and recorded under the new name; without that the session would show no
+ * agent (or the user) made inside the worktree afterwards has none recorded: a renamed one has the
+ * base of the branch the worktree was made with (`worktreeBase`), any other is recovered
+ * (`recoveredBase`). That is recorded under the new name; without it the session would show no
  * changes at all. Null only when nothing can be recovered.
  */
 export async function baseOf(worktreePath: string, branch: string): Promise<string | null> {
-  const key = `branch.${branch}.kestrelbase`;
-  const recorded = (await git(worktreePath, ['config', '--get', key], { allowFail: true })).trim();
-  if (recorded) return movedBase(worktreePath, branch, recorded);
-  const recovered = await recoveredBase(worktreePath);
-  if (recovered) await git(worktreePath, ['config', key, recovered], { allowFail: true });
-  return recovered && movedBase(worktreePath, branch, recovered);
+  const start = await startOf(worktreePath, branch);
+  return start && movedBase(worktreePath, branch, start);
+}
+
+/** Where a session's branch started, and kept under the name it has now. */
+async function startOf(worktreePath: string, branch: string): Promise<BranchBase | null> {
+  const recorded = await recordedBase(worktreePath, branch);
+  if (recorded) {
+    await keepStart(worktreePath, branch);
+    return recorded;
+  }
+  // The worktree's own first: the nearest of the others may be one cut from this session's latest commit.
+  const recovered = (await worktreeBase(worktreePath, branch)) ?? (await recoveredBase(worktreePath));
+  // The answer is known: not kept, the next reader recovers it again.
+  if (recovered) await recordBase(worktreePath, branch, recovered).catch((error: unknown) => console.error('[kestrel] could not record the base of', branch, 'again:', error instanceof Error ? error.message : error));
+  return recovered;
 }
 
 /** The branches a session's base lies on: the one its worktree was cut from, and the remote's default. Never the session's own. */
-async function baseLines(worktreePath: string, branch: string): Promise<string[]> {
-  const [from = '', remoteHead = ''] = (
-    await Promise.all([
-      git(worktreePath, ['config', '--get', `branch.${branch}.kestrelbaseref`], { allowFail: true }),
-      git(worktreePath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true }),
-    ])
-  ).map((out) => out.trim());
+async function baseLines(worktreePath: string, branch: string, from: string | null): Promise<string[]> {
+  const remoteHead = (await git(worktreePath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true })).trim();
   const lines = [from, from && `origin/${from}`, remoteHead, remoteHead.replace(/^origin\//, '')];
-  return [...new Set(lines.filter((ref) => ref && ref !== branch && ref !== `origin/${branch}`))];
+  return [...new Set(lines.filter((ref): ref is string => !!ref && ref !== branch && ref !== `origin/${branch}`))];
 }
 
 /**
@@ -161,8 +154,8 @@ async function baseLines(worktreePath: string, branch: string): Promise<string[]
  * longer in HEAD's history at all (it was rewritten by the rebase). A branch that has landed (all
  * of it is in a base line) keeps its recorded base, so what it changed can still be seen.
  */
-async function movedBase(worktreePath: string, branch: string, recorded: string): Promise<string> {
-  const lines = await baseLines(worktreePath, branch);
+async function movedBase(worktreePath: string, branch: string, { base: recorded, baseRef }: BranchBase): Promise<string> {
+  const lines = await baseLines(worktreePath, branch, baseRef);
   if (lines.length === 0) return recorded;
   const [head, ...forks] = (
     await Promise.all([git(worktreePath, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }), ...lines.map((ref) => git(worktreePath, ['merge-base', 'HEAD', ref], { allowFail: true }))])
@@ -193,19 +186,22 @@ async function distanceFrom(cwd: string, base: string): Promise<number | null> {
  * started (its first branch still carries it). Failing that, where the worktree left the remote's
  * default branch.
  */
-async function recoveredBase(worktreePath: string): Promise<string | null> {
-  const listed = await git(worktreePath, ['config', '--get-regexp', '^branch\\..*\\.kestrelbase$'], { allowFail: true });
-  const bases = [...new Set(listed.split('\n').map((line) => line.trim().split(/\s+/).pop() ?? '').filter((sha) => /^[0-9a-f]{7,64}$/i.test(sha)))];
+async function recoveredBase(worktreePath: string): Promise<BranchBase | null> {
+  const known = await recordedBases(worktreePath);
   let nearest: { sha: string; distance: number } | null = null;
-  for (const sha of bases) {
+  for (const sha of new Set(known.map((r) => r.base))) {
     const distance = await distanceFrom(worktreePath, sha);
     if (distance !== null && (!nearest || distance < nearest.distance)) nearest = { sha, distance };
   }
-  if (nearest) return nearest.sha;
+  if (nearest) {
+    // The branch that base lies on, when every branch that started there agrees: an agent that renamed its branch keeps it.
+    const refs = new Set(known.flatMap((r) => (r.base === nearest.sha ? [r.baseRef] : [])));
+    return { base: nearest.sha, baseRef: refs.size === 1 ? [...refs][0]! : null };
+  }
   const remoteHead = (await git(worktreePath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true })).trim();
   for (const ref of [remoteHead, 'origin/main', 'origin/master'].filter(Boolean)) {
     const fork = (await git(worktreePath, ['merge-base', 'HEAD', ref], { allowFail: true })).trim();
-    if (fork) return fork;
+    if (fork) return { base: fork, baseRef: null };
   }
   return null;
 }
@@ -360,6 +356,14 @@ export async function changedFiles(worktreePath: string, base: string): Promise<
 }
 
 export async function removeWorktree(repoPath: string, worktreePath: string, force = true): Promise<void> {
+  // What says where its branch started may be in the worktree alone, and is wanted when the session gets its worktree back.
+  // Only in this repository: git refuses below to remove anything else there, and nothing is written in it either.
+  try {
+    const branch = (await isWorktreeOf(repoPath, worktreePath)) ? await currentBranch(worktreePath) : null;
+    if (branch) await startOf(worktreePath, branch);
+  } catch (error) {
+    console.error('[kestrel] could not settle the base of the branch in', worktreePath, 'before removing it:', error instanceof Error ? error.message : error);
+  }
   // Without force git refuses a worktree with a changed or untracked file: what a safe removal relies on.
   await oneAtATime(repoPath, () => git(repoPath, ['worktree', 'remove', ...(force ? ['--force'] : []), worktreePath]));
 }

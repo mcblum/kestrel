@@ -2,13 +2,14 @@
 // create-api.ts: check what the form sent (`validatePRForm`), find the default branch and, for
 // "Generated", the text to fill the form with (`preparePR`), and push the branch and open the pull
 // request (`publishPR`). "Generated" describes the session's own commits: those after the commit the
-// session's branch started from (`branch.<name>.kestrelbase`, git.ts), not the ones it inherited from
+// session's branch started from (repository/branch-bases.ts), not the ones it inherited from
 // the checkout it started on; `preparePR` also counts those inherited commits for the form's note. The host's own commands (gh for GitHub, glab for GitLab) come in as a
 // `HostCommands` (types.ts); git is the same for both. Every command goes through the injected
 // runner, never a shell, so tests never push or call gh or glab.
 import type { PRMaterial } from '@kestrel/agent-host/agents/pr-text-request';
 import type { TitleProvider } from '../agents/title-providers.ts';
 import { PLAIN_DIFF, PLAIN_PATHS } from '../git.ts';
+import { ownRecord, worktreeBase } from '../repository/branch-bases.ts';
 import type { Agent, HostKind } from '@kestrel/agent-contract/core';
 import { writePRText } from './generate.ts';
 import { execRunner, githubCommands } from './github.ts';
@@ -68,9 +69,10 @@ export type PreparedPR = Omit<PRForm, 'draft'> & { draft: false; inherited: numb
 /** What a recorded base commit must look like before it goes into a range. */
 const COMMIT_HASH = /^[0-9a-f]{7,64}$/i;
 
-/** The commit the session's branch started from (git.ts `addWorktree`), or null when none is recorded. */
-async function recordedBase(command: RepoCommand, branch: string): Promise<string | null> {
-  const value = await command('git', ['config', '--get', `branch.${branch}.kestrelbase`]).catch(() => '');
+/** The commit the session's branch started from (repository/branch-bases.ts), or null when none is recorded. */
+async function startOf(command: RepoCommand, cwd: string, branch: string): Promise<string | null> {
+  const value = (await ownRecord(cwd, branch).catch(() => null))?.base
+    ?? ((await command('git', ['config', '--get', `branch.${branch}.kestrelbase`]).catch(() => '')) || (await worktreeBase(cwd, branch).catch(() => null))?.base || '');
   return COMMIT_HASH.test(value) ? value : null;
 }
 
@@ -93,7 +95,7 @@ export async function preparePR(cwd: string, branch: string, generated: boolean,
   const command = repoCommand(cwd, options.run, PREPARE_TIMEOUT_MS);
   const base = options.base || (await (options.commands ?? githubCommands).defaultBranch(command));
   if (!base) throw new Error('Could not find the repository’s default branch.');
-  const start = await recordedBase(command, branch);
+  const start = await startOf(command, cwd, branch);
   const inherited = start ? await inheritedCount(command, base, start) : 0;
   if (!generated) return { title: '', body: '', base, draft: false, inherited };
   // From the session's start the base is an ancestor, so two dots; from origin, the merge base (three).

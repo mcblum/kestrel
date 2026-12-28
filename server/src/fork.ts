@@ -11,7 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentAdapter } from '@kestrel/agent-contract';
-import { createWorktree, git, oneAtATime, removeWorktree, uncommittedFiles, worktreeStart } from './git.ts';
+import { deleteBranch } from './repository/git-branches.ts';
+import { createWorktree, oneAtATime, removeWorktree, uncommittedFiles, worktreeStart } from './git.ts';
 import { AGENT_LABEL, type Agent, type ChatMessage, type Project, type ProjectFolder, type Session, type SessionView } from '@kestrel/agent-contract/core';
 import type { StoredDetail } from './persistence/types.ts';
 import { clock } from './runtime/record.ts';
@@ -143,7 +144,7 @@ export class Forks {
     const made = workdir.worktree;
     if (!made) return;
     await removeWorktree(made.repo, made.path).catch(() => undefined);
-    await oneAtATime(made.repo, () => git(made.repo, ['branch', '-D', made.branch], { allowFail: true })).catch(() => undefined);
+    await oneAtATime(made.repo, () => deleteBranch(made.repo, made.branch)).catch(() => undefined);
   }
 
   private scratch(): string {

@@ -1,5 +1,6 @@
 import { workflowActive } from '@kestrel/agent-contract/reviews';
 import type { PRWorkflowRecord } from './pr-runs.ts';
+import { isQuiet } from './repair.ts';
 
 /**
  * How a session's pull request workflows are kept: a list per session, oldest first, so several requests of one
@@ -94,6 +95,13 @@ export function findWorkflow(list: readonly PRWorkflowRecord[] | undefined, work
 export function endedByUserAt(list: readonly PRWorkflowRecord[] | undefined, branch: string): number | null {
   const last = list?.findLast((flow) => flow.branch === branch);
   return last && (last.cancelled || last.skipped) && last.endedByUserAt !== undefined ? last.endedByUserAt : null;
+}
+
+/** Why no other workflow of the branch may start while `flow` is there: it runs, or it stopped at a step and is the user's to retry or cancel. */
+export function workflowInTheWay(flow: PRWorkflowRecord): string {
+  if (flow.status !== 'working') return `The pull request workflow of this branch is not running: it stopped and waits for the user. ${flow.line.trim()} They can go on with it or cancel it on its card; once it is cancelled and they ask for one, a new workflow can be offered.`;
+  if (flow.repair && !isQuiet(flow.repair)) return `The pull request workflow of this branch is already running: a step failed and Kestrel tries it again by itself. ${flow.line.trim()} Do not offer another; end your turn.`;
+  return 'A pull request workflow is already running.';
 }
 
 /** Whether the user wrote in the conversation after `at` (a message of theirs sent since). */

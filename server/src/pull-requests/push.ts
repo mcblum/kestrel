@@ -1,6 +1,7 @@
 // Pushing a workflow's branch, so that a check that refuses it is told apart from every other failure, and is never
 // skipped but for the one commit and the one hook the user chose to let past (docs/designs/pr-autopilot.md, "The workflow
 // repairs itself"). Never a force-push: a branch somebody else moved is refused by the host, and that is the answer.
+import { writeWhenFree } from '../repository/git-config.ts';
 import { CheckRefused, NotAllowed, outputOf, Passing, tellingLine, type HookPrint } from './step-failure.ts';
 import type { RepoCommand } from './types.ts';
 
@@ -57,14 +58,34 @@ async function pushedAlready(command: RepoCommand, branch: string, commit: strin
   return true;
 }
 
+/** What makes `branch` track its own name on origin. */
+const trackingOf = (branch: string) => [[`branch.${branch}.remote`, 'origin'], [`branch.${branch}.merge`, `refs/heads/${branch}`]] as const;
+
+/** What every branch tracks, as the config says it: each setting's last value. */
+async function trackingNow(command: RepoCommand): Promise<Map<string, string>> {
+  const lines = (await command('git', ['config', '--get-regexp', '^branch\\..*\\.(remote|merge)$']).catch(() => '')).split('\n');
+  return new Map(lines.map((line) => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]));
+}
+
 /**
  * `branch` tracks its own name on origin, as `git push --set-upstream` leaves it. git does that only for a branch it is
- * given by name, never for a commit. The commit is on the host by then, so a configuration that cannot be written fails nothing.
+ * given by name, never for a commit; and while another process holds the config's lock it pushes, exits 0 and tracks nothing. The
+ * commit is on the host by then, so this fails nothing: what cannot be written yet is written later. The push is not made
+ * again for it, which would run the hooks and reach the host once more. The commands' output is in English (github.ts).
  */
 async function track(command: RepoCommand, branch: string): Promise<void> {
-  for (const [key, value] of [['remote', 'origin'], ['merge', `refs/heads/${branch}`]] as const) {
-    await command('git', ['config', '--replace-all', `branch.${branch}.${key}`, value]).catch(() => '');
-  }
+  const before = await trackingNow(command);
+  const missing = (now: ReadonlyMap<string, string>) => trackingOf(branch).filter(([key, value]) => now.get(key) !== value);
+  if (missing(before).length === 0) return;
+  const cwd = await command('git', ['rev-parse', '--show-toplevel']).catch(() => '');
+  if (!cwd) return;
+  await writeWhenFree(cwd, `tracking:${branch}`, `record what ${branch} tracks`, async () => {
+    const now = await trackingNow(command);
+    const left = missing(now);
+    // Later it may track something else, by somebody's choice, or be gone: that stays as it is.
+    if (left.some(([key]) => (now.get(key) ?? '') !== (before.get(key) ?? '')) || !(await branchHead(command, branch).catch(() => ''))) return;
+    for (const [key, value] of left) await command('git', ['config', '--replace-all', key, value]);
+  });
 }
 
 /** The pre-push hook git runs here, by its place and content (`core.hooksPath` included); null when there is none. */
@@ -115,6 +136,7 @@ export async function pushBranch(command: RepoCommand, branch: string, options: 
   }
   // --set-upstream, so a later plain `git push` or `git pull` in the worktree (and gh's own lookups) find it.
   await push(command, branch, ['push', '--set-upstream', 'origin', `${ref}:${ref}`], options.allowed);
+  await track(command, branch);
 }
 
 async function push(command: RepoCommand, branch: string, args: string[], allowed: PushOptions['allowed']): Promise<void> {

@@ -9,9 +9,10 @@ import { expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { PR_WORKFLOW_FOLLOWUPS, seedPRWorkflow, seedPRWorkflowFollowups } from './seed-pr-workflow.ts';
 import { FollowupsService } from './followups/service.ts';
-import { childWorkflows, workflowStepStates, workflowViewRevision } from '@kestrel/agent-contract/reviews';
+import { childWorkflows, resumableStep, workflowStepStates, workflowViewRevision } from '@kestrel/agent-contract/reviews';
 import { sanitize } from '@kestrel/agent-contract/sidebar';
-import { Workspace } from './workspace.ts';
+import { workflowLive } from './pull-requests/workflow-records.ts';
+import { Refused, Workspace } from './workspace.ts';
 
 const critic = { id: 'critic', name: 'Critic', agent: 'codex' as const, model: 'm', effort: '', fast: false };
 
@@ -128,6 +129,39 @@ it('switches a pending Skip offer to review after the previous review finished',
     expect(started).toMatchObject({ awaitingStart: false, index: 0, line: 'Adversarial review', form: offer.form });
     expect(workflowStepStates(started).slice(0, 2)).toMatchObject([{ id: 'review', state: 'working' }, { id: 'open', state: 'queued' }]);
   } finally {
+    await runtime.shutdown();
+  }
+});
+
+it('says a workflow whose reviewer could not be started has stopped, and takes a new one once the user cancelled it and asked', { timeout: 30_000 }, async () => {
+  const ws = new Workspace(memoryPersistence());
+  const runtime = new SessionRuntime(ws, {}, mkdtempSync(join(tmpdir(), 'kestrel-workflow-')));
+  const watch = runtime.watchRequestAttention(new PullRequestStore(() => 0));
+  const offer = () => runtime['toolHost']('author').offerPRWorkflow({ title: 'Pricing', body: 'Explain pricing', base: 'main' });
+  const record = async () => (await ws.prWorkflowRecords()).author!;
+  try {
+    vi.spyOn(runtime.delegation, 'reviewerFor').mockResolvedValue({ reviewer: critic, reason: '' });
+    const start = vi.spyOn(runtime.delegation, 'startReview').mockRejectedValue(new Refused('The review could not start: no agent.'));
+    vi.spyOn(runtime, 'reply').mockRejectedValue(new Error('its agent could not be started'));
+    await ws.addSession({ id: 'author', agent: 'claude', title: 'Pricing', branch: 'pricing', startedIn: null, state: 'done' });
+    await runtime.completionPrefs.change({ prWorkflowSaved: { order: 'review', askBeforeFixing: false, after: { ci: true, merge: false, pipeline: false, complete: false } } });
+    await offer();
+    await vi.waitFor(async () => expect((await record()).status).toBe('needs your input'), { timeout: 10_000 });
+    expect(start).toHaveBeenCalled();
+    const stopped = await record();
+    expect(stopped.line).toContain('The review could not start');
+    // On its card: Try again, and Cancel workflow.
+    expect(resumableStep(stopped)).toBe('review');
+    await expect(offer()).rejects.toThrow(/not running: it stopped and waits for the user.*could not start.*cancel/);
+    await runtime.cancelPRWorkflow('author', stopped.id);
+    await vi.waitFor(async () => expect(workflowLive(await record())).toBe(false), { timeout: 10_000 });
+    await expect(offer()).rejects.toThrow('The user cancelled');
+    vi.spyOn(runtime['records'], 'get').mockReturnValue({ settings: { permission: 'auto' }, messages: [{ author: 'you', sentAt: Date.now() + 1_000 }] } as never);
+    await expect(offer()).resolves.toMatchObject({ text: expect.stringMatching(/started|card shown/) });
+    expect((await record()).id).not.toBe(stopped.id);
+  } finally {
+    vi.restoreAllMocks();
+    watch.stop();
     await runtime.shutdown();
   }
 });

@@ -599,6 +599,8 @@ describe('what a review asked for on another computer refuses', () => {
 
   it('still working there', async () => {
     const w = await world();
+    // It says running while its worktree is still being made, and is refused for having none until then.
+    await until(async () => !!(await childThere(w.mini, w.away()))?.worktreePath, 'its worktree is made there');
     const r = await w.ask({ role: 'review', session: w.away() });
     expect(r).toMatchObject({ isError: true, text: 'Mac mini refused it: "Screenshots" is still working. Ask for the review when it has finished.' });
     expect((await w.laptop.workspace.elsewhere()).expects).toEqual([]);

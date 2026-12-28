@@ -260,6 +260,8 @@ describe('publishPR', () => {
   const form = { title: 'Make search instant', body: 'Body text', base: 'main', draft: false };
   const LIST = 'gh pr list --head=feat/x --state=open --json url';
   const PUSH = 'git push --set-upstream origin refs/heads/feat/x:refs/heads/feat/x';
+  /** Asked after the push: whether git could record what the branch tracks. */
+  const TRACKS = { 'git config --get-regexp ^branch\\..*\\.(remote|merge)$': 'branch.feat/x.remote origin\nbranch.feat/x.merge refs/heads/feat/x' };
   const CREATE = 'gh pr create --head=feat/x --base=main --title=Make search instant --body=Body text';
 
   it('returns an open pull request for the branch without pushing', async () => {
@@ -269,7 +271,7 @@ describe('publishPR', () => {
   });
 
   it('otherwise pushes the branch, then creates the pull request', async () => {
-    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '', [CREATE]: 'Creating pull request…\nhttps://github.com/o/r/pull/10' });
+    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '', ...TRACKS, [CREATE]: 'Creating pull request…\nhttps://github.com/o/r/pull/10' });
     expect(await publishPR('/repo', 'feat/x', form, { run })).toEqual({ url: 'https://github.com/o/r/pull/10' });
     expect(calls.map((c) => [c.bin, ...c.args])).toEqual([
       ['gh', 'pr', 'list', '--head=feat/x', '--state=open', '--json', 'url'],
@@ -277,12 +279,13 @@ describe('publishPR', () => {
       ['git', 'rev-parse', '--verify', '--quiet', 'refs/heads/feat/x^{commit}'],
       ['git', 'rev-parse', '--git-path', 'hooks/pre-push'],
       ['git', 'push', '--set-upstream', 'origin', 'refs/heads/feat/x:refs/heads/feat/x'],
+      ['git', 'config', '--get-regexp', '^branch\\..*\\.(remote|merge)$'],
       ['gh', 'pr', 'create', '--head=feat/x', '--base=main', '--title=Make search instant', '--body=Body text'],
     ]);
   });
 
   it('adds --draft only when asked', async () => {
-    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '', [`${CREATE} --draft`]: 'https://github.com/o/r/pull/11' });
+    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '', ...TRACKS, [`${CREATE} --draft`]: 'https://github.com/o/r/pull/11' });
     expect(await publishPR('/repo', 'feat/x', { ...form, draft: true }, { run })).toEqual({ url: 'https://github.com/o/r/pull/11' });
     expect(calls.at(-1)!.args.at(-1)).toBe('--draft');
   });
@@ -292,14 +295,14 @@ describe('publishPR', () => {
     await expect(publishPR('/repo', 'feat/x', form, { run: before.run, allowed: async () => false })).rejects.toBeInstanceOf(NotAllowed);
     expect(before.calls.map((c) => c.args[0])).toEqual(['pr', 'rev-parse', 'rev-parse']);
     let granted = true;
-    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '' });
+    const { run, calls } = fakeRunner({ [LIST]: '[]', [PUSH]: '', ...TRACKS });
     const slow: typeof run = async (bin, args, options) => {
       const said = await run(bin, args, options);
       if (args[0] === 'push') granted = false;
       return said;
     };
     await expect(publishPR('/repo', 'feat/x', form, { run: slow, allowed: async () => granted })).rejects.toBeInstanceOf(NotAllowed);
-    expect(calls.map((c) => c.args[0])).toEqual(['pr', 'rev-parse', 'rev-parse', 'push']);
+    expect(calls.map((c) => c.args[0])).toEqual(['pr', 'rev-parse', 'rev-parse', 'push', 'config']);
   });
 
   it('does not create the pull request when the push fails', async () => {

@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { baseOf, currentBranch, git, headCommit, isAncestor, oneAtATime, uncommittedFiles, type WorktreeStart } from '../git.ts';
+import { recordedBase } from '../repository/branch-bases.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { realPushGit, type PushGit } from '../runtime/node-push.ts';
 import { pushSaid } from '../shared/node-push.ts';
@@ -15,7 +16,7 @@ import { branchChanged, callerPlan, changedSince, ownBranchPlan, commitMessage, 
 /** What of a worktree's state the plan needs, read from git. */
 export async function worktreeFacts(worktree: string, g: PushGit = realPushGit): Promise<Pick<CallerFacts, 'branch' | 'bases' | 'origin' | 'underWay' | 'dirty'>> {
   const [branch, origin, originDefault, dirty, underWay] = await Promise.all([currentBranch(worktree), g.hasOrigin(worktree), g.originDefault(worktree), uncommittedFiles(worktree).catch(() => 0), underWayIn(worktree)]);
-  const baseRef = branch ? (await git(worktree, ['config', '--get', `branch.${branch}.kestrelbaseref`], { allowFail: true })).trim() : '';
+  const baseRef = branch ? (await recordedBase(worktree, branch))?.baseRef : null;
   return { branch, origin, bases: [originDefault, baseRef].filter((b): b is string => !!b), underWay, dirty: dirty > 0 };
 }
 

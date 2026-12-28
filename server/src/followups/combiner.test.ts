@@ -1,6 +1,6 @@
 // A run's finished work brought together: what goes in, what blocks it, what is looked at before it is offered, and that
 // a pull request opens by itself only where the user granted that, whatever their saved choices are.
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { combineStand } from '@kestrel/factories';
@@ -377,6 +377,9 @@ it('brings nothing together from a worker that holds other work, and says which'
   const { s, id, lead } = await shop(['Schema']);
   s.work.Schema = (cwd) => {
     commit(cwd, 'other.txt', 'x', 'wip: something else');
+    // As an older Kestrel recorded it: in the config alone.
+    rmSync(join(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'kestrel'), { recursive: true });
+    rmSync(join(git(cwd, 'rev-parse', '--absolute-git-dir'), 'kestrel-base.json'));
     git(cwd, 'config', `branch.${git(cwd, 'branch', '--show-current')}.kestrelbase`, git(cwd, 'rev-parse', 'HEAD'));
     commit(cwd, 'Schema.txt', 'y', 'feat: Schema');
   };

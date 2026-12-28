@@ -1,13 +1,14 @@
 // Cleanup after a merged pull request (shared/cleanup-policy.ts, cleanup/*): the rule, and on a
 // real repository a session whose request is seen merged.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { cleanupPolicyRoute } from './cleanup/api.ts';
 import { landingRoute, worktreesRoute } from './landing-api.ts';
 import { unpushedCommits } from './cleanup/on-merge.ts';
+import { baseOf } from './git.ts';
 import { CleanupPrefs } from './cleanup/prefs.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { runScript } from './project-scripts/run.ts';
@@ -639,11 +640,101 @@ describe('worktrees removed by themselves, and brought back by a reply (worker-n
     git(repo, 'branch', '-D', branch);
     expect(await runtime.restoreWorktree(session.id)).toBe('origin');
     expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
+    expect(await baseOf(worktree, branch)).toBe(git(repo, 'rev-parse', 'main').trim());
     await clean();
     git(repo, 'branch', '-D', branch);
     git(repo, 'update-ref', '-d', `refs/remotes/origin/${branch}`);
     execFileSync('git', ['branch', '-D', branch], { cwd: bare });
     await expect(runtime.restoreWorktree(session.id)).rejects.toThrow('is on neither this computer nor origin, so its worktree cannot be made again.');
+  });
+
+  it.each([['a worktree of another repository', true], ['a checkout of its own', false]])('leaves %s alone that took the place of the worktree, and writes nothing in it', async (_name, linked) => {
+    const { runtime, workspace, repo, session, worktree, branch, commit, clean, archive, row } = await world();
+    commit(true);
+    git(repo, 'worktree', 'remove', '--force', worktree);
+    const other = makeRepo();
+    git(other, 'update-ref', 'refs/remotes/origin/main', 'main');
+    // Clean, so that git itself would let either removal through.
+    if (linked) git(other, 'worktree', 'add', '-q', '-b', 'replacement', worktree);
+    else execFileSync('git', ['clone', '-q', other, worktree]);
+    const home = linked ? other : worktree;
+    const state = () => [readFileSync(join(home, '.git', 'config'), 'utf8'), existsSync(join(home, '.git', 'kestrel')), git(home, 'branch', '--list'), git(worktree, 'rev-parse', 'HEAD')];
+    const before = state();
+    const notIts = /is not the worktree of .* any more, so Kestrel leaves it alone/;
+    await expect(runtime.checkoutOf(session.id)).rejects.toThrow(notIts);
+    await expect(runtime.discardWorktree(session.id, true)).rejects.toThrow(notIts);
+    await expect(runtime['checkouts'].deleteSession(session.id, true)).rejects.toThrow(notIts);
+    await archive();
+    expect((await clean()).removed).toEqual([]);
+    expect(await row()).toMatchObject({ worktreePath: worktree, branch });
+    // Deleting the session goes on without it.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await runtime.deleteSession(session.id);
+    expect((await workspace.state()).archived.sessions).toEqual([]);
+    vi.restoreAllMocks();
+    expect(state()).toEqual(before);
+    expect(git(repo, 'branch', '--list', branch)).toContain(branch);
+  });
+
+  /** As when the folder the session started in was taken off its project; `left`: what the project still has. */
+  const forgetFolder = (workspace: Workspace, left: string[] = []) => vi.spyOn(workspace, 'state').mockImplementation(async () => {
+    const state = await Workspace.prototype.state.call(workspace);
+    return { ...state, projects: state.projects.map((p) => ({ ...p, folders: left.map((path, i) => ({ id: `left-${i}`, path, isGit: true })) })) };
+  });
+
+  it.each([['is not of the project', false], ['is a folder of the project', true]])('when the folder it started in is not known, leaves a worktree on another branch alone, though its repository has the session\'s branch and %s', async (_name, listed) => {
+    const { runtime, workspace, repo, session, worktree, branch, commit } = await world();
+    commit(true);
+    git(repo, 'worktree', 'remove', '--force', worktree);
+    const other = makeRepo();
+    git(other, 'fetch', '-q', repo, `${branch}:${branch}`);
+    git(other, 'worktree', 'add', '-q', '-b', 'replacement', worktree, branch);
+    writeFileSync(join(worktree, 'theirs.txt'), 'theirs\n');
+    const spy = forgetFolder(workspace, listed ? [other] : []);
+    try {
+      await expect(runtime.discardWorktree(session.id, false)).rejects.toThrow(/is not the worktree of/);
+      // Read by Kestrel meanwhile, which keeps a record of the branch it is on.
+      await baseOf(worktree, 'replacement');
+      await expect(runtime.discardWorktree(session.id, false)).rejects.toThrow(/is not the worktree of/);
+      git(worktree, 'checkout', '-q', '--detach');
+      await expect(runtime.discardWorktree(session.id, false)).rejects.toThrow(/is not the worktree of/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readFileSync(join(worktree, 'theirs.txt'), 'utf8')).toBe('theirs\n');
+  });
+
+  it.each([['on its branch', false], ['on its branch under a new name', true]])('when the folder it started in is not known, still discards its own worktree %s', async (_name, renamed) => {
+    const { runtime, workspace, session, worktree, commit } = await world();
+    commit(true);
+    if (renamed) git(worktree, 'branch', '-m', 'theirs');
+    const spy = forgetFolder(workspace);
+    try {
+      await runtime.discardWorktree(session.id, false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(existsSync(worktree)).toBe(false);
+  });
+
+  it('refuses, and starts nothing over, when a branch with a commit was deleted while the config was locked, which leaves its settings', async () => {
+    const { runtime, repo, bare, session, worktree, branch, commit, clean, archive } = await world();
+    commit(true);
+    await archive();
+    await clean();
+    expect(existsSync(worktree)).toBe(false);
+    // Nowhere else any more: the commit is on the local branch alone.
+    execFileSync('git', ['branch', '-D', branch], { cwd: bare });
+    git(repo, 'update-ref', '-d', `refs/remotes/origin/${branch}`);
+    const lock = join(repo, '.git', 'config.lock');
+    writeFileSync(lock, '', { flag: 'wx', mode: 0o444 });
+    git(repo, 'branch', '-D', branch);
+    expect(git(repo, 'config', '--get', `branch.${branch}.kestrelbase`).trim()).not.toBe('');
+    await expect(runtime.restoreWorktree(session.id)).rejects.toThrow('is on neither this computer nor origin, so its worktree cannot be made again.');
+    rmSync(lock, { force: true });
+    await expect(runtime.restoreWorktree(session.id)).rejects.toThrow('is on neither this computer nor origin');
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(repo, 'branch', '--list', branch).trim()).toBe('');
   });
 
   it('a session whose request was merged and whose branch was deleted everywhere carries on from the default branch', async () => {

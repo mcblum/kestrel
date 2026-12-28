@@ -3,7 +3,9 @@
 // Worktrees (runtime/worktree-list.ts), and the startup pass over worktrees removed outside Kestrel.
 // Moved out of runtime.ts as it was (0.0.18); the runtime keeps the methods callers use.
 import { existsSync, realpathSync } from 'node:fs';
-import { git, oneAtATime, removeWorktree } from '../git.ts';
+import { hasCheckedOut, isWorktreeOf, recordBase, recordedBase } from '../repository/branch-bases.ts';
+import { addNewBranchWorktree, addWorktreeOn } from '../repository/git-branches.ts';
+import { git, keepStart, oneAtATime, removeWorktree } from '../git.ts';
 import type { AgentEvent } from '@kestrel/agent-contract';
 import { copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { runSetup, SetupFailed } from './project-scripts.ts';
@@ -24,12 +26,11 @@ const LOST_WORKTREE_NOTE = 'Its worktree folder is gone';
 export type WorktreesHost = Pick<RuntimeHost, 'workspace' | 'records' | 'agents' | 'upkeep' | 'background' | 'commands' | 'display' | 'attachments' | 'now' | 'endRunning'> & Partial<Pick<RuntimeHost, 'projectScripts' | 'projectEnv' | 'onEvent' | 'notice'>>;
 
 /** Where a worktree made again came from (worker-nodes.md 17.3). */
-export type RestoredFrom = 'branch' | 'origin' | 'base' | 'merged';
+export type RestoredFrom = 'branch' | 'origin' | 'merged';
 
 const RESTORED_FROM: Readonly<Record<RestoredFrom, string>> = {
   branch: 'its branch on this computer',
   origin: 'its branch on origin',
-  base: 'the commit it was cut from (its branch had no commit of its own)',
   merged: "the latest of its project's default branch: its pull request was merged and its branch deleted, so it carries on from where its work landed",
 };
 
@@ -118,6 +119,7 @@ export class SessionWorktrees {
     const repo = (session.worktreePath ? worktreeRepo(session.worktreePath) : null) ?? resolveStartedFolder(project, session)?.path;
     if (!repo || !existsSync(repo)) return;
     try {
+      if (session.worktreePath && existsSync(session.worktreePath)) await this.assertOwn(session, project);
       if (session.worktreePath && existsSync(session.worktreePath)) await removeWorktree(repo, session.worktreePath, force);
       if (session.branch) await deleteBranchIfMerged(repo, session.branch);
     } catch (error) {
@@ -129,7 +131,7 @@ export class SessionWorktrees {
   /**
    * A reply to a session whose worktree Kestrel removed (`worktreeRemoved`, worker-nodes.md 17.3) makes it again at the
    * same path, so every agent resumes its own conversation there (Claude Code keys it by the folder; Codex and OpenCode by
-   * their own ids): from the local branch, else `origin/<branch>`, else the base commit it was cut from. The project's
+   * their own ids): from the local branch, else `origin/<branch>`. The project's
    * untracked files are copied in and its setup script runs, as for a new worktree. One function for every provider:
    * it runs before the agent is brought up. Resolves with where it came from; null for a session that needs nothing.
    * Refused, saying why, when the branch is found nowhere or the worktree cannot be made.
@@ -148,8 +150,11 @@ export class SessionWorktrees {
     // git forgets the removed worktree first (its own queue), so the path can be used again.
     await pruneWorktrees(checkout).catch(() => undefined);
     const from = await oneAtATime(checkout, async (): Promise<RestoredFrom> => {
+      // A branch made again is a new one to git, and the session's all the same: its base goes with it.
+      const start = await recordedBase(checkout, branch);
+      const keepBase = async () => { if (start) await recordBase(path, branch, start); };
       if (await hasRef(checkout, `refs/heads/${branch}`)) {
-        await git(checkout, ['worktree', 'add', path, branch]);
+        await addWorktreeOn(checkout, path, branch);
         return 'branch';
       }
       // A merged session's `origin/<branch>` may be a stale tracking ref of a branch the host deleted on merge: origin is
@@ -157,14 +162,11 @@ export class SessionWorktrees {
       const goneFromOrigin = session.request === 'merged' && (await branchGoneFromOrigin(checkout, branch));
       if (!goneFromOrigin && !(await hasRef(checkout, `refs/remotes/origin/${branch}`))) await git(checkout, ['fetch', '--quiet', 'origin', `refs/heads/${branch}:refs/remotes/origin/${branch}`], { allowFail: true });
       if (!goneFromOrigin && (await hasRef(checkout, `refs/remotes/origin/${branch}`))) {
-        await git(checkout, ['worktree', 'add', '-b', branch, path, `origin/${branch}`]);
+        await addNewBranchWorktree(checkout, { path, branch, start: `origin/${branch}`, track: true }, keepBase);
         return 'origin';
       }
-      const base = (await git(checkout, ['config', '--get', `branch.${branch}.kestrelbase`], { allowFail: true })).trim();
-      if (!goneFromOrigin && base && (await hasRef(checkout, base))) {
-        await git(checkout, ['worktree', 'add', '-b', branch, path, base]);
-        return 'base';
-      }
+      // Never from the commit the branch was cut from: where both are gone, what is still recorded of it (git keeps a deleted
+      // branch's settings when the config is locked) cannot say whether it had commits, and they would be passed over in silence.
       // Merged and its branch deleted (the host's "delete source branch", or the merge policy's): its work is in the
       // default branch, so it carries on from there, on a branch of the same name (Matt, 2026-12-12).
       if (session.request === 'merged') {
@@ -173,12 +175,13 @@ export class SessionWorktrees {
         // A checkout made with `git init` and a remote added later has no origin/HEAD until git asks origin for it.
         const head = (await originHead()) || ((await git(checkout, ['remote', 'set-head', 'origin', '--auto'], { allowFail: true })), await originHead());
         if (head.startsWith('origin/') && (await hasRef(checkout, `refs/remotes/${head}`))) {
-          await git(checkout, ['worktree', 'add', '--no-track', '-b', branch, path, head]);
+          await addNewBranchWorktree(checkout, { path, branch, start: head }, keepBase);
           return 'merged';
         }
       }
       throw new Refused(`The branch of "${session.title}" is on neither this computer nor origin, so its worktree cannot be made again.`);
     });
+    await keepStart(path, branch);
     await this.host.workspace.attachWorktree(sessionId, { path: realpathSync(path), branch });
     this.lists.forget();
     await this.setUp(sessionId, project, source, path, branch);
@@ -240,7 +243,7 @@ export class SessionWorktrees {
 
   /**
    * A session's worktree and the main checkout it was cut from, for merging it locally or discarding
-   * it (worktree-landing.ts). Refused, saying why, when it has none.
+   * it (worktree-landing.ts). Refused, saying why, when it has none, or something else is where it was.
    */
   async checkoutOf(sessionId: string): Promise<{ session: Session; checkout: string; worktree: string; branch: string }> {
     const state = await this.host.workspace.state();
@@ -250,9 +253,24 @@ export class SessionWorktrees {
     if (session.worktreeDiscarded) throw new Refused(`The worktree of "${session.title}" was already discarded.`);
     if (!session.worktreePath || !session.branch) throw new Refused(`"${session.title}" works in the main checkout, so it has no worktree of its own.`);
     if (!existsSync(session.worktreePath)) throw new Refused(`The worktree ${session.worktreePath} is gone.`);
+    await this.assertOwn(session, [...state.projects, ...state.archived.projects].find((p) => p.id === session.startedIn) ?? null);
     const checkout = this.mainCheckoutOf(session, state);
     if (!checkout) throw new Refused(`Kestrel cannot find the main checkout that "${session.title}"’s worktree belongs to.`);
     return { session, checkout, worktree: session.worktreePath, branch: session.branch };
+  }
+
+  /**
+   * Refuses when what is at a session's worktree path is not a worktree of the repository the session started in: another
+   * checkout may have been put there, and what it says of itself is no proof. The folder the session started in says
+   * which repository it is. When that is not known any more (an older session, a folder taken off the project), the
+   * worktree itself has to be on the session's branch: that a repository has the branch says nothing about this worktree.
+   */
+  private async assertOwn(session: Pick<Session, 'title' | 'worktreePath' | 'branch' | 'startedFolderId'>, project: Project | null): Promise<void> {
+    const path = session.worktreePath!;
+    const started = project?.folders.find((f) => f.id === session.startedFolderId && f.isGit && existsSync(f.path));
+    const repo = started?.path ?? worktreeRepo(path);
+    if (repo && (await isWorktreeOf(repo, path)) && (started || (session.branch && (await hasCheckedOut(path, session.branch))))) return;
+    throw new Refused(`What is at ${path} is not the worktree of "${session.title}" any more, so Kestrel leaves it alone. Move it away if you want the session's worktree cleaned up.`);
   }
 
   /** The main checkout a session's worktree was cut from, or null when it cannot be found on disk. */

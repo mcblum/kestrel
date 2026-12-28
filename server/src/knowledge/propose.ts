@@ -7,6 +7,7 @@
 // checkout of the knowledge base is never touched, whatever it has checked out or uncommitted.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { deleteBranch } from '../repository/git-branches.ts';
 import { git, originUrl } from '../git.ts';
 import { resolveProvider } from '../pull-requests/choose.ts';
 import { publishPR } from '../pull-requests/create.ts';
@@ -195,8 +196,10 @@ export async function openProposal(repo: string, ref: string, checked: CheckedPr
   const tree = realpathSync(mkdtempSync(join(opts.workDir, 'proposal-')));
   inUse.add(tree);
   try {
-    // -B: a branch left behind by an attempt that failed is Kestrel's own, and is started again.
-    await git(repo, ['worktree', 'add', '--quiet', '-B', branch, tree, there ?? ref]);
+    // -f: a branch left behind by an attempt that failed is Kestrel's own, and is started again. It tracks nothing until it
+    // is pushed, so that no config is written here.
+    await git(repo, ['branch', '--no-track', '-f', branch, there ?? ref]);
+    await git(repo, ['worktree', 'add', '--quiet', tree, branch]);
     if (!there) {
       const file = join(tree, entryPath(checked.id));
       mkdirSync(dirname(file), { recursive: true });
@@ -234,6 +237,6 @@ export async function openProposal(repo: string, ref: string, checked: CheckedPr
     await git(repo, ['worktree', 'remove', '--force', tree], { allowFail: true });
     rmSync(tree, { recursive: true, force: true });
     inUse.delete(tree);
-    await git(repo, ['branch', '-D', branch], { allowFail: true });
+    await deleteBranch(repo, branch).catch(() => undefined);
   }
 }

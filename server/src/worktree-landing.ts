@@ -4,6 +4,7 @@
 //
 // Discarding removes the worktree folder, with anything in it that was never committed. The branch
 // is kept unless the caller asks for it to be deleted, so committed work can still be found.
+import { deleteBranch as deleteGitBranch } from './repository/git-branches.ts';
 import { currentBranch, git, oneAtATime, removeWorktree, splitPaths } from './git.ts';
 import { LISTED_COMMITS, type CommitLine, type DiscardPreview } from '@kestrel/navigation';
 
@@ -54,7 +55,7 @@ export async function deleteBranchIfMerged(checkout: string, branch: string): Pr
   return oneAtATime(checkout, async () => {
     const exists = (await git(checkout, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).trim() !== '';
     if (!exists) return false;
-    await git(checkout, ['branch', '-d', branch], { allowFail: true });
+    await deleteGitBranch(checkout, branch, '-d').catch(() => undefined);
     return (await git(checkout, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).trim() === '';
   });
 }
@@ -66,11 +67,11 @@ export async function pruneWorktrees(checkout: string): Promise<void> {
 
 /** Delete a local branch (`git branch -D`), one git command at a time in its checkout. */
 export async function deleteLocalBranch(checkout: string, branch: string): Promise<void> {
-  await oneAtATime(checkout, () => git(checkout, ['branch', '-D', branch]));
+  await oneAtATime(checkout, () => deleteGitBranch(checkout, branch));
 }
 
 /** Remove the worktree folder, and the branch too when asked. */
 export async function discardWorktreeFolder(checkout: string, worktree: string, branch: string | null, deleteBranch: boolean, force = true): Promise<void> {
   await removeWorktree(checkout, worktree, force);
-  if (deleteBranch && branch) await oneAtATime(checkout, () => git(checkout, ['branch', '-D', branch]));
+  if (deleteBranch && branch) await oneAtATime(checkout, () => deleteGitBranch(checkout, branch));
 }

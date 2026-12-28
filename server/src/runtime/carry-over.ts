@@ -5,7 +5,8 @@
 // folder the folder itself. Then `carry` (the agent's fork and the one write). Anything made is removed
 // again when any of it fails, so a failure leaves the session as it was, and the error goes on.
 import { join } from 'node:path';
-import { createWorktree, git, oneAtATime, removeWorktree, type Worktree, type WorktreeStart } from '../git.ts';
+import { deleteBranch } from '../repository/git-branches.ts';
+import { createWorktree, oneAtATime, removeWorktree, type Worktree, type WorktreeStart } from '../git.ts';
 import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/core';
 import { copiedNotice, copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { scriptFailure } from '@kestrel/setup';
@@ -48,7 +49,7 @@ export async function carryInto<T>(host: CarryHost, session: Pick<Session, 'id' 
   } catch (error) {
     if (made) {
       await removeWorktree(source.path, made.path).catch(() => undefined);
-      await oneAtATime(source.path, () => git(source.path, ['branch', '-D', made.branch], { allowFail: true })).catch(() => undefined);
+      await oneAtATime(source.path, () => deleteBranch(source.path, made.branch)).catch(() => undefined);
     }
     throw error;
   }

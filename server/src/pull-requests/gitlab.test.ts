@@ -221,6 +221,8 @@ describe('creating a merge request through glab', () => {
   const REPO_VIEW = 'glab repo view --output json';
   const OPEN = 'glab mr list --source-branch=feat/x --output json';
   const PUSH = 'git push --set-upstream origin refs/heads/feat/x:refs/heads/feat/x';
+  /** Asked after the push: whether git could record what the branch tracks. */
+  const TRACKS = { 'git config --get-regexp ^branch\\..*\\.(remote|merge)$': 'branch.feat/x.remote origin\nbranch.feat/x.merge refs/heads/feat/x' };
   const CREATE = 'glab mr create --source-branch=feat/x --target-branch=main --title=Make search instant --description=Body text --yes';
   const form = { title: 'Make search instant', body: 'Body text', base: 'main', draft: false };
 
@@ -239,7 +241,7 @@ describe('creating a merge request through glab', () => {
 
   it('otherwise pushes the branch, then creates it with exact arguments and reads its address', async () => {
     const printed = `Creating merge request for feat/x into main in devops/r\n\n!13 Make search instant (feat/x)\n ${WEB}/13\n`;
-    const { run, calls } = fakeRunner({ [OPEN]: '[]', [PUSH]: '', [CREATE]: printed });
+    const { run, calls } = fakeRunner({ [OPEN]: '[]', [PUSH]: '', ...TRACKS, [CREATE]: printed });
     expect(await publishPR('/repo', 'feat/x', form, { run, commands: gitlabCommands })).toEqual({ url: `${WEB}/13` });
     expect(calls.map((c) => [c.bin, ...c.args])).toEqual([
       ['glab', 'mr', 'list', '--source-branch=feat/x', '--output', 'json'],
@@ -247,12 +249,13 @@ describe('creating a merge request through glab', () => {
       ['git', 'rev-parse', '--verify', '--quiet', 'refs/heads/feat/x^{commit}'],
       ['git', 'rev-parse', '--git-path', 'hooks/pre-push'],
       ['git', 'push', '--set-upstream', 'origin', 'refs/heads/feat/x:refs/heads/feat/x'],
+      ['git', 'config', '--get-regexp', '^branch\\..*\\.(remote|merge)$'],
       ['glab', 'mr', 'create', '--source-branch=feat/x', '--target-branch=main', '--title=Make search instant', '--description=Body text', '--yes'],
     ]);
   });
 
   it('adds --draft only when asked', async () => {
-    const { run, calls } = fakeRunner({ [OPEN]: '[]', [PUSH]: '', [`${CREATE} --draft`]: `${WEB}/14` });
+    const { run, calls } = fakeRunner({ [OPEN]: '[]', [PUSH]: '', ...TRACKS, [`${CREATE} --draft`]: `${WEB}/14` });
     expect(await publishPR('/repo', 'feat/x', { ...form, draft: true }, { run, commands: gitlabCommands })).toEqual({ url: `${WEB}/14` });
     expect(calls.at(-1)!.args.at(-1)).toBe('--draft');
   });

@@ -9,6 +9,7 @@ import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { BASE_FETCH_TIMEOUT_MS, baseNotFetched, hasRemotes, fetchArgs, fetchFailure, runGitFetch } from '../base-refresh.ts';
 import { baseOf, git, isAncestor } from '../git.ts';
 import { dirtyPaths } from '../own-worktree/merge.ts';
+import { recordedBase } from '../repository/branch-bases.ts';
 import { realPushGit } from '../runtime/node-push.ts';
 import { defaultBranchOf, type DefaultBranch } from '../start-base/check.ts';
 import type { Workspace } from '../workspace.ts';
@@ -105,7 +106,7 @@ async function isPlainWork(workspace: Pick<Workspace, 'state'>, sessionId: strin
  * was rebased away from them holds none.
  */
 async function inheritedCommits(at: string, branch: string, sha: string, tip: string): Promise<string[]> {
-  const start = (await git(at, ['config', '--get', `branch.${branch}.kestrelbase`], { allowFail: true })).trim();
+  const start = (await recordedBase(at, branch))?.base;
   if (!start) return [];
   const shared = (await git(at, ['merge-base', '--all', start, sha], { allowFail: true })).split('\n').filter(Boolean);
   return shared.length ? (await git(at, ['log', '--format=%h %s', ...shared, `^${tip}`, '--'])).split('\n').filter(Boolean) : [];
