@@ -55,6 +55,8 @@ import { cleanRequestTitle } from '../sessions/request-title.ts';
 
 /** Each stage's history kept on the run. */
 export const HISTORY_MAX = 100;
+/** The outcomes of a visit that failed. */
+export const FAILED_OUTCOMES: ReadonlySet<string> = new Set(['failed', 'timed out', 'no report', 'exited', 'blocked']);
 /** The longest try identity (`RunStep.attempt`) a stored line keeps: a stage id and its counters. */
 const ATTEMPT_MAX = 200;
 export const SUMMARY_MAX = 4_000;
@@ -353,6 +355,10 @@ export interface Run {
   /** When it last ended or stopped, and how (runs from 2026-12-17 on); absent on an older run and while it runs. */
   endedAt?: number;
   endedAs?: RunEnding;
+  /** It ended by a way marked `as: "done"`: a success by its definition's word, whatever failed on the way. */
+  endedWell?: true;
+  /** Every stage a visit failed at, in the order they first did, kept when the history is trimmed; absent on an older run. */
+  failedVisits?: string[];
   /** How many times Retry stage reopened it after it ended as failed (`failedEndStage`): each a new outcome for its caller. */
   reopened?: number;
   /**
@@ -639,7 +645,9 @@ function passWayOf(run: Run, id: string): StageTo | null {
 }
 
 const withRecord = (run: Run, id: string, change: Partial<StageRecord>): Run => ({ ...run, stages: { ...run.stages, [id]: { ...recordOf(run, id), ...change } } });
-const withLine = (run: Run, line: RunStep): Run => ({ ...run, history: [...run.history, { ...line, attempt: line.attempt ?? attemptOf(run, line.stage), summary: clip(line.summary, SUMMARY_MAX) }].slice(-HISTORY_MAX) });
+const withFailedVisit = (run: Run, line: RunStep): Pick<Run, 'failedVisits'> =>
+  FAILED_OUTCOMES.has(line.outcome) && !run.failedVisits?.includes(line.stage) ? { failedVisits: [...(run.failedVisits ?? []), line.stage] } : {};
+const withLine = (run: Run, line: RunStep): Run => ({ ...run, ...withFailedVisit(run, line), history: [...run.history, { ...line, attempt: line.attempt ?? attemptOf(run, line.stage), summary: clip(line.summary, SUMMARY_MAX) }].slice(-HISTORY_MAX) });
 
 function stopped(run: Run, reason: string): StepResult {
   return { run: { ...run, state: 'stopped', deadline: null, held: null, wait: null, ask: null, reason }, act: { type: 'stop', reason } };
@@ -825,13 +833,13 @@ export const failedEndReason = (def: Pick<Workflow, 'name'> & Partial<Pick<Workf
 
 /**
  * Leaving the stage under way for `to` (a stage or the end). `way` is the way taken, when the step knows it; a way to the
- * end with `as: "failed"` ends the run as a failure.
+ * end with `as: "failed"` ends the run as a failure, one with `as: "done"` as a success whatever failed before it.
  */
 function leave(run: Run, to: string, now: number, way?: Pick<StageTo, 'as'> | null): StepResult {
   if (to === END) {
     const asFailed = way?.as === 'failed';
     const reason = asFailed ? failedEndReason(run.def, run.at) : endReason(run.def);
-    return { run: { ...unended(run), state: 'ended', at: null, deadline: null, wait: null, ask: null, reason, ...(asFailed ? { endedAs: 'failed' as const } : {}) }, act: { type: 'end', reason } };
+    return { run: { ...unended(run), state: 'ended', at: null, deadline: null, wait: null, ask: null, reason, ...(asFailed ? { endedAs: 'failed' as const } : {}), ...(way?.as === 'done' ? { endedWell: true as const } : {}) }, act: { type: 'end', reason } };
   }
   return enter(run, to, now);
 }
@@ -859,7 +867,7 @@ function skipWay(run: Run, id: string, to: string | undefined): StageTo | null {
 /** A run going on again (a stage tried, retried or entered) has not ended: how it last ended is not kept. */
 const unended = (run: Run): Run => {
   if (run.endedAs === undefined && run.endedAt === undefined) return run;
-  const { endedAs: _endedAs, endedAt: _endedAt, ...rest } = run;
+  const { endedAs: _endedAs, endedAt: _endedAt, endedWell: _endedWell, ...rest } = run;
   return rest;
 };
 
@@ -1413,9 +1421,18 @@ export function asRun(raw: unknown): Run | null {
     ...(r.tallied === true ? { tallied: true as const } : {}),
     ...(num(r.endedAt) !== null ? { endedAt: num(r.endedAt)! } : {}),
     ...(ENDINGS.includes(r.endedAs as RunEnding) ? { endedAs: r.endedAs as RunEnding } : {}),
+    ...(r.endedWell === true && r.endedAs === 'done' ? { endedWell: true as const } : {}),
+    ...failedVisitsOf(r.failedVisits, def.workflow),
     ...((num(r.reopened) ?? 0) >= 1 ? { reopened: Math.floor(num(r.reopened)!) } : {}),
     ...pinnedArtifactsOf(r.artifacts),
   };
+}
+
+/** The stages that failed, read back: only stages of the definition, each once. */
+function failedVisitsOf(v: unknown, def: Workflow): Pick<Run, 'failedVisits'> {
+  if (!Array.isArray(v)) return {};
+  const ids = [...new Set(v.filter((id): id is string => typeof id === 'string' && Object.hasOwn(def.stages, id)))];
+  return ids.length ? { failedVisits: ids } : {};
 }
 
 const ENDINGS: readonly RunEnding[] = ['done', 'failed', 'stopped'];
@@ -1552,7 +1569,7 @@ function inputOf(input: Record<string, unknown>): RunInput {
 export const runJson = (w: Run): Record<string, unknown> => ({ ...w, factory: w.workflow, def: workflowText(w.def) });
 
 /** What the notification rule needs of a run (shared/notifications.ts). */
-export type RunNotice = Pick<Run, 'id' | 'state' | 'at' | 'reason' | 'lead' | 'history'> & Partial<Pick<Run, 'quiet' | 'ask' | 'startWait' | 'wait' | 'told' | 'endedAs'>> & { workflow: Pick<Run['workflow'], 'name'> & Partial<Pick<Run['workflow'], 'id'>>; def?: Pick<Workflow, 'stages' | 'quiet'> };
+export type RunNotice = Pick<Run, 'id' | 'state' | 'at' | 'reason' | 'lead' | 'history'> & Partial<Pick<Run, 'quiet' | 'ask' | 'startWait' | 'wait' | 'told' | 'endedAs' | 'endedWell'>> & { workflow: Pick<Run['workflow'], 'name'> & Partial<Pick<Run['workflow'], 'id'>>; def?: Pick<Workflow, 'stages' | 'quiet'> };
 
 /** A run that ended by a way that ends it as failed (`as: "failed"`): over, and a failure, quiet or not. */
 export const endedFailed = (run: Pick<Run, 'state'> & Partial<Pick<Run, 'endedAs'>>): boolean => run.state === 'ended' && run.endedAs === 'failed';
@@ -1567,14 +1584,15 @@ export const failedEndStage = (run: Pick<Run, 'state' | 'history' | 'def'> & Par
   return last && last.to === END && run.def.stages[last.stage] ? last.stage : null;
 };
 
-/** An ended run that is a failure: ended as failed, or its last stage failed on its way to the end. */
-export const failedFinish = (run: Pick<Run, 'history'> & Partial<Pick<Run, 'endedAs'>>): boolean => {
+/** An ended run that is a failure: ended as failed, or its last stage failed on its way to the end and no way said it ended well. */
+export const failedFinish = (run: Pick<Run, 'history'> & Partial<Pick<Run, 'endedAs' | 'endedWell'>>): boolean => {
   if (run.endedAs === 'failed') return true;
+  if (run.endedWell) return false;
   const last = run.history.at(-1)?.outcome;
   return last === 'failed' || last === 'exited' || last === 'timed out' || last === 'no report' || last === 'declined';
 };
 
-export const quietFinish = (run: Pick<RunNotice, 'state' | 'def' | 'history' | 'endedAs'>): boolean =>
+export const quietFinish = (run: Pick<RunNotice, 'state' | 'def' | 'history' | 'endedAs' | 'endedWell'>): boolean =>
   run.state === 'ended' && run.def?.quiet === true && !failedFinish(run);
 
 /**

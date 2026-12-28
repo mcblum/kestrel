@@ -328,6 +328,48 @@ test("each visit of a run carries one line for its card: the headline it reporte
   assert.equal(check.report, 'All 8 suites passed. Deferred: 9');
 });
 
+test('a run that failed is named by the stage that failed; one that succeeded past a failure says so with a warning sign', async () => {
+  const { failedOnTheWay, runStage, runStatus } = await import('../src/factories/floorModel.ts');
+  const stages = (as?: string) => ({
+    review: { name: 'Independent review', retries: 0, does: { command: 'a' }, to: [{ stage: 'deploy', when: 'Clear', on: 'pass' }, { stage: 'deploy', when: 'Fixed', on: 'fail' }] },
+    deploy: { name: 'Watch the deployment', retries: 0, does: { command: 'b' }, to: [{ stage: 'end', when: 'Done', on: 'pass', ...(as ? { as } : {}) }] },
+  });
+  const play = (as?: string, review = 1) => {
+    const parsed = parseWorkflow({ name: 'Fix', stages: stages(as) }, { roles: BUILT_IN_ROLES, agents: [] });
+    assert.ok(parsed.ok);
+    let run = newRun({ id: 'r', workflow: { id: 'w', version: 1, name: 'Fix' }, def: parsed.workflow, machine: 'm', lead: 'l', project: null, input: { kind: 'session', text: '', session: 'l' } }, 0);
+    for (const [i, e] of ([{ type: 'started' }, { type: 'exit', stage: 'review', code: review, output: '' }, { type: 'exit', stage: 'deploy', code: 0, output: '' }] as RunEvent[]).entries()) run = workflowStep(run, e, i + 1).run;
+    return run;
+  };
+  const failed = play();
+  assert.equal(runStatus(failed), 'Failed');
+  assert.equal(runStage(failed), 'Independent review');
+  assert.equal(failedOnTheWay(failed), null);
+  const well = play('done');
+  assert.equal(runStatus(well), 'Finished');
+  assert.equal(runStage(well), 'Watch the deployment');
+  assert.equal(failedOnTheWay(well), '1 failed stage');
+  assert.equal(failedOnTheWay(play('done', 0)), null);
+});
+
+test('a gate that rejects after a repaired review is the stage the run failed at, where Retry stage is', async () => {
+  const { failedAtStage, runStage } = await import('../src/factories/floorModel.ts');
+  const { failedEndStage } = await import('@kestrel/agent-contract/workflows');
+  const parsed = parseWorkflow({ name: 'Ship', stages: {
+    review: { name: 'Review', retries: 0, does: { command: 'a' }, to: [{ stage: 'recheck', when: 'Clear', on: 'pass' }, { stage: 'recheck', when: 'Fixed', on: 'fail' }] },
+    recheck: { name: 'Review again', retries: 0, does: { command: 'b' }, to: [{ stage: 'gate', when: 'Clear', on: 'pass' }] },
+    gate: { name: 'Release', does: { gate: true }, prompt: 'Ship it?', to: [{ stage: 'ship', when: 'Ship' }, { stage: 'end', when: 'Reject', as: 'failed' }] },
+    ship: { name: 'Ship', does: { command: 'c' }, to: [{ stage: 'end' }] },
+  } }, { roles: BUILT_IN_ROLES, agents: [] });
+  assert.ok(parsed.ok, parsed.ok ? '' : parsed.problem);
+  let run = newRun({ id: 'r', workflow: { id: 'w', version: 1, name: 'Ship' }, def: parsed.workflow, machine: 'm', lead: 'l', project: null, input: { kind: 'session', text: '', session: 'l' } }, 0);
+  for (const [i, e] of ([{ type: 'started' }, { type: 'exit', stage: 'review', code: 1, output: '' }, { type: 'exit', stage: 'recheck', code: 0, output: '' }, { type: 'answer', stage: 'gate', to: 'end' }] as RunEvent[]).entries()) run = workflowStep(run, e, i + 1).run;
+  assert.equal(run.endedAs, 'failed');
+  assert.equal(failedAtStage(run), 'gate');
+  assert.equal(failedAtStage(run), failedEndStage(run));
+  assert.equal(runStage(run), 'Release');
+});
+
 test("a run's page is the drawn status card and Stage flow: one action, the request folded in the card, a split per visit", () => {
   const floor = source('RunFloor.tsx');
   const card = source('RunStatusCard.tsx');

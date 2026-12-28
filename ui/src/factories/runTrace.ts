@@ -8,7 +8,7 @@ import { leadOf } from '../runLinks.ts';
 import { isSessionOrigin, needsYou, runStatus } from './floorModel.ts';
 import { historyOf, type HistoryLine } from './runHistory.ts';
 
-export type MarkTone = 'done' | 'failed' | 'waiting' | 'live' | 'quiet';
+export type MarkTone = 'done' | 'warned' | 'failed' | 'waiting' | 'live' | 'quiet';
 
 /** What a recorded visit came to, as its mark says it. */
 export function stepTone(outcome: RunStep['outcome']): MarkTone {

@@ -4,13 +4,13 @@
 // computer of the account (its conversation is the account's, account-sessions.md "Archived sessions are held"); one not
 // listed here at all names the computer that ran it.
 import type { ReactNode } from 'react';
-import { ArrowUpRight, CircleCheck, CircleMinus, CircleX, Clock3, MessagesSquare, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, CircleCheck, CircleMinus, CircleX, Clock3, MessagesSquare, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { opener, openSession } from '../route.ts';
 import { useApp } from '../store.ts';
 import '../styles/run-report.css';
 
-export type ReportTone = 'done' | 'failed' | 'quiet' | 'waiting' | 'live';
-const TONE_ICON: Record<Exclude<ReportTone, 'live'>, LucideIcon> = { done: CircleCheck, failed: CircleX, waiting: Clock3, quiet: CircleMinus };
+export type ReportTone = 'done' | 'warned' | 'failed' | 'quiet' | 'waiting' | 'live';
+const TONE_ICON: Record<Exclude<ReportTone, 'live'>, LucideIcon> = { done: CircleCheck, warned: TriangleAlert, failed: CircleX, waiting: Clock3, quiet: CircleMinus };
 
 export function ReportMark({ tone, label, size = 17 }: { tone: ReportTone; label: string; size?: number }) {
   if (tone === 'live') return <span className="report-mark live" style={{ width: size, height: size }} role="img" aria-label={label}><span className="working-pulse" /></span>;

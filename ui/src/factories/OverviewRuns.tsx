@@ -14,7 +14,7 @@ import { act, call, useApp } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Section, To } from './Floor.tsx';
-import { ago, runStage } from './floorModel.ts';
+import { ago, failedOnTheWay, runStage } from './floorModel.ts';
 import { ProjectById } from './Marks.tsx';
 import { inOverviewView, isOverviewView, OVERVIEW_VIEWS, overviewRuns, type OverviewRun, type OverviewView } from './overviewRuns.ts';
 import { RunsBar } from './Queue.tsx';
@@ -64,6 +64,7 @@ const OverviewRow = memo(function OverviewRow({ row, factoryName, now, busy, che
   const resolved = useRunProject(run);
   const project = projectLabel(run, resolved);
   const stage = runStage(run);
+  const warned = kind === 'Completed' ? failedOnTheWay(run) : null;
   const about = [factoryName, run.workflow.name, kind === 'Failed' && run.reason].filter(Boolean).join(' · ');
   return <tr className={[checked && 'chosen', isNew && 'new-failure'].filter(Boolean).join(' ')}>
     <td><ListingCheckbox id={run.id} label={title} checked={checked} toggle={toggle} /></td>
@@ -72,7 +73,7 @@ const OverviewRow = memo(function OverviewRow({ row, factoryName, now, busy, che
     </To></span></td>
     <td title={project}><ProjectById id={resolved?.id ?? null} name={project} /></td>
     <td title={stage}>{stage}</td>
-    <td><span className="state"><ToneMark tone={TONE[kind]} label="" size={15} />{kind}{isNew && ' · New'}</span></td>
+    <td title={warned ?? undefined}><span className="state"><ToneMark tone={warned ? 'warned' : TONE[kind]} label={warned ?? ''} size={15} />{kind}{isNew && ' · New'}</span></td>
     <td><time>{ago(at, now)}</time>
       {isNew && <button type="button" className="secondary-button small" disabled={busy} aria-label={`Acknowledge ${title}`} onClick={() => acknowledge([run])}>Acknowledge</button>}</td>
   </tr>;

@@ -13,7 +13,7 @@ import { InboxSearch } from '../components/InboxList.tsx';
 import { ListingCheckbox, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { useApp } from '../store.ts';
 import { To } from './Floor.tsx';
-import { isRunFilter, runProject, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
+import { failedOnTheWay, isRunFilter, runProject, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
 import { RunFilterPick, RunsBar } from './Queue.tsx';
 import { projectLabel, useRunTitle } from './runTitles.ts';
 import { runMatches, runReference, whenOf } from './runWords.ts';
@@ -33,7 +33,7 @@ const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, check
   const ref = runReference(run);
   const issue = runSummaryOf(run).headline;
   const started = whenOf(run.startedAt);
-  const workflow = status === 'Finished' || status === 'Failed' ? status : `${status} · ${stage}`;
+  const workflow = status === 'Finished' ? [status, failedOnTheWay(run)].filter(Boolean).join(' · ') : status === 'Failed' ? status : `${status} · ${stage}`;
   return <tr className={checked ? 'chosen' : ''} data-run={run.id}>
     <td><ListingCheckbox id={run.id} label={title} checked={checked} toggle={toggle} /></td>
     <td><span onClickCapture={(e) => { rangeClick(e, run.id, toggle); if (!e.defaultPrevented) onOpen(run.id); }}>
@@ -44,7 +44,7 @@ const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, check
     </td>
     <td><time dateTime={new Date(run.startedAt).toISOString()}>{started}</time></td>
     <td><span className="run-result"><ReportMark tone={result.tone} label={result.words} size={15} />{result.words}</span></td>
-    <td className="run-wide-stage" title={stage}>{workflow}</td>
+    <td className="run-wide-stage" title={status === 'Finished' ? workflow : stage}>{workflow}</td>
   </tr>;
 });
 

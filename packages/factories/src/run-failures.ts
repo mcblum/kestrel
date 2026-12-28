@@ -6,7 +6,7 @@ import { endedAtOf, endingOf } from './factory-results.ts';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import type { Seen } from '@kestrel/agent-contract/core';
 
-type FailedRun = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updatedAt' | 'workflow'> & Partial<Pick<Run, 'endedAs' | 'endedAt'>>;
+type FailedRun = Pick<Run, 'id' | 'lead' | 'state' | 'at' | 'history' | 'updatedAt' | 'workflow'> & Partial<Pick<Run, 'endedAs' | 'endedAt' | 'endedWell'>>;
 
 /** The run's reference in the seen record, owned by its lead session; null without a lead. */
 export const runSeenRef = (run: Pick<Run, 'id' | 'lead'>): string | null => (run.lead ? JSON.stringify([run.lead, `run:${run.id}`]) : null);

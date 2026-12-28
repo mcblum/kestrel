@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { parseWorkflow, retargetWay, workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
-import { asRun, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { asRun, HISTORY_MAX, endedFailed, newRun, runGroup, runJson, runNotice, workflowStep, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { flowStatus } from '@kestrel/factories';
 import { requestStand } from '@kestrel/agent-contract/factories';
 import { unseenFailures } from '@kestrel/factories';
-import { endingOf } from '@kestrel/factories';
+import { endingOf, failedStages } from '@kestrel/factories';
 
 const known = { roles: BUILT_IN_ROLES, agents: [] };
 const define = (raw: Record<string, unknown>): Workflow => {
@@ -90,6 +90,49 @@ describe('command exit codes that finish successfully', () => {
       expect(problem(probe(invalid))).toContain('due.endSuccessfullyOn');
     }
     expect(problem({ name: 'W', stages: { a: { does: { role: 'build' }, prompt: 'Build.', endSuccessfullyOn: [10], to: [{ stage: 'end' }] } } })).toContain('only a command');
+  });
+});
+
+describe('a way to the end that ends the run as done', () => {
+  const reviewed = (as?: string) => define({ name: 'Fix', quiet: true, start: 'review', stages: {
+    review: { does: { command: 'review' }, retries: 0, to: [{ stage: 'recheck', when: 'Clear', on: 'pass' }, { stage: 'recheck', when: 'Fixed', on: 'fail' }] },
+    recheck: { does: { command: 'review' }, retries: 0, to: [{ stage: 'end', when: 'Done', on: 'pass', ...(as ? { as } : {}) }, { stage: 'end', when: 'Failed', on: 'fail', as: 'failed' }] },
+  } });
+  const run = (as: string | undefined, code: number) => play(start(reviewed(as)), [
+    { type: 'started' }, { type: 'exit', stage: 'review', code: 1, output: '' }, { type: 'exit', stage: 'recheck', code, output: '' },
+  ]);
+
+  it('succeeds past a stage that failed, survives being stored, and is no failure to acknowledge', () => {
+    const kept = asRun(JSON.parse(JSON.stringify(runJson(run('done', 0)))))!;
+    expect(kept).toMatchObject({ state: 'ended', endedAs: 'done', endedWell: true });
+    expect(endingOf(kept)).toBe('done');
+    expect(unseenFailures([kept], {})).toEqual([]);
+    expect(runNotice(kept)).toBeNull();
+  });
+
+  it('changes nothing for a run without it, or one that leaves by the failure way', () => {
+    expect(run(undefined, 0).endedWell).toBeUndefined();
+    expect(endingOf(run(undefined, 0))).toBe('failed');
+    expect(endingOf(run('done', 1))).toBe('failed');
+  });
+
+  it('remembers a stage that failed once its line is trimmed from the history, stored or not', () => {
+    const def = define({ name: 'Loop', start: 'check', limits: { stages: 200, minutes: 1000 }, stages: {
+      check: { does: { command: 'a' }, retries: 1, to: [{ stage: 'work', when: 'Next', on: 'pass' }] },
+      work: { does: { command: 'b' }, retries: 0, to: [{ stage: 'more', when: 'Next', on: 'pass' }] },
+      more: { does: { command: 'c' }, retries: 0, to: [{ stage: 'work', when: 'Again', on: 'pass' }, { stage: 'end', when: 'Failed', on: 'fail' }] },
+    } });
+    let long = play(start(def), [{ type: 'started' }, { type: 'exit', stage: 'check', code: 1, output: '' }, { type: 'exit', stage: 'check', code: 0, output: '' }]);
+    for (let i = 0; i < HISTORY_MAX; i++) long = workflowStep(long, { type: 'exit', stage: long.at!, code: 0, output: '' }, 200_000 + i).run;
+    expect(long.history).toHaveLength(HISTORY_MAX);
+    expect(long.history.some((line) => line.outcome === 'exited')).toBe(false);
+    expect(failedStages(long)).toEqual(['check']);
+    expect(failedStages(asRun(JSON.parse(JSON.stringify(runJson(long))))!)).toEqual(['check']);
+  });
+
+  it('forgets it when the run is reopened', () => {
+    const failed = { ...run('done', 1), endedWell: true as const };
+    expect(workflowStep(failed, { type: 'retry' }, 1_000_000).run.endedWell).toBeUndefined();
   });
 });
 

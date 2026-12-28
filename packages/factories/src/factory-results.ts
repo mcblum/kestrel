@@ -8,6 +8,7 @@
 // same factory. Nothing here calls a model. Pure and browser-safe.
 import type { AgentPart } from './agent-parts.ts';
 import type { Run, RunEnding, StageTally } from '@kestrel/agent-contract/workflows';
+import { FAILED_OUTCOMES } from '@kestrel/agent-contract/workflows';
 
 export const DAY_MS = 86_400_000;
 /** The periods the select offers, in days, as drawn: the last 28 days (the default) and the last 7. */
@@ -70,30 +71,43 @@ const median = (values: readonly number[]): number | null => {
 
 // ---- how a run ended -------------------------------------------------------------------------------------------------
 
-const FAILURE_LINES: ReadonlySet<string> = new Set(['failed', 'timed out', 'no report', 'exited', 'blocked']);
+/** Every stage a visit of the run failed at, by id, in the order they first failed; tried again and passed or not. */
+export function failedStages(run: Pick<Run, 'history'> & Partial<Pick<Run, 'failedVisits'>>): string[] {
+  // The record outlives the history's trimming; an older run has only what its history still holds.
+  return [...new Set((run.failedVisits ?? []).concat(run.history.filter((step) => FAILED_OUTCOMES.has(step.outcome)).map((step) => step.stage)))];
+}
+
+/** The stage a failure read from the history (no way said the run failed) is named by: the latest whose last visit failed, or null when none did. */
+export function failurePoint(run: Pick<Run, 'history'>): string | null {
+  const passed = new Set<string>();
+  for (const step of [...run.history].reverse()) {
+    if (passed.has(step.stage)) continue;
+    if (FAILED_OUTCOMES.has(step.outcome)) return step.stage;
+    passed.add(step.stage);
+  }
+  return null;
+}
 
 /**
  * Whether a stage's last visit failed: the run went on past a failure (by the stage's failure way) instead of trying it
  * again until it passed. A stage tried again and passed is not one.
  */
 export function leftAFailure(run: Pick<Run, 'history'>): boolean {
-  const last = new Map<string, string>();
-  for (const step of run.history) last.set(step.stage, step.outcome);
-  return [...last.values()].some((outcome) => FAILURE_LINES.has(outcome));
+  return failurePoint(run) !== null;
 }
 
 /**
  * How a run that ended or stopped came out, or null while it is under way. A run that reached the end by a way marked
  * `as: "failed"` failed, and so did one that reached it past a stage whose last visit failed (a check that failed and
- * was investigated did not pass, whether or not its workflow marks that way). Recorded on a run from 2026-12-17 on; an
+ * was investigated did not pass), unless its way to the end was marked `as: "done"` (`endedWell`). Recorded on a run from 2026-12-17 on; an
  * older stopped run is a failure when its last line is a failure at the stage it stopped at, else stopped by a person.
  */
-export function endingOf(run: Pick<Run, 'state' | 'at' | 'history'> & Partial<Pick<Run, 'endedAs'>>): RunEnding | null {
-  if (run.state === 'ended') return run.endedAs === 'failed' || leftAFailure(run) ? 'failed' : 'done';
+export function endingOf(run: Pick<Run, 'state' | 'at' | 'history'> & Partial<Pick<Run, 'endedAs' | 'endedWell'>>): RunEnding | null {
+  if (run.state === 'ended') return run.endedAs === 'failed' || (!run.endedWell && leftAFailure(run)) ? 'failed' : 'done';
   if (run.state !== 'stopped') return null;
   if (run.endedAs === 'failed' || run.endedAs === 'stopped') return run.endedAs;
   const last = run.history.at(-1);
-  return last && last.stage === run.at && FAILURE_LINES.has(last.outcome) ? 'failed' : 'stopped';
+  return last && last.stage === run.at && FAILED_OUTCOMES.has(last.outcome) ? 'failed' : 'stopped';
 }
 
 /** When a run that ended or stopped did: recorded from 2026-12-17, else its last change. */

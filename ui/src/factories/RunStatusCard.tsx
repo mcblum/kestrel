@@ -5,9 +5,9 @@
 import type { ReactNode } from 'react';
 import { Bot, ChevronDown, FileText } from 'lucide-react';
 import type { Run } from '@kestrel/agent-contract/workflows';
-import { stageKind } from '@kestrel/agent-contract/workflows';
+import { endedFailed, stageKind } from '@kestrel/agent-contract/workflows';
 import { asGatePayload, gatePayloadOf } from '@kestrel/factories';
-import { needsYou, runStage, runStatus } from './floorModel.ts';
+import { failedAtStage, failedOnTheWay, needsYou, runStage, runStatus } from './floorModel.ts';
 import { RunMark } from './RunMarks.tsx';
 import { endedInFailure, type TraceEvent } from './runTrace.ts';
 import { runResult } from './runReview.tsx';
@@ -35,8 +35,16 @@ export function simpleGateOf(run: Run) {
   return gate && !gate.form?.length && !gate.options ? gate : null;
 }
 
+/** The visit the card is about: the last one of the stage the run failed at (`runStage` names the same), else its last. */
+export function standingVisit(run: Run, events: readonly TraceEvent[]): TraceEvent | undefined {
+  const failed = failedAtStage(run);
+  return (failed ? events.findLast((e) => e.stage === failed) : undefined) ?? events.at(-1);
+}
+
 /** The run's one line: why a run stopped when no stage said so, else what the visit it stands at reported. */
 function lineOf(run: Run, last: TraceEvent | undefined): string {
+  // An explicit failure keeps its reason, which names the way that ended it; one read from the history has none.
+  if (last && !endedFailed(run) && last.stage === failedAtStage(run)) return last.headline;
   const over = run.state === 'ended' || run.state === 'stopped';
   if (over && run.reason?.trim() && !endedInFailure(run)) return run.reason.trim().split('\n')[0]!;
   return last?.headline ?? '';
@@ -68,12 +76,13 @@ export function RunStatusCard({ run, last, selection, children }: {
   const agent = useStageAgent(run, stage);
   const icon = stage ? kindOf(run, stage) : null;
   const line = lineOf(run, last);
+  const warned = failedOnTheWay(run);
   const action = statusAction(run, icon === 'gate');
   return <section className="run-status" aria-label="Run status">
     <div className="run-status-row run-status-head">
-      <RunMark status={status} failed={endedInFailure(run)} />
+      <RunMark status={status} failed={endedInFailure(run)} warned={warned} />
       <div className="run-status-what">
-        <strong role="status">{standingWords(run)} · {runStage(run)}</strong>
+        <strong role="status">{standingWords(run)} · {warned ?? runStage(run)}</strong>
         <div className="run-status-meta">
           {agent ? <span><Bot size={14} aria-hidden /><span className="muted">Stage agent</span> <b>{agent}</b></span>
             : icon && <span><StageKindIcon icon={icon} size={14} /><span className="muted">{icon === 'gate' ? 'Approval gate' : kindWords(icon)}</span></span>}

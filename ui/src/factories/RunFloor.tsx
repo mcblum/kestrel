@@ -18,7 +18,7 @@ import { Section, To } from './Floor.tsx';
 import { askedByRun, canStopRun, isSessionOrigin, decisionLabel, needsYou, runStatus, sentRequests, type RunStatus } from './floorModel.ts';
 import { stageSessions } from './runTrace.ts';
 import { flowEvents, StageFlow, type StageSelection } from './StageFlow.tsx';
-import { RunStatusCard } from './RunStatusCard.tsx';
+import { RunStatusCard, standingVisit } from './RunStatusCard.tsx';
 import { runReference, runSpan } from './runWords.ts';
 import { RunDecision } from './RunDecision.tsx';
 import { useRunProject, useRunTitle } from './runTitles.ts';
@@ -148,7 +148,7 @@ export function RunFloor({ run: w, workflow, factory, selection }: { run: Run; w
   const over = w.state === 'ended' || w.state === 'stopped';
   const askedBy = askedByRun(w);
   const scheduled = useJobRun(w);
-  const last = flowEvents(w).at(-1);
+  const last = standingVisit(w, flowEvents(w));
   return <div className="reading">
     <div className="decision run-links">
       {!over && <RunSessions run={w} />}

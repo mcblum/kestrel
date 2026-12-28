@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentPart } from './agent-parts.ts';
 import type { Run, RunEnding, StageTally } from '@kestrel/agent-contract/workflows';
-import { agentHeadlineText, agentResults, DAY_MS, durationText, endingOf, FEW_RUNS, headlineText, peerShareText, PEER_SHARE_MIN, periodLabel, periodRow, periodWindows, RESULTS_RUNS_MAX, runsEndedIn, stagesTable, untilOf, verificationOf, workflowResults } from './factory-results.ts';
+import { agentHeadlineText, agentResults, DAY_MS, durationText, endingOf, failedStages, failurePoint, FEW_RUNS, headlineText, peerShareText, PEER_SHARE_MIN, periodLabel, periodRow, periodWindows, RESULTS_RUNS_MAX, runsEndedIn, stagesTable, untilOf, verificationOf, workflowResults } from './factory-results.ts';
 
 const MIN = 60_000;
 const UNTIL = Date.UTC(2026, 11, 17);
@@ -83,6 +83,19 @@ describe('the period row and the headline', () => {
     expect(endingOf({ ...ended, history: [step('check', 'exited', 'check'), step('check', 'passed', 'end')] })).toBe('done');
     expect(endingOf({ ...ended, history: [step('check', 'passed', 'end')] })).toBe('done');
     expect(endingOf({ ...ended, endedAs: 'failed', history: [step('check', 'passed', 'end')] })).toBe('failed');
+  });
+
+  it('takes a way marked done at its word, and names the stages that failed on the way', () => {
+    const step = (stage: string, outcome: 'passed' | 'done' | 'failed', to: string | null) => ({ stage, at: 0, outcome, to, summary: '' });
+    const history = [step('fix', 'done', 'review'), step('review', 'failed', 'revise'), step('revise', 'done', 'recheck'), step('recheck', 'done', 'deploy'), step('deploy', 'passed', 'end')];
+    const ended = { state: 'ended' as const, at: null, endedAs: 'done' as const, history };
+    expect(endingOf(ended)).toBe('failed');
+    expect(endingOf({ ...ended, endedWell: true })).toBe('done');
+    expect(failurePoint(ended)).toBe('review');
+    expect(failedStages(ended)).toEqual(['review']);
+    const again = [step('check', 'failed', 'check'), step('check', 'passed', 'end')];
+    expect(failurePoint({ history: again })).toBeNull();
+    expect(failedStages({ history: again })).toEqual(['check']);
   });
 
   it('gives a rate and its change from FEW_RUNS runs, the counts below', () => {

@@ -7,7 +7,7 @@ import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type Arriva
 import { runFactoryOf } from '@kestrel/agent-contract/factories';
 import { endedFailed, failedEndStage, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/workflows';
 import { shortLineOf } from '@kestrel/agent-contract/sessions';
-import { endingOf } from '@kestrel/factories';
+import { endingOf, failedStages, failurePoint } from '@kestrel/factories';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
 import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/agent-contract/reviews';
 import { projectOn } from '@kestrel/agent-contract/delegation';
@@ -121,10 +121,27 @@ export function runTitle(run: Pick<Run, 'input' | 'workflow' | 'data' | 'lead'>,
   return stored || given || (number !== undefined ? `Pull request #${number}` : 'Pull request not opened yet');
 }
 
-/** The stage a run is at, or last was, by name. */
+/** "1 failed stage" for a run that succeeded though a stage failed on the way, tried again or dealt with after; else null. */
+export function failedOnTheWay(run: Run): string | null {
+  if (runStatus(run) !== 'Finished') return null;
+  const count = failedStages(run).length;
+  return count ? `${count} failed ${count === 1 ? 'stage' : 'stages'}` : null;
+}
+
+/**
+ * The stage an ended run failed at; null for any other run. A run its definition or a person ended as failed is at the
+ * stage that decided it, where Retry stage is (`failedEndStage`), even past an earlier failure that was dealt with. One
+ * read as failed from its history is at the stage whose last visit failed (`failurePoint`).
+ */
+export function failedAtStage(run: Run): string | null {
+  if (endedFailed(run)) return failedEndStage(run);
+  return run.state === 'ended' && runStatus(run) === 'Failed' ? failurePoint(run) : null;
+}
+
+/** The stage a run is at, or last was, by name; for one that ended as a failure, the stage it failed at. */
 export function runStage(run: Run): string {
   if (run.workflow.id === PR_WORKFLOW_ID && run.data.awaitingStart) return 'Start options';
-  const id = run.at ?? run.history.at(-1)?.stage ?? null;
+  const id = run.at ?? failedAtStage(run) ?? run.history.at(-1)?.stage ?? null;
   return (id && run.def.stages[id]?.name) || (run.state === 'ended' ? 'Done' : 'Starting');
 }
 

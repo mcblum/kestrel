@@ -80,7 +80,7 @@ export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: {
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
  * block (shared/factory-draft.ts) both say this.
  */
-export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on (the computers that may run it, in order, each by its name; Kestrel keeps which computer it is, so renaming it later changes nothing), quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end) or as "done" so it ends as a success even though a stage failed on the way (use it where the failure was dealt with, such as a review whose findings were fixed and passed by a second review stage); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on (the computers that may run it, in order, each by its name; Kestrel keeps which computer it is, so renaming it later changes nothing), quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ARTIFACTS_WORDS}`;
 
 /** The end of a run, as a transition names it. */
 export const END = 'end';
@@ -152,16 +152,18 @@ export type WayOutcome = (typeof WAY_OUTCOMES)[number];
 /**
  * How a way to the end ends the run. Left out, reaching the end is a success; `failed` ends it as a failure (Matt,
  * 2026-12-17): a failure the workflow handled (a fail way to an investigation, then the end) still ends failed, is drawn
- * so and is told even when the workflow is quiet.
+ * so and is told even when the workflow is quiet. `done` says the run succeeded whatever failed on the way (2026-12-28): a
+ * review that sent work back, fixed and passed by another review stage. Left out, a run past a stage whose last visit
+ * failed is still read as a failure (`endingOf`).
  */
-export const END_AS = ['failed'] as const;
+export const END_AS = ['failed', 'done'] as const;
 export type EndAs = (typeof END_AS)[number];
 
 export interface StageTo {
   stage: string;
   when: string;
   on?: WayOutcome;
-  /** On a way to the end: the run ends failed. */
+  /** On a way to the end: how the run ends, said outright. */
   as?: EndAs;
   /**
    * Offered only while this holds for the run's answers (shared/workflow-conditions.ts): to a session's
@@ -465,7 +467,7 @@ function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
     if (raw.on !== undefined && kind === 'gate') fail(`${at}.on`, 'a gate is answered, so it has no pass or failure: leave "on" out.');
     if (raw.if !== undefined && raw.if !== null && raw.on === 'fail') fail(`${at}.if`, 'a failure goes where it goes: only a way it passes by is offered by a condition.');
     if (raw.as !== undefined && raw.as !== null) {
-      if (!(END_AS as readonly unknown[]).includes(raw.as)) fail(`${at}.as`, 'write "failed" (the run ends as a failure), or leave "as" out.');
+      if (!(END_AS as readonly unknown[]).includes(raw.as)) fail(`${at}.as`, 'write "failed" (the run ends as a failure) or "done" (it ends as a success, whatever failed on the way), or leave "as" out.');
       if (stage !== END) fail(`${at}.as`, 'only a way to "end" says how the run ends.');
     }
     const id = `${stage}|${raw.on ?? ''}`;
@@ -489,7 +491,7 @@ function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
         decision = { ...decision, require: req.value };
       }
     }
-    return { stage, when, ...(raw.on === 'pass' || raw.on === 'fail' ? { on: raw.on } : {}), ...(raw.as === 'failed' ? { as: 'failed' as const } : {}), ...(decision ? { decision } : {}) };
+    return { stage, when, ...(raw.on === 'pass' || raw.on === 'fail' ? { on: raw.on } : {}), ...(raw.as === 'failed' || raw.as === 'done' ? { as: raw.as } : {}), ...(decision ? { decision } : {}) };
   });
 }
 
