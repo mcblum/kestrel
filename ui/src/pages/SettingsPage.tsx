@@ -43,7 +43,7 @@ import { ColoursSetting } from '../components/ColoursSetting.tsx';
 import { ShortcutsSetting } from '../components/ShortcutsSetting.tsx';
 import { PresetsSetting } from '../components/PresetsSetting.tsx';
 import { CodeReviewsSettings } from '../components/ReviewRequestsSetting.tsx';
-import { AutoRemovalSetting } from '../components/AutoRemovalSetting.tsx';
+import { AutoRemovalSetting, FailedRunKeepSetting } from '../components/AutoRemovalSetting.tsx';
 import { CleanupPolicySetting } from '../components/CleanupPolicySetting.tsx';
 import { KeepAwakeSetting } from '../components/KeepAwakeSetting.tsx';
 import { NotificationsPage, OtherComputerNotifications } from '../components/NotificationsSetting.tsx';
@@ -133,6 +133,7 @@ function Git() {
       <AutopilotSetting />
       <CleanupPolicySetting />
       <AutoRemovalSetting />
+      <FailedRunKeepSetting />
     </>
   );
 }

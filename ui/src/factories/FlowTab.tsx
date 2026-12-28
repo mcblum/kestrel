@@ -6,6 +6,7 @@ import type { Run } from '@kestrel/agent-contract/workflows';
 import { scheduleWords } from '@kestrel/agent-contract/workflows';
 import { END, STAGE_KINDS, WORKFLOW_ACTIONS, type StageKind, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
 import { Fields, Pick, type Choice } from './WorkflowFields.tsx';
+import { FailedRunKeep } from './FailedRunKeep.tsx';
 import { WorkflowStageEditor } from './WorkflowStageEditor.tsx';
 import { useRemembered } from './remembered.ts';
 import { doesLabel, stageIcon, useFactoryWork } from './workflowPageData.ts';
@@ -210,6 +211,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
         <Fields fields={def.options ?? []} set={options => set({ ...def, options: options.length ? options : undefined })} />
       </div>}
     </div>
+    {!workflow.builtIn && <FailedRunKeep def={def} set={set} locked={locked} />}
     <WorkflowScripts workflowId={workflow.id} stagesWithArtifacts={Object.values(workflow.def.stages).some((s) => (s.artifacts?.length ?? 0) > 0)} />
     <div className="wf-section"><h2>Stages <em>{entries.length}</em></h2><div className="wf-tools">
       {work.open.length > 0 && <button type="button" className="secondary-button small" aria-expanded={!!showRuns} onClick={() => setShowRuns(showRuns ? '' : 'open')}>{openRunsLabel(work.counts)}</button>}

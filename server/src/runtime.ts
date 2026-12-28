@@ -262,8 +262,8 @@ import { MergeCleanup, unpushedCommits } from './cleanup/on-merge.ts';
 import { AutoCleanup, type CleanupOutcome } from './cleanup/auto.ts';
 import { DISK_WARN_BYTES } from '@kestrel/agent-contract/computers';
 import { DiskWatch } from './cleanup/disk-watch.ts';
-import { AUTO_REMOVED_NOTICE, RECENTLY_USED_MS, staleReason, type AutoFacts } from '@kestrel/agent-contract/delegation';
-import { defersMergeRemoval, policyFor } from '@kestrel/settings';
+import { AUTO_REMOVED_NOTICE, KEPT_FOR_RETRY, RECENTLY_USED_MS, staleReason, type AutoFacts } from '@kestrel/agent-contract/delegation';
+import { defersMergeRemoval, failedRunKeepDays, policyFor } from '@kestrel/settings';
 import { sizeText } from '@kestrel/agent-contract/computers';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { NotifyPrefsStore } from './notifications/prefs.ts';
@@ -304,7 +304,7 @@ import { titleFrom } from './title.ts';
 import { appendOutput, applyToTranscript, outputLine, type TranscriptAction } from './transcript.ts';
 import type { WorktreeList } from './worktree-cleanup.ts';
 import { Refused, type Workspace } from './workspace.ts';
-import { leadElsewhere, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { keepsForRetry, leadElsewhere, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { ADMITTED_WAIT_MS, RESTART_HOLD_MS, RESTART_HOLD_REFUSAL, type QuitSession } from '@kestrel/settings';
 import { HELD_TURNS_KEY, HeldTurns, type HeldTurn } from './runtime/held-turns.ts';
 import { beginHeldLaunch } from './runtime/bring-up.ts';
@@ -1327,6 +1327,8 @@ export class SessionRuntime implements McpSessions {
       auto: () => this.cleanupPrefs.auto(),
       facts: (opts) => this.autoFacts(opts),
       remove: async (id) => {
+        // Asked again now: the run may have failed or stopped, or its keep time been extended, since the pass's look.
+        if ((await this.leadsKeptForRetry(this.now())).has(id) && !(await this.removalAsked(id))) throw new Refused(KEPT_FOR_RETRY);
         await this.checkouts.discardWorktree(id, await this.mergeDeletesBranch(id), true, true);
         this.notice(id, AUTO_REMOVED_NOTICE, 'info');
       },
@@ -2476,6 +2478,21 @@ export class SessionRuntime implements McpSessions {
    * Deletes a scheduled run's idle workspace and its guests: `deleted`; `busy` when a reply to one of them is being
    * admitted or work is queued, to try again later; `taken` when the lead took a turn of its own, never this cleanup's.
    */
+  /**
+   * Removes the clean worktree of a session that led a failed scheduled run whose keep time is up; the session, its
+   * conversation and its branch stay, and a reply checks the worktree out again. False when something keeps it for now.
+   */
+  async releaseRunWorktree(sessionId: string): Promise<boolean> {
+    try {
+      await this.checkouts.discardWorktree(sessionId, false, true, true);
+    } catch (error) {
+      if (error instanceof Refused) return false;
+      throw error;
+    }
+    this.notice(sessionId, 'Its scheduled run failed and the time to keep its worktree is up, so Kestrel removed the worktree. A reply checks it out again.', 'info');
+    return true;
+  }
+
   async deleteScheduledWorkspace(id: string, guests: string[]): Promise<'deleted' | 'busy' | 'taken'> {
     return this.asides.deleteIfIdle([id, ...guests], async () => {
       const live = this.recordOf(id);
@@ -2509,7 +2526,10 @@ export class SessionRuntime implements McpSessions {
     this.autoCleanup.start();
     this.artifactUpkeep.start();
     let last = '';
-    const offPrefs = this.cleanupPrefs.onChange(() => this.autoCleanup.soon());
+    const offPrefs = this.cleanupPrefs.onChange(() => {
+      this.autoCleanup.soon();
+      this.workflowRunner.keepTimeChanged();
+    });
     const offChanges = this.workspace.onChange(() => void this.workspace.state().then((state) => {
       const all = [...state.sessions, ...state.archived.sessions];
       this.anyRunning = all.some((s) => s.state === 'running');
@@ -2560,6 +2580,7 @@ export class SessionRuntime implements McpSessions {
     const all = [...state.sessions, ...state.archived.sessions];
     const busy = (s: { state: string }) => s.state === 'running' || s.state === 'attention';
     const leading = await this.leadsOfUnfinishedRuns();
+    const retryable = await this.leadsKeptForRetry(now);
     const policies = await this.cleanupPrefs.all();
     const out: AutoFacts[] = [];
     for (const s of all) {
@@ -2577,6 +2598,7 @@ export class SessionRuntime implements McpSessions {
         reviewOpen: Boolean(review && review.status !== 'done'),
         workflowRunning: leading.has(s.id) || this.workflowHolds.has(s.id),
         foreman: s.purpose === 'foreman',
+        keptForRetry: retryable.has(s.id),
         mergeRemoves: defersMergeRemoval(policyFor(policies, s.startedIn)),
         mergeUnfinished: s.request === 'merged' && policyFor(policies, s.startedIn).archive && !archived.has(s.id),
         ...(s.ownWorktree ? { unmerged: where ? await unmergedCommits(where.checkout, where.branch, all.find((x) => x.id === s.ownWorktree!.intoId)?.branch ?? null) : Number.NaN } : {}),
@@ -2636,6 +2658,21 @@ export class SessionRuntime implements McpSessions {
   private async leadsOfUnfinishedRuns(): Promise<Set<string>> {
     const runs = await this.workflows.runs.list();
     return this.worktreeOwners(runs.filter((r) => r.lead && r.state !== 'ended' && r.state !== 'stopped').map((r) => r.lead!));
+  }
+
+  /** The sessions whose worktree a scheduled run keeps for Retry stage: a stopped one until somebody acts on it, a failed one for its keep time. */
+  private async leadsKeptForRetry(now: number): Promise<Set<string>> {
+    const days = failedRunKeepDays(await this.cleanupPrefs.auto());
+    const runs = await this.workflows.runs.list();
+    return this.worktreeOwners(runs.filter((r) => r.lead && r.input.kind === 'schedule' && (r.state === 'stopped' || keepsForRetry(r, now, days))).map((r) => r.lead!));
+  }
+
+  /** Whether the user asked for this session's worktree to go: they marked it complete or archived it, or its merge clean-up removes it. */
+  private async removalAsked(sessionId: string): Promise<boolean> {
+    const state = await this.workspace.state();
+    if (state.archived.sessions.some((s) => s.id === sessionId)) return true;
+    const session = state.sessions.find((s) => s.id === sessionId);
+    return Boolean(session?.markedComplete) || (session?.request === 'merged' && defersMergeRemoval(policyFor(await this.cleanupPrefs.all(), session.startedIn)));
   }
 
   /** The sessions owning the worktrees these sessions work in: a guest's host, else the session itself. */

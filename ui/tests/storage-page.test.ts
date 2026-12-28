@@ -26,7 +26,7 @@ test('Storage draws the approved page: one computer mark, one filter toolbar, on
     const { StorageView } = await vite.ssrLoadModule('/src/components/StoragePage.tsx');
     const { putResource } = await vite.ssrLoadModule('/src/store.ts');
     const { ready } = await vite.ssrLoadModule('@kestrel/agent-contract/core');
-    const policy = { policies: {}, auto: { node: true, desktop: false, idleDays: 14 } };
+    const policy = { policies: {}, auto: { node: true, desktop: false, idle: true, idleDays: 14 } };
     putResource('/api/cleanup-policy', ready(policy));
     globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes('/api/cleanup-policy') ? Response.json(policy) : Response.json({}, { status: 404 })) as typeof fetch;
     const w = window as unknown as Record<string, unknown>;
@@ -86,8 +86,8 @@ test('Storage draws the approved page: one computer mark, one filter toolbar, on
     assert.equal(localStorage.getItem('storage-filters:here'), '');
 
     // The account's policy, stated, with the way to change it.
-    assert.match(document.querySelector('.storage-policy')!.textContent!, /Off on desktops · On for worker nodes/);
-    assert.match(document.querySelector('.storage-policy')!.textContent!, /archive or 14 idle days/);
+    assert.match(document.querySelector('.storage-policy')!.textContent!, /desktops off, worker nodes on/);
+    assert.match(document.querySelector('.storage-policy')!.textContent!, /removed after 14 idle days/);
     assert.equal(document.querySelector('.storage-policy button')?.textContent, 'Edit policy in Git');
 
     // Another computer: its own filters, no reminder threshold (it is this computer's).
@@ -100,9 +100,10 @@ test('Storage draws the approved page: one computer mark, one filter toolbar, on
 test('the policy line says each switch and the idle days', async () => {
   await withDesktopDOM(async (vite) => {
     const { autoRemovalText } = await vite.ssrLoadModule('/src/components/StorageCleanup.tsx');
-    assert.deepEqual(autoRemovalText({ node: false, desktop: true, idleDays: 1 }), {
-      line: 'On on desktops · Off for worker nodes',
-      detail: 'Remove safe worktrees after merge, completion, archive or 1 idle day.',
+    assert.deepEqual(autoRemovalText({ node: false, desktop: true, idle: true, idleDays: 1 }), {
+      line: 'Clean worktrees are removed after 1 idle day',
+      detail: 'Always after completion or archive. After a merge or when the disk is low: desktops on, worker nodes off.',
     });
+    assert.equal(autoRemovalText({ node: true, desktop: false, idle: false, idleDays: 7 }).line, 'Idle worktrees are kept');
   });
 });

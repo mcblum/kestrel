@@ -11,3 +11,5 @@ export * from './run-lead.ts';
 export * from './job-schedule.ts';
 export * from './command-secrets.ts';
 export * from './command-artifacts.ts';
+export * from './failed-run-days.ts';
+export * from './failed-run-keep.ts';

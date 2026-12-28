@@ -5,7 +5,7 @@ import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows
 import { answerWords } from '@kestrel/agent-contract/workflows';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/sessions';
 import { runFactoryOf } from '@kestrel/agent-contract/factories';
-import { endedFailed, failedEndStage, firstLine, isRunningNow, leftOutLine, runGroup, type Run } from '@kestrel/agent-contract/workflows';
+import { endedFailed, FAILED_RUN_DAYS_DEFAULT, failedEndStage, firstLine, isRunningNow, leftOutLine, retryClosed, runGroup, type Run } from '@kestrel/agent-contract/workflows';
 import { shortLineOf } from '@kestrel/agent-contract/sessions';
 import { endingOf, failedStages, failurePoint } from '@kestrel/factories';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
@@ -63,13 +63,14 @@ export function runStatus(run: Run): RunStatus {
 /**
  * The action available from the Runs listing for a run, on any computer of the account: the control is carried to the
  * computer that runs it (`controlRun`). Matt, 2026-12-20: no control of a run is only for the computer that holds it.
+ * A failed scheduled run whose worktree is kept no longer has no Retry stage; `failedRunDays`: the account's keep time.
  */
-export function listingControl(run: Run): 'pause' | 'resume' | 'retry' | undefined {
+export function listingControl(run: Run, failedRunDays = FAILED_RUN_DAYS_DEFAULT, now = Date.now()): 'pause' | 'resume' | 'retry' | undefined {
   if (isBuiltInWorkflow(run.workflow.id)) return;
   const status = runStatus(run);
   if (status === 'Running') return 'pause';
   if (status === 'Paused') return 'resume';
-  if (status === 'Stopped' || failedEndStage(run)) return 'retry';
+  if (status === 'Stopped' || (failedEndStage(run) && !retryClosed(run, now, failedRunDays))) return 'retry';
 }
 
 /**

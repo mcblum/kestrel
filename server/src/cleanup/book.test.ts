@@ -31,7 +31,7 @@ describe('the clean-up prefs over the account book', () => {
     expect(await prefs.set('p1', NO_CLEANUP)).toEqual({ [GLOBAL_POLICY]: ALL, p1: NO_CLEANUP });
     expect(await prefs.set('plain', NO_CLEANUP)).toEqual({ [GLOBAL_POLICY]: ALL, p1: NO_CLEANUP, plain: NO_CLEANUP });
     expect(await prefs.set('p1', null)).toEqual({ [GLOBAL_POLICY]: ALL, plain: NO_CLEANUP });
-    expect(await prefs.auto()).toEqual({ node: true, desktop: false, idleDays: 7 });
-    expect(await prefs.setAuto({ kind: 'app', on: true, idleDays: 14 })).toEqual({ node: true, desktop: true, idleDays: 14 });
+    expect(await prefs.auto()).toEqual({ node: true, desktop: false, idle: true, idleDays: 7, failedRuns: true, failedRunDays: 7 });
+    expect(await prefs.setAuto({ kind: 'app', on: true, idleDays: 14 })).toEqual({ node: true, desktop: true, idle: true, idleDays: 14, failedRuns: true, failedRunDays: 7 });
   });
 });

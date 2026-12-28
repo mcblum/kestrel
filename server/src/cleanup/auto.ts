@@ -110,11 +110,11 @@ export class AutoCleanup {
   private async pass(ask: CleanupAsk): Promise<CleanupOutcome> {
     const auto = await this.deps.auto();
     // With this computer's switch off, what the user asked for still goes (a Complete, an Archive, a merge clean-up's
-    // removal); idle days and a low disk take nothing (Matt, 2026-12-20).
+    // removal), and a low disk takes nothing (Matt, 2026-12-20). Idle days have their own switch, on every computer (Matt, 2026-12-28).
     const off = !ask.force && !autoRemovalOn(auto, this.deps.kind);
     const ignoreIdle = ask.ignoreIdle && !off;
     const facts = await this.deps.facts({ idleDays: auto.idleDays, ignoreIdle });
-    const plan = autoRemovalOf(facts, auto.idleDays, this.deps.now(), { ignoreIdle, askedOnly: off });
+    const plan = autoRemovalOf(facts, auto.idleDays, this.deps.now(), { ignoreIdle, askedOnly: off, idle: ask.force || auto.idle });
     if (ask.dryRun) return { ...NOTHING, off, removed: plan.remove, kept: plan.kept };
     const before = this.deps.freeBytes();
     const removed: string[] = [];

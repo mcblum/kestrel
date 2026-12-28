@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, unlinkSync, mkdtempSync, realpathSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXPIRED_RELEASE_RETRY_MS, RETRY_WORKSPACE_GONE, RETRY_WORKSPACE_KEEP_MS } from '../workflows/runner.ts';
+import { EXPIRED_RELEASE_RETRY_MS, RETRY_WORKSPACE_GONE } from '../workflows/runner.ts';
 import { addFolder, setDefaultFolder } from '../project-store.ts';
 import { sqlitePersistence } from '../persistence/sqlite.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
@@ -23,11 +23,12 @@ import { arrivalId, type ArrivalRecord } from '@kestrel/agent-contract/sessions'
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import { FOREMAN_KIND, choiceButton, ANSWER_BUTTON } from '@kestrel/factories';
 import { linkComputers } from './test-link.ts';
+import { KEPT_FOR_RETRY } from '@kestrel/agent-contract/delegation';
 import { sessionTickets } from '../tickets/session.ts';
 import { fakeTicketSource } from '../tickets/sources/fake.ts';
 import { TicketStore } from '../tickets/store.ts';
 import { syncTickets } from '../tickets/sync.ts';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import { FAILED_RUN_DAYS_DEFAULT, type Run } from '@kestrel/agent-contract/workflows';
 import { factoriesRoute } from './routes.ts';
 import type { WhoDoesWhat } from '@kestrel/agent-contract';
 import { FakeAgents, type Quiescent, type Turn, whenQuiet } from '../test-agent.ts';
@@ -36,6 +37,9 @@ import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
 import { turnFactoriesOn } from '../test-factories.ts';
+
+/** The default time a failed scheduled run keeps its worktree. */
+const RETRY_WORKSPACE_KEEP_MS = FAILED_RUN_DAYS_DEFAULT * 24 * 60 * 60 * 1000;
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -964,6 +968,252 @@ ${mode === 'login' ? `. "${profile}"
     void (w.runtime.workflowRunner as unknown as { runner: { run(): Promise<void> } }).runner.run();
     await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'workspace released when its time was up');
     await expect(w.runtime.workflowRunner.control(run.id, { type: 'retry' })).rejects.toThrow(RETRY_WORKSPACE_GONE);
+  });
+
+  const failing = (more: Record<string, unknown> = {}) => ({
+    ...oneStage('Probe'), quiet: true, ...more,
+    stages: { build: { does: { command: 'echo Finding > "$KESTREL_REPORT_FILE"; exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'end', on: 'fail', when: 'Failed', as: 'failed' }] } },
+  });
+  const probe = (w: Awaited<ReturnType<typeof world>>, workflow: string) => w.runtime.workflowRunner.startArrival(
+    { factory: w.factory, kind: 'schedule', text: 'Probe', key: 'probe', from: 'schedule', data: {}, id: 'probe' }, { workflow, project: DESKTOP }, null);
+
+  it('keeps no worktree of a failed scheduled run whose workflow keeps none, once its report is saved, and refuses Retry stage', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, failing({ keepFailedRunDays: 0 }), w.factory);
+    const run = await probe(w, id);
+    const lead = (await w.workspace.state()).sessions.find((s) => s.id === run.lead)!;
+    await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'the worktree went with the run');
+    expect(existsSync(lead.worktreePath!)).toBe(false);
+    const [ended] = await w.runs();
+    expect(ended).toMatchObject({ state: 'ended', endedAs: 'failed' });
+    const [record] = await w.runtime.artifacts.list();
+    expect((await w.runtime.artifacts.read(record!, record!.versions[0]!)).toString()).toContain('Finding');
+    await expect(w.runtime.workflowRunner.control(run.id, { type: 'retry' })).rejects.toThrow(RETRY_WORKSPACE_GONE);
+    expect((await w.runs())[0]).toEqual(ended);
+  });
+
+  it('keeps the worktree when the report of a workflow that keeps none could not be saved', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, failing({ keepFailedRunDays: 0 }), w.factory);
+    const save = vi.spyOn(w.runtime.artifacts, 'save').mockRejectedValue(new Error('disk full'));
+    const run = await probe(w, id);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended' && save.mock.calls.length > 1, 'both saves failed');
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    save.mockRestore();
+    const real = Date.now.bind(Date);
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + EXPIRED_RELEASE_RETRY_MS + 1000);
+    try {
+      w.runtime.workflowRunner.keepTimeChanged();
+      await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'released once the report was saved');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await w.runtime.artifacts.list()).toHaveLength(1);
+  });
+
+  it('follows the account’s time where the workflow does not say, as soon as it changes, and the workflow’s own before it', async () => {
+    const w = await world();
+    const follows = await w.runtime.workflows.save(null, failing(), w.factory);
+    const run = await probe(w, follows.id);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    const own = await w.runtime.workflows.save(null, { ...failing({ keepFailedRunDays: 3 }), name: 'Kept' }, w.factory);
+    const kept = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'schedule', text: 'Probe', key: 'kept', from: 'schedule', data: {}, id: 'kept' }, { workflow: own.id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs()).every((r) => r.state === 'ended'), 'both ended');
+    // Switched off, it is kept however old it is; switched on again, the days count.
+    await w.runtime.cleanupPrefs.setAuto({ failedRuns: false });
+    const first = (await w.runs()).find((r) => r.id === run.id)!;
+    await w.workspace.runs.put({ ...first, endedAt: first.endedAt! - 400 * 24 * 60 * 60 * 1000 });
+    await (w.runtime.workflowRunner as unknown as { runner: { run(): Promise<void> } }).runner.run();
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    await w.runtime.cleanupPrefs.setAuto({ failedRuns: true, failedRunDays: 0 });
+    w.runtime.workflowRunner.keepTimeChanged();
+    await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'the account keeps none');
+    expect(await w.workspace.storedDetail(kept.lead!)).toBeTruthy();
+  });
+
+  /** A run whose only stage is a session, which so leads it. */
+  const agentFirst = (more: Record<string, unknown> = {}) => ({
+    ...oneStage('Agent probe'), quiet: true, ...more,
+    stages: { build: { does: { role: 'build' }, prompt: 'Check.', to: [{ stage: 'end', when: 'Passed', on: 'pass' }, { stage: 'end', when: 'Failed', on: 'fail', as: 'failed' }] } },
+  });
+  type Pass = { runner: { run(): Promise<void> }; expiredRetryAt: Map<string, number> };
+  const inside = (w: Awaited<ReturnType<typeof world>>) => w.runtime.workflowRunner as unknown as Pass;
+  const later = async (ms: number, work: () => Promise<void>) => {
+    const real = Date.now.bind(Date);
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + ms);
+    try { await work(); } finally { spy.mockRestore(); }
+  };
+  /** Origin has what the repository's branches are cut from, so a checkout with nothing new in it is safe to remove. */
+  const pushed = (w: Awaited<ReturnType<typeof world>>) => execFileSync('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: w.desktop.folders[0]!.path });
+  /** The clean-up reads the runtime's own clock. */
+  const idleFor = (w: Awaited<ReturnType<typeof world>>, ms: number) => { (w.runtime as unknown as { now: () => number }).now = () => Date.now() + ms; };
+
+  it('removes only the clean worktree of a session that led a failed scheduled run keeping none, with idle removal off', async () => {
+    const w = await world();
+    pushed(w);
+    await w.runtime.cleanupPrefs.setAuto({ idle: false });
+    const { id } = await w.runtime.workflows.save(null, agentFirst({ keepFailedRunDays: 0 }), w.factory);
+    // Held back at first: the agent left a file that is not committed.
+    let path = '';
+    w.codex.script = async (turn) => {
+      path = turn.options.directory;
+      writeFileSync(join(path, 'left.txt'), 'x');
+      await turn.options.tools.stageReport({ outcome: 'failed', headline: 'Broken', summary: 'It is broken.' });
+    };
+    const run = await probe(w, id);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const [ended] = await w.runs();
+    const sent = ended!.lead;
+    expect(ended).toMatchObject({ endedAs: 'failed', stages: { build: { session: sent } } });
+    await later(EXPIRED_RELEASE_RETRY_MS + 1000, () => inside(w).runner.run());
+    expect(existsSync(path)).toBe(true);
+    // Once that is gone, the next look removes the folder and nothing else.
+    unlinkSync(join(path, 'left.txt'));
+    await later(2 * EXPIRED_RELEASE_RETRY_MS + 5000, () => inside(w).runner.run());
+    expect(existsSync(path)).toBe(false);
+    const after = (await w.workspace.state()).sessions.find((s) => s.id === sent)!;
+    expect(after.worktreeRemoved).toBe(path);
+    expect((await w.workspace.storedDetail(sent!))?.messages.length).toBeGreaterThan(0);
+    await expect(w.runtime.workflowRunner.control(run.id, { type: 'retry' })).rejects.toThrow(RETRY_WORKSPACE_GONE);
+  });
+
+  it('releases the worktree of a failed agent-led run that called a workflow which succeeded', async () => {
+    const w = await world();
+    pushed(w);
+    await w.runtime.cleanupPrefs.setAuto({ idle: false });
+    const child = await w.runtime.workflows.save(null, { ...oneStage('Child'), quiet: true, stages: { build: { does: { command: 'true' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }] } } }, w.factory);
+    const parent = await w.runtime.workflows.save(null, {
+      ...agentFirst({ keepFailedRunDays: 0 }), stages: {
+        build: { does: { role: 'build' }, prompt: 'Check.', to: [{ stage: 'call', when: 'Next' }] },
+        call: { does: { workflow: child.id }, to: [{ stage: 'last', on: 'pass', when: 'OK' }] },
+        last: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'end', on: 'fail', when: 'Failed', as: 'failed' }] },
+      },
+    }, w.factory);
+    w.codex.script = async (turn) => { await turn.options.tools.stageReport({ outcome: 'done', to: 'call', headline: 'Built', summary: 'Built.' }); };
+    await probe(w, parent.id);
+    await quiet(async () => (await w.runs()).length === 2 && (await w.runs()).every((r) => r.state === 'ended'), 'both runs ended');
+    const [a, b] = await w.runs();
+    expect(a!.lead).toBe(b!.lead);
+    expect([a!.endedAs, b!.endedAs].sort()).toEqual(['done', 'failed']);
+    await later(EXPIRED_RELEASE_RETRY_MS + 1000, () => inside(w).runner.run());
+    expect((await w.workspace.state()).sessions.find((s) => s.id === a!.lead)?.worktreeRemoved).toBeTruthy();
+  });
+
+  it('arms a retry when a successful child finishes after the failed agent-led run it shares a worktree with', async () => {
+    const w = await world();
+    pushed(w);
+    await w.runtime.cleanupPrefs.setAuto({ idle: false });
+    const go = join(w.dataDir, 'go');
+    const child = await w.runtime.workflows.save(null, { ...oneStage('Child'), quiet: true, stages: { build: { does: { command: `while [ ! -f '${go}' ]; do sleep 0.05; done` }, to: [{ stage: 'end', on: 'pass', when: 'OK' }] } } }, w.factory);
+    const parent = await w.runtime.workflows.save(null, {
+      ...agentFirst({ keepFailedRunDays: 0 }), stages: {
+        build: { does: { role: 'build' }, prompt: 'Check.', to: [{ stage: 'call', when: 'Next' }] },
+        call: { does: { workflow: child.id, waits: false }, to: [{ stage: 'last', on: 'pass', when: 'OK' }] },
+        last: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }, { stage: 'end', on: 'fail', when: 'Failed', as: 'failed' }] },
+      },
+    }, w.factory);
+    w.codex.script = async (turn) => { await turn.options.tools.stageReport({ outcome: 'done', to: 'call', headline: 'Built', summary: 'Built.' }); };
+    const run = await probe(w, parent.id);
+    const stateOf = async (own: boolean) => (await w.runs()).find((r) => (r.id === run.id) === own)?.state;
+    await vi.waitFor(async () => expect([await stateOf(true), await stateOf(false)]).toEqual(['ended', 'running']), 10_000);
+    const lead = (await w.runs())[0]!.lead!;
+    const armed = vi.spyOn(inside(w).runner as unknown as { later(ms: number, ...rest: unknown[]): void }, 'later');
+    writeFileSync(go, '');
+    await quiet(async () => (await stateOf(false)) === 'ended', 'the child ended last');
+    // Nothing else starts a pass: the runner's own timer comes back for it.
+    expect(inside(w).expiredRetryAt.has(lead)).toBe(true);
+    const wait = armed.mock.calls.at(-1)![0];
+    expect(wait).toBeGreaterThan(0);
+    expect(wait).toBeLessThanOrEqual(EXPIRED_RELEASE_RETRY_MS);
+    await later(EXPIRED_RELEASE_RETRY_MS + 1000, () => inside(w).runner.run());
+    expect((await w.workspace.state()).sessions.find((s) => s.id === lead)?.worktreeRemoved).toBeTruthy();
+  });
+
+  it('releases a workspace two failed runs share when the later one’s time is up, with no other run ending', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, failing({ keepFailedRunDays: 1 }), w.factory);
+    const run = await probe(w, id);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const [first] = await w.runs();
+    await w.workspace.runs.put({ ...first!, id: 'shares-the-lead', def: { ...first!.def, keepFailedRunDays: 7 } });
+    const day = 24 * 60 * 60 * 1000;
+    await later(2 * day, () => inside(w).runner.run());
+    expect(await w.workspace.storedDetail(run.lead!)).toBeTruthy();
+    await later(8 * day, async () => {
+      await inside(w).runner.run();
+      await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'released when the last one was over');
+    });
+  });
+
+  it('leaves the worktree of a session that led a failed scheduled run once a person has taken it up', async () => {
+    const w = await world();
+    pushed(w);
+    const { id } = await w.runtime.workflows.save(null, agentFirst(), w.factory);
+    w.codex.script = async (turn) => { if (!turn.text.includes('Thanks')) await turn.options.tools.stageReport({ outcome: 'failed', headline: 'Broken', summary: 'It is broken.' }); };
+    await probe(w, id);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const lead = (await w.runs())[0]!.lead!;
+    await w.runtime.reply(lead, 'Thanks, I will look.');
+    await quiet(async () => (await w.workspace.state()).sessions.find((s) => s.id === lead)?.state === 'done', 'the reply ended');
+    await w.runtime.cleanupPrefs.setAuto({ failedRunDays: 0 });
+    await inside(w).runner.run();
+    expect(existsSync((await w.workspace.state()).sessions.find((s) => s.id === lead)!.worktreePath!)).toBe(true);
+  });
+
+  it('keeps the worktree of a stopped scheduled run past the idle days and on a low disk, and retries in it', async () => {
+    const w = await world();
+    pushed(w);
+    const { id } = await w.runtime.workflows.save(null, { ...oneStage('Stops'), quiet: true, stages: { build: { does: { command: 'test -f go' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }] } } }, w.factory);
+    const run = await probe(w, id);
+    await quiet(async () => (await w.runs())[0]?.state === 'stopped', 'the run stopped');
+    const path = (await w.workspace.state()).sessions.find((s) => s.id === run.lead)!.worktreePath!;
+    idleFor(w, 8 * 24 * 60 * 60 * 1000);
+    for (const ignoreIdle of [false, true]) {
+      const outcome = await w.runtime.autoCleanup.now({ ignoreIdle, force: ignoreIdle, untilFree: false });
+      expect(outcome.removed).not.toContain(run.lead);
+      expect(outcome.kept.find((k) => k.sessionId === run.lead)?.why).toBe(KEPT_FOR_RETRY);
+    }
+    expect(existsSync(path)).toBe(true);
+    writeFileSync(join(path, 'go'), '');
+    await w.runtime.workflowRunner.control(run.id, { type: 'retry' });
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the retry finished it');
+    expect((await w.runs())[0]).toMatchObject({ endedAs: 'done' });
+  });
+
+  it('checks a removed worktree out again when a stopped run started by hand is retried', async () => {
+    const w = await world();
+    pushed(w);
+    const { id } = await w.runtime.workflows.save(null, { ...oneStage('Stops'), stages: { build: { does: { command: 'exit 1' }, to: [{ stage: 'end', on: 'pass', when: 'OK' }] } } }, w.factory);
+    const run = await w.runtime.workflowRunner.startArrival({ factory: w.factory, kind: 'you', text: 'Go', key: 'go', from: 'you', data: {}, id: 'go' }, { workflow: id, project: DESKTOP }, null);
+    await quiet(async () => (await w.runs())[0]?.state === 'stopped', 'the run stopped');
+    const path = (await w.workspace.state()).sessions.find((s) => s.id === run.lead)!.worktreePath!;
+    idleFor(w, 8 * 24 * 60 * 60 * 1000);
+    await w.runtime.autoCleanup.now({ ignoreIdle: false, force: false, untilFree: false });
+    expect(existsSync(path)).toBe(false);
+    await w.runtime.workflowRunner.control(run.id, { type: 'retry' });
+    await quiet(async () => (await w.runs())[0]?.state === 'stopped' && (await w.runs())[0]!.history.length > 1, 'the stage ran again');
+    expect(existsSync(path)).toBe(true);
+    expect((await w.runs())[0]!.reason).not.toMatch(/no working folder/);
+  });
+
+  it('forgets a pending release once the worktree is kept again, so the runner does not wake for it', async () => {
+    const w = await world();
+    const { id } = await w.runtime.workflows.save(null, failing(), w.factory);
+    const run = await probe(w, id);
+    await quiet(async () => (await w.runs())[0]?.state === 'ended', 'the run ended as failed');
+    const save = vi.spyOn(w.runtime.artifacts, 'named').mockRejectedValue(new Error('disk full'));
+    await w.runtime.cleanupPrefs.setAuto({ failedRunDays: 0 });
+    await inside(w).runner.run();
+    expect([...inside(w).expiredRetryAt.keys()]).toEqual([run.lead]);
+    await w.runtime.cleanupPrefs.setAuto({ failedRuns: false });
+    await later(EXPIRED_RELEASE_RETRY_MS + 1000, () => inside(w).runner.run());
+    expect(inside(w).expiredRetryAt.size).toBe(0);
+    save.mockRestore();
+    // Expired again later, it is released.
+    await w.runtime.cleanupPrefs.setAuto({ failedRuns: true });
+    await inside(w).runner.run();
+    await quiet(async () => !(await w.workspace.storedDetail(run.lead!)), 'released once its time counts again');
   });
 
   it('tries again to release an expired workspace a working guest held, once the guest is idle, with no other run ending', async () => {

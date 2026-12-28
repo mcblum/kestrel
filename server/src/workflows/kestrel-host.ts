@@ -15,6 +15,7 @@ import { folderOf } from '@kestrel/agent-contract/projects';
 import { commandScratch } from './command-files.ts';
 import { runScript } from '../project-scripts/run.ts';
 import { Refused } from '@kestrel/agent-contract/core';
+import { failedRunKeepDays } from '@kestrel/settings';
 import type { SessionRuntime } from '../runtime.ts';
 import { requestCardHome } from '@kestrel/code-review';
 import { TICKET_KIND } from '../suggestions/ticket-kind.ts';
@@ -134,11 +135,14 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
     },
     finishScheduledWorkspace: (lead, runs) => finishScheduledWorkspace(rt, ws, lead, runs),
     saveFindings: (run) => saveFindings(rt, run),
+    failedRunDays: async () => failedRunKeepDays(await rt.cleanupPrefs.auto()),
     prepareLead: async (run) => {
       const state = await ws.state();
       const lead = state.sessions.find((s) => s.id === run.lead);
       if (lead && (run.input.kind === 'session' || (lead.purpose !== 'foreman' && lead.startedIn === run.project))) {
         await rt.recordOf(lead.id)?.launching;
+        // One Kestrel removed because its work was safe elsewhere is checked out again first (worker-nodes.md 17.3), as for a reply.
+        await rt.restoreWorktree(lead.hostId ?? lead.id);
         if (!(await workingFolder(lead.id, true))) {
           const session = (await ws.state()).sessions.find((s) => s.id === lead.id);
           throw new Refused(session?.state === 'attention' && session.note ? session.note : 'The lead has no working folder. Restore its worktree or start the run from a session with a project folder.');
@@ -146,10 +150,10 @@ export function kestrelWorkflowHost(rt: SessionRuntime, ws: Workspace, machine: 
         return { lead: lead.id };
       }
       // A lead is never replaced: a fresh checkout would leave behind what its branch holds. One only archived is restored
-      // first; a scheduled run that ended as failed keeps its workspace for a while (runner.ts `RETRY_WORKSPACE_KEEP_MS`).
+      // first; a scheduled run that ended as failed keeps its workspace for a while (`failedRunKeptUntil`).
       const archived = run.lead && !lead ? state.archived.sessions.some((s) => s.id === run.lead) : false;
       if (archived) throw new Refused('The run’s lead is archived. Restore it, then retry the stage.');
-      if (run.lead && !lead) throw new Refused('The run’s workspace is gone (a scheduled run that failed keeps it for 7 days). Start the run again.');
+      if (run.lead && !lead) throw new Refused('The run’s workspace is gone (a scheduled run that failed keeps it only for a while). Start the run again.');
       if (!run.project) throw new Refused('Choose a project with a folder before starting this workflow.');
       // Held from before its worktree exists, so the clean-up never sees the new checkout unclaimed; the runner lets go
       // once the run is stored with this lead.

@@ -92,6 +92,8 @@
 }
 .wf-form label { display: grid; gap: 4px; min-width: 0; }
 .wf-form .wf-check { display: flex; align-items: center; }
+.wf-form .wf-check-days { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wf-form .wf-check-days .wf-days { width: 72px; }
 .wf-error { color: light-dark(#9b2929, #ffa69e); margin: 8px 0; }
 .wf-stage:has(.wf-error) { border-color: light-dark(#be5959, #ad605a); }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
-import { arriving, autoOfBook, autoRemovalOn, bookScopeOf, DEFAULT_AUTO_REMOVAL, fieldsOfPolicy, idleDaysProblem, localPolicies, migrationOf, policiesOfBook, travelling } from './account-cleanup.ts';
+import { arriving, autoOfBook, autoRemovalOn, bookScopeOf, DEFAULT_AUTO_REMOVAL, failedRunKeepDays, fieldsOfPolicy, idleDaysProblem, localPolicies, migrationOf, policiesOfBook, travelling } from './account-cleanup.ts';
 import { GLOBAL_POLICY, NO_CLEANUP, type CleanupPolicy } from './cleanup-policy.ts';
 
 const ALL: CleanupPolicy = { archive: true, removeWorktree: true, deleteBranch: true };
@@ -24,8 +24,18 @@ describe('the clean-up book', () => {
     expect(autoOfBook({})).toEqual(DEFAULT_AUTO_REMOVAL);
     expect(autoRemovalOn(autoOfBook({}), 'node')).toBe(true);
     expect(autoRemovalOn(autoOfBook({}), 'app')).toBe(false);
-    expect(autoOfBook(book({ 'auto|node': false, 'auto|desktop': true, idleDays: 30 }))).toEqual({ node: false, desktop: true, idleDays: 30 });
+    expect(autoOfBook(book({ 'auto|node': false, 'auto|desktop': true, idleDays: 30 }))).toEqual({ node: false, desktop: true, idle: false, idleDays: 30, failedRuns: true, failedRunDays: 7 });
     expect(autoOfBook(book({ idleDays: 500 })).idleDays).toBe(7);
+    expect(autoOfBook(book({ failedRunDays: 0 })).failedRunDays).toBe(0);
+    expect(autoOfBook(book({ failedRunDays: 91 })).failedRunDays).toBe(7);
+    expect(travelling(book({ failedRunDays: 0 }), new Set()).failedRunDays?.[1]).toBe(0);
+    // Idle removal is on for every computer, unless the removal was turned off by hand before it had a switch of its own.
+    expect(autoOfBook({}).idle).toBe(true);
+    expect(autoOfBook(book({ 'auto|desktop': false })).idle).toBe(false);
+    expect(autoOfBook(book({ 'auto|node': false, idle: true })).idle).toBe(true);
+    expect(failedRunKeepDays(autoOfBook({}))).toBe(7);
+    expect(failedRunKeepDays(autoOfBook(book({ failedRuns: false, failedRunDays: 3 })))).toBe(Infinity);
+    expect(Object.keys(travelling(book({ idle: false, failedRuns: false }), new Set())).sort()).toEqual(['failedRuns', 'idle']);
     expect(idleDaysProblem(0)).toMatch(/1 to 90/);
     expect(idleDaysProblem(1.5)).toMatch(/whole number/);
     expect(idleDaysProblem(90)).toBeNull();

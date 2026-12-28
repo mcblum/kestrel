@@ -14,7 +14,7 @@ export const CLEANUP_PATH = '/api/cleanup-policy';
 export type CleanupAnswer = { policies: PolicyByScope; auto: AutoRemoval };
 export const asCleanup = (raw: unknown): Sourced<CleanupAnswer> => {
   const answer = raw as Partial<CleanupAnswer>;
-  return ready({ policies: answer.policies ?? {}, auto: answer.auto ?? DEFAULT_AUTO_REMOVAL });
+  return ready({ policies: answer.policies ?? {}, auto: { ...DEFAULT_AUTO_REMOVAL, ...answer.auto } });
 };
 
 const HELP = (

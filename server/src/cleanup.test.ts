@@ -246,7 +246,7 @@ describe('a session whose pull request is merged', () => {
     expect(existsSync(join(worktree, 'fix.txt'))).toBe(true);
   });
 
-  it('a merged session whose policy keeps its worktree is not taken where the switch is off, however long it sits', async () => {
+  it('a merged session whose policy keeps its worktree is not taken for the merge where the switch is off, only once it is idle', async () => {
     const { runtime, commit, merge, worktree, clock, clean } = await world();
     await runtime.cleanupPrefs.set(GLOBAL_POLICY, { archive: false, removeWorktree: false, deleteBranch: false });
     commit(true);
@@ -254,6 +254,12 @@ describe('a session whose pull request is merged', () => {
     clock.at += 3 * 24 * 60 * 60 * 1000;
     expect((await clean()).removed).toEqual([]);
     expect(existsSync(worktree)).toBe(true);
+    clock.at += 5 * 24 * 60 * 60 * 1000;
+    await runtime.cleanupPrefs.setAuto({ idle: false });
+    expect((await clean()).removed).toEqual([]);
+    await runtime.cleanupPrefs.setAuto({ idle: true });
+    expect((await clean()).removed).toHaveLength(1);
+    expect(existsSync(worktree)).toBe(false);
   });
 
   it('is left alone until a policy is set', async () => {
@@ -331,7 +337,7 @@ describe('a session whose pull request is merged', () => {
     const workspace = { state: async () => ({ projects: [{ id: project.id }] }) } as never;
     const prefs = new CleanupPrefs();
     const route = (method: string, body: Record<string, unknown> = {}) => cleanupPolicyRoute(['api', 'cleanup-policy'], method, async () => body, workspace, prefs);
-    expect(await route('GET')).toEqual({ status: 200, body: { policies: {}, auto: { node: true, desktop: false, idleDays: 7 } } });
+    expect(await route('GET')).toEqual({ status: 200, body: { policies: {}, auto: { node: true, desktop: false, idle: true, idleDays: 7, failedRuns: true, failedRunDays: 7 } } });
     expect(await route('PUT', { scope: 'nope', policy: ALL })).toEqual({ status: 400, body: { error: 'No such project.' } });
     expect(await route('PUT', { scope: GLOBAL_POLICY, policy: { archive: true, removeWorktree: false, deleteBranch: true } })).toMatchObject({ status: 400 });
     expect(await route('PUT', { scope: GLOBAL_POLICY, policy: ALL })).toEqual({ status: 200, body: { policies: { '*': ALL } } });
@@ -340,9 +346,13 @@ describe('a session whose pull request is merged', () => {
     expect(await route('PUT', { scope: GLOBAL_POLICY, policy: null })).toMatchObject({ status: 400 });
     // The automatic removal (worker-nodes.md 17.2): a kind's switch and the idle days.
     const auto = (body: Record<string, unknown>) => cleanupPolicyRoute(['api', 'cleanup-policy', 'auto'], 'PUT', async () => body, workspace, prefs);
-    expect(await auto({ kind: 'desktop', on: true })).toEqual({ status: 200, body: { auto: { node: true, desktop: true, idleDays: 7 } } });
-    expect(await auto({ idleDays: 30 })).toEqual({ status: 200, body: { auto: { node: true, desktop: true, idleDays: 30 } } });
+    expect(await auto({ kind: 'desktop', on: true })).toEqual({ status: 200, body: { auto: { node: true, desktop: true, idle: true, idleDays: 7, failedRuns: true, failedRunDays: 7 } } });
+    expect(await auto({ idleDays: 30 })).toEqual({ status: 200, body: { auto: { node: true, desktop: true, idle: true, idleDays: 30, failedRuns: true, failedRunDays: 7 } } });
     expect(await auto({ idleDays: 91 })).toMatchObject({ status: 400 });
+    expect(await auto({ failedRunDays: 0 })).toEqual({ status: 200, body: { auto: { node: true, desktop: true, idle: true, idleDays: 30, failedRuns: true, failedRunDays: 0 } } });
+    expect(await auto({ failedRunDays: -1 })).toMatchObject({ status: 400 });
+    expect(await auto({ idle: false, failedRuns: false })).toMatchObject({ status: 200, body: { auto: { idle: false, idleDays: 30, failedRuns: false, failedRunDays: 0 } } });
+    expect(await auto({ idle: 'no' })).toMatchObject({ status: 400 });
     expect(await auto({ kind: 'phone', on: true })).toMatchObject({ status: 400 });
     expect(await auto({})).toMatchObject({ status: 400 });
   });

@@ -8,9 +8,15 @@
 //   p|<scope>|archive          the merge policy's switches, per scope; null on all three: a project's own policy
 //   p|<scope>|removeWorktree   was cleared and it follows `*` again
 //   p|<scope>|deleteBranch
-//   auto|node                  worker nodes remove safe worktrees by themselves; unset means on
+//   auto|node                  worker nodes remove safe worktrees after a merge and on a low disk; unset means on
 //   auto|desktop               desktops do; unset means off
-//   idleDays                   after how many idle days a worktree is removed (1 to 90; unset means 7)
+//   idle                       clean worktrees nobody uses are removed, on every computer; unset means on, unless a switch
+//                              above was turned off by hand before this one existed
+//   idleDays                   after how many idle days (1 to 90; unset means 7)
+//   failedRuns                 a scheduled run that failed loses its worktree after `failedRunDays`; unset means on, off
+//                              keeps it until somebody removes it
+//   failedRunDays              how many days a scheduled run that failed keeps its worktree for Retry stage (0 to 90; unset
+//                              means 7); a workflow's own `keepFailedRunDays` goes first
 //
 // A scope is `*` (every project), a project by the name every computer knows it by (`account|<repository key>`,
 // shared/account-projects.ts), or a plain folder's project id, which is this computer's own and never travels.
@@ -18,6 +24,7 @@ import { awayIdOfRepo } from '@kestrel/agent-contract/connect';
 import type { Fields, FieldValue } from '@kestrel/agent-contract/sidebar';
 import { GLOBAL_POLICY, type CleanupPolicy, type PolicyByScope } from './cleanup-policy.ts';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
+import { FAILED_RUN_DAYS_DEFAULT, failedRunDaysProblem } from '@kestrel/agent-contract/workflows';
 
 /** The list every computer's record is in, before tagging. */
 export const CLEANUP_LIST = 'cleanup';
@@ -28,7 +35,10 @@ const SWITCHES = ['archive', 'removeWorktree', 'deleteBranch'] as const;
 const POLICY = 'p|';
 export const policyField = (scope: string, name: keyof CleanupPolicy): string => `${POLICY}${scope}|${name}`;
 export const AUTO_FIELD: Readonly<Record<KestrelKind, string>> = { node: 'auto|node', app: 'auto|desktop' };
+export const IDLE_FIELD = 'idle';
 export const IDLE_DAYS_FIELD = 'idleDays';
+export const FAILED_RUNS_FIELD = 'failedRuns';
+export const FAILED_RUN_DAYS_FIELD = 'failedRunDays';
 
 /** Idle days before a safe worktree is removed by itself (Matt, 2026-12-11: "7 days to start ... adjustable"). */
 export const IDLE_DAYS_DEFAULT = 7;
@@ -37,16 +47,25 @@ export const IDLE_DAYS_MAX = 90;
 
 /** The automatic removal's settings as the book says them, defaults filled in. */
 export interface AutoRemoval {
-  /** On worker nodes (unset: on). */
+  /** After a merge and on a low disk, on worker nodes (unset: on). */
   node: boolean;
-  /** On desktops (unset: off). */
+  /** The same on desktops (unset: off). */
   desktop: boolean;
+  /** Clean worktrees nobody used for `idleDays` are removed, on every computer (Matt, 2026-12-28: on unless switched off). */
+  idle: boolean;
   idleDays: number;
+  /** A failed scheduled run's worktree is removed after `failedRunDays`; off keeps it until somebody removes it. */
+  failedRuns: boolean;
+  /** Days a scheduled run that failed keeps its worktree, unless its workflow says otherwise; 0 keeps none. */
+  failedRunDays: number;
 }
 
-export const DEFAULT_AUTO_REMOVAL: AutoRemoval = { node: true, desktop: false, idleDays: IDLE_DAYS_DEFAULT };
+export const DEFAULT_AUTO_REMOVAL: AutoRemoval = { node: true, desktop: false, idle: true, idleDays: IDLE_DAYS_DEFAULT, failedRuns: true, failedRunDays: FAILED_RUN_DAYS_DEFAULT };
 
-/** Whether this kind of computer removes safe worktrees by itself. */
+/** How long the account keeps a failed scheduled run's worktree, in days; `Infinity` until somebody removes it. */
+export const failedRunKeepDays = (auto: AutoRemoval): number => (auto.failedRuns ? auto.failedRunDays : Infinity);
+
+/** Whether this kind of computer removes safe worktrees after a merge and on a low disk. */
 export const autoRemovalOn = (auto: AutoRemoval, kind: KestrelKind): boolean => (kind === 'node' ? auto.node : auto.desktop);
 
 /** Why this cannot be a number of idle days, or null when it can. */
@@ -88,10 +107,16 @@ export function fieldsOfPolicy(scope: string, policy: CleanupPolicy | null): Rec
 export function autoOfBook(book: Fields): AutoRemoval {
   const flag = (key: string, fallback: boolean) => (typeof book[key]?.[1] === 'boolean' ? (book[key]![1] as boolean) : fallback);
   const days = book[IDLE_DAYS_FIELD]?.[1];
+  // Somebody who had turned the removal off by hand is not opted into the idle one, which was part of it.
+  const refused = [AUTO_FIELD.node, AUTO_FIELD.app].some((key) => book[key]?.[1] === false);
+  const failedDays = book[FAILED_RUN_DAYS_FIELD]?.[1];
   return {
     node: flag(AUTO_FIELD.node, DEFAULT_AUTO_REMOVAL.node),
     desktop: flag(AUTO_FIELD.app, DEFAULT_AUTO_REMOVAL.desktop),
+    idle: flag(IDLE_FIELD, !refused),
     idleDays: idleDaysProblem(days) === null ? (days as number) : IDLE_DAYS_DEFAULT,
+    failedRuns: flag(FAILED_RUNS_FIELD, DEFAULT_AUTO_REMOVAL.failedRuns),
+    failedRunDays: failedRunDaysProblem(failedDays) === null ? (failedDays as number) : FAILED_RUN_DAYS_DEFAULT,
   };
 }
 
@@ -117,9 +142,12 @@ export function localPolicies(book: Fields, projects: readonly { id: string; rep
 /** Whether a scope may leave this computer: `*`, or a project by its account name that is not kept off. */
 const scopeTravels = (scope: string, keptOff: ReadonlySet<string>): boolean => scope === GLOBAL_POLICY || (scope.startsWith('account|') && !keptOff.has(scope));
 
+/** The automatic removal's own fields. */
+const AUTO_KEYS: ReadonlySet<string> = new Set([AUTO_FIELD.node, AUTO_FIELD.app, IDLE_FIELD, IDLE_DAYS_FIELD, FAILED_RUNS_FIELD, FAILED_RUN_DAYS_FIELD]);
+
 /** Whether a field is one of the book's at all, and may travel. `keptOff`: account names of projects kept off Kestrel Connect. */
 function travels(key: string, keptOff: ReadonlySet<string>): boolean {
-  if (key === AUTO_FIELD.node || key === AUTO_FIELD.app || key === IDLE_DAYS_FIELD) return true;
+  if (AUTO_KEYS.has(key)) return true;
   const at = policyKey(key);
   return at !== null && scopeTravels(at.scope, keptOff);
 }

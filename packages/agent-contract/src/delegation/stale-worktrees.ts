@@ -275,6 +275,11 @@ export interface AutoFacts extends WorktreeFacts {
    * when git could not say. Absent on every other session. Unmerged work is kept even when its branch was pushed.
    */
   unmerged?: number;
+  /**
+   * A scheduled run keeps it for Retry stage: a stopped one until somebody acts on it, a failed one for its keep time
+   * (workflows/failed-run-keep.ts). Only what the user asked for takes it; not idle days, a merge or a low disk.
+   */
+  keptForRetry?: boolean;
 }
 
 export interface AutoRemovalOptions {
@@ -283,9 +288,11 @@ export interface AutoRemovalOptions {
   /**
    * The switch for this computer's kind is off: only what the user asked for goes (Matt, 2026-12-20). That is a session
    * they marked complete or archived, and a merged one whose project's merge clean-up removes its worktree, a day after
-   * it was last used. Idle days and a low disk take nothing.
+   * it was last used. A low disk takes nothing; idle days have their own switch (`idle`).
    */
   askedOnly?: boolean;
+  /** Clean worktrees nobody used for the idle days go (the account's `idle`, whatever the switch for the kind says); unset: yes. */
+  idle?: boolean;
 }
 
 /** The user asked for this worktree to go: they marked its session complete or archived it, or its merge clean-up removes it. */
@@ -299,6 +306,9 @@ export interface AutoRemovalPlan {
 
 const filesText = (n: number): string => (n === 1 ? '1 file in it is' : `${n} files in it are`);
 const commitsText = (n: number): string => (n === 1 ? '1 commit on its branch was' : `${n} commits on its branch were`);
+
+/** Why the automatic removal leaves a worktree a scheduled run can still be retried in. */
+export const KEPT_FOR_RETRY = 'Kept: a scheduled run that failed or stopped can still be retried in it.';
 
 /** Why a candidate is kept, in the user's words; null when it may go. */
 function keptWhy(f: AutoFacts): string | null {
@@ -325,8 +335,12 @@ export function autoRemovalOf(facts: readonly AutoFacts[], idleDays: number, now
   for (const f of facts) {
     const working = f.state === 'running' || f.state === 'attention';
     const reason = staleReason(f.mergeUnfinished ? { ...f, merged: false } : f, now, idleDays) ?? (opts.ignoreIdle && !working ? 'idle' : null);
-    if (!reason || (opts.askedOnly && !userAsked(f, reason))) continue;
-    const why = keptWhy(f);
+    if (!reason) continue;
+    const idled = opts.idle !== false && now - f.lastActivityAt >= idleDays * DAY_MS;
+    const byItself = !opts.askedOnly && (reason !== 'idle' || opts.ignoreIdle === true);
+    const asked = userAsked(f, reason);
+    if (!asked && !idled && !byItself) continue;
+    const why = keptWhy(f) ?? (f.keptForRetry && !asked ? KEPT_FOR_RETRY : null);
     if (why) kept.push({ sessionId: f.sessionId, reason, why });
     else remove.push({ id: f.sessionId, at: f.lastActivityAt });
   }

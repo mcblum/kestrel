@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { autoRemovalOf, bulkLoss, chosenToRemove, worktreeStateText, cleanupLine, isBulkRemoval, orderRows, rowsToRemove, reasonText, RECENTLY_USED_MS, removableInBulk, sizeText, staleReason, summarize, type AutoFacts, type WorktreeRow } from './stale-worktrees.ts';
+import { autoRemovalOf, KEPT_FOR_RETRY, bulkLoss, chosenToRemove, worktreeStateText, cleanupLine, isBulkRemoval, orderRows, rowsToRemove, reasonText, RECENTLY_USED_MS, removableInBulk, sizeText, staleReason, summarize, type AutoFacts, type WorktreeRow } from './stale-worktrees.ts';
 
 const STALE_AFTER_DAYS = 14;
 
@@ -140,6 +140,17 @@ describe('removing by itself (worker-nodes.md 17.2)', () => {
     expect(plan.remove).toEqual(['fresh']);
     // A low disk does not take a factory's foreman's worktree either: it would leave the next request with nowhere to run.
     expect(plan.kept.map((k) => k.sessionId)).toEqual(['foreman']);
+  });
+
+  test('a worktree kept for Retry stage goes only when the user asked, not for idle days, a merge or a low disk', () => {
+    const kept = { keptForRetry: true, lastActivityAt: now - 30 * DAY };
+    const rows = [auto({ sessionId: 'idle', ...kept }), auto({ sessionId: 'merged', ...kept, merged: true })];
+    for (const opts of [{}, { ignoreIdle: true }]) {
+      const plan = autoRemovalOf(rows, 7, now, opts);
+      expect(plan.remove).toEqual([]);
+      expect(plan.kept.map((k) => k.why)).toEqual([KEPT_FOR_RETRY, KEPT_FOR_RETRY]);
+    }
+    expect(autoRemovalOf([auto({ sessionId: 'complete', ...kept, complete: true }), auto({ sessionId: 'archived', ...kept, archived: true })], 7, now, { ignoreIdle: true }).remove).toEqual(['complete', 'archived']);
   });
 });
 

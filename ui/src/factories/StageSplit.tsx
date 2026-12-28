@@ -6,7 +6,7 @@
 // compact, above the report. A run held on another computer is controlled here alike: each control is carried to it.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import { retryClosed, type Run } from '@kestrel/agent-contract/workflows';
 import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
 import { DragDivider } from '../components/DragDivider.tsx';
 import { SessionAccess, useSessionReach } from '../components/RunReport.tsx';
@@ -14,6 +14,7 @@ import { openView } from '../route.ts';
 import { ToneMark } from './RunMarks.tsx';
 import type { TraceEvent } from './runTrace.ts';
 import { clockOf } from './runWords.ts';
+import { useFailedRunDays } from './FailedRunKeep.tsx';
 import { useRemembered } from './remembered.ts';
 import { controlRun, useMachineName } from './workflowPageData.ts';
 import { badgeOf, flowEvents, kindOf, kindWords, type StageSelection } from './StageFlow.tsx';
@@ -112,6 +113,7 @@ function Facts({ run, events, at, machine }: Place) {
   const on = others?.some((m) => m.id === run.machine) ? run.machine : undefined;
   const reach = useSessionReach(e.session, { name: machine, here: true }, 'This stage had no session.');
   const current = isCurrentVisit(run, events, at);
+  const closed = retryClosed(run, Date.now(), useFailedRunDays());
   const actions = visitActions(run, current || isFailedEndVisit(run, events, at), !isBuiltInWorkflow(run.workflow.id));
   const took = visitDuration(run, events, at, Date.now());
   const when = `${new Date(e.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${clockOf(e.at)}`;
@@ -128,8 +130,9 @@ function Facts({ run, events, at, machine }: Place) {
     </dl>
     {e.session && <p className="stage-split-where"><SessionAccess reach={reach}
           readChat={(newTab) => openView({ kind: 'factories', workflow: run.workflow.id, run: run.id, chat: true }, newTab)} /></p>}
-    {(actions.retry || actions.skip) && <div className="stage-split-actions">
-      {actions.retry && <button type="button" className={actions.primaryRetry ? 'primary-button small' : 'secondary-button small'} onClick={() => void controlRun(run.id, 'retry')}>Retry stage</button>}
+    {actions.retry && closed && <p className="note">This run’s worktree was not kept, so the stage cannot be retried. Start the run again.</p>}
+    {((actions.retry && !closed) || actions.skip) && <div className="stage-split-actions">
+      {actions.retry && !closed && <button type="button" className={actions.primaryRetry ? 'primary-button small' : 'secondary-button small'} onClick={() => void controlRun(run.id, 'retry')}>Retry stage</button>}
       {actions.skip && <button type="button" className="secondary-button small" onClick={() => void controlRun(run.id, 'skip')}>Skip stage</button>}
     </div>}
   </div>;

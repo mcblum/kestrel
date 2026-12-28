@@ -1,5 +1,5 @@
 import type { RunNote } from '@kestrel/agent-contract/sessions';
-import { endedFailed, failedEndStage, failedFinish, quietFinish, startsLikeInput } from '@kestrel/agent-contract/workflows';
+import { endedFailed, FAILED_RUN_DAYS_DEFAULT, failedEndStage, failedFinish, failedRunKeptUntil, keepsForRetry, quietFinish, startsLikeInput } from '@kestrel/agent-contract/workflows';
 import { cardSourceOf, checkStageCard, composedReportNotes, type StoredCard } from '@kestrel/agent-contract/factories';
 // The workflow runner (Factories design, section 6): it only carries out what `workflowStep` (shared/workflow-run.ts)
 // decides. Every event goes through one queue drained by one background runner (background/runner.ts), so two events
@@ -153,6 +153,8 @@ export interface WorkflowHost {
   archiveRunSessions?(run: Run): Promise<void>;
   /** Release an idle, automatically prepared checkout once its last run ends. */
   finishScheduledWorkspace?(lead: string, runs: Run[]): Promise<'done' | 'kept'>;
+  /** The account's days a failed scheduled run keeps its worktree, for a workflow that does not say (`Infinity`: until somebody removes it); the default when absent. */
+  failedRunDays?(): Promise<number>;
   /** A scheduled run's findings artifact, kept when it ends as failed whether or not its workspace is kept. */
   saveFindings?(run: Run): Promise<void>;
   /** Where a command stage runs, or null when the lead has no working folder. */
@@ -253,20 +255,10 @@ type Item = {
   person?: true;
 } | { turn: string; failed: string | null; person?: undefined };
 
-/**
- * How long a scheduled run that ended as failed through a stage's failure way keeps its workspace for Retry stage. After
- * that it is released as a finished run's is, and Retry stage refuses with the reason.
- */
-export const RETRY_WORKSPACE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
-
 /** How soon an expired workspace that something stopped for now (a guest still working) is tried again. */
 export const EXPIRED_RELEASE_RETRY_MS = 10 * 60 * 1000;
 
-export const RETRY_WORKSPACE_GONE = 'A scheduled run that failed keeps its workspace for Retry stage for 7 days, and this one’s is gone. Start the run again.';
-
-/** A run whose workspace is kept for Retry stage: ended as failed at a stage (`failedEndStage`), within the keep time. */
-export const keepsForRetry = (run: Run, now: number): boolean =>
-  failedEndStage(run) !== null && run.endedAt !== undefined && now - run.endedAt < RETRY_WORKSPACE_KEEP_MS;
+export const RETRY_WORKSPACE_GONE = 'This scheduled run failed and no longer keeps its worktree, so Retry stage cannot go on in it. Start the run again.';
 
 export class WorkflowRunner {
   /** Leads `releaseExpiredWorkspaces` released (or found not its to release) in this process. */
@@ -718,6 +710,15 @@ export class WorkflowRunner {
     if (found) await this.send(found.run.id, event(found.run));
   }
 
+  private async failedRunDays(): Promise<number> {
+    return (await this.host.failedRunDays?.()) ?? FAILED_RUN_DAYS_DEFAULT;
+  }
+
+  /** The account's keep time for failed runs changed: what it no longer keeps is released, and the timer armed again. */
+  keepTimeChanged(): void {
+    void this.runner.run();
+  }
+
   /** Releases every scheduled workspace whose runs are all done with it; the leads something stopped for now (`kept`). */
   private finishWorkspaces(runs: Run[]): Promise<Set<string>> {
     // One look at a time: two runs that end together would each release the same workspace.
@@ -738,11 +739,12 @@ export class WorkflowRunner {
     }
     const me = this.host.machine();
     const now = this.host.now();
+    const days = await this.failedRunDays();
     for (const [lead, sharing] of groups) {
       // Stopped runs can still be retried, and so can a run that ended as failed through a stage's failure way (Retry stage
       // reopens it there, in this workspace, with its branch and its stages' sessions): a stopped one keeps it, a failed one
-      // for RETRY_WORKSPACE_KEEP_MS after it ended. A child may also keep working after its parent ends.
-      if (sharing.some(r => r.state !== 'ended' || keepsForRetry(r, now) || r.input.kind !== 'schedule' || !runIsMine(r, me))) continue;
+      // for its keep time (`failedRunKeptUntil`). A child may also keep working after its parent ends.
+      if (sharing.some(r => r.state !== 'ended' || keepsForRetry(r, now, days) || r.input.kind !== 'schedule' || !runIsMine(r, me))) continue;
       try {
         if ((await this.host.finishScheduledWorkspace(lead, sharing)) === 'kept') kept.add(lead);
       } catch (error) {
@@ -759,7 +761,7 @@ export class WorkflowRunner {
    */
   private async checkRetryWorkspace(run: Run): Promise<void> {
     if (run.state !== 'ended' || failedEndStage(run) === null || run.input.kind !== 'schedule' || !run.lead) return;
-    if (keepsForRetry(run, this.host.now()) && (await this.host.folderOf(run.lead))) return;
+    if (keepsForRetry(run, this.host.now(), await this.failedRunDays()) && (await this.host.folderOf(run.lead))) return;
     throw new Refused(RETRY_WORKSPACE_GONE);
   }
 
@@ -1137,7 +1139,12 @@ export class WorkflowRunner {
         }
         // Every scheduled workspace, not only this run's: one a failed run kept for Retry stage is released once its time is up.
         if (run.input.kind === 'schedule' && endedFailed(run)) await this.host.saveFindings?.(run).catch(error => console.error('[kestrel] could not save scheduled findings', run.id, messageOf(error)));
-        if (run.input.kind === 'schedule' && run.lead) await this.finishWorkspaces(await this.service.runs.list());
+        if (run.input.kind === 'schedule' && run.lead) {
+          const kept = await this.finishWorkspaces(await this.service.runs.list());
+          // Held back for now (its last stage's turn still ending, this step's own hold): tried again, as an expired one is.
+          // However this run ended: a failed run sharing the lead may be the one waiting. Nothing owed is dropped by the next look.
+          if (kept.has(run.lead)) this.expiredRetryAt.set(run.lead, this.host.now() + EXPIRED_RELEASE_RETRY_MS);
+        }
         if (run.quiet || (quietFinish(run) && run.input.kind !== 'session')) return;
         await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
@@ -1381,8 +1388,17 @@ export class WorkflowRunner {
     const runs = await this.service.runs.list();
     const now = this.host.now();
     const me = this.host.machine();
-    const expired = new Set(runs.flatMap((r) => (runIsMine(r, me) && r.lead && !this.expiredDone.has(r.lead) && (this.expiredRetryAt.get(r.lead) ?? 0) <= now
-      && r.input.kind === 'schedule' && r.state === 'ended' && failedEndStage(r) !== null && r.endedAt !== undefined && !keepsForRetry(r, now) ? [r.lead] : [])));
+    const days = await this.failedRunDays();
+    // A child workflow shares its caller's lead, so a lead is over only once no run of it still needs the workspace: one
+    // released for the first run's time would be left out when the last one's comes.
+    const needed = new Set(runs.flatMap((r) => (r.lead && (r.state !== 'ended' || keepsForRetry(r, now, days)) ? [r.lead] : [])));
+    const over = new Set(runs.flatMap((r) => (runIsMine(r, me) && r.lead && !needed.has(r.lead) && r.input.kind === 'schedule' && failedEndStage(r) !== null
+      && r.endedAt !== undefined ? [r.lead] : [])));
+    // A lead kept again (its time extended), reopened by Retry stage or gone is owed no release: a deadline left behind
+    // would arm the timer for a moment already past, every second. Expired again later, it is looked at afresh.
+    for (const lead of this.expiredRetryAt.keys()) if (!over.has(lead)) this.expiredRetryAt.delete(lead);
+    for (const lead of this.expiredDone) if (!over.has(lead)) this.expiredDone.delete(lead);
+    const expired = new Set([...over].filter((lead) => !this.expiredDone.has(lead) && (this.expiredRetryAt.get(lead) ?? 0) <= now));
     if (expired.size === 0) return;
     const kept = await this.finishWorkspaces(runs.filter((r) => r.lead !== null && expired.has(r.lead)));
     for (const lead of expired) {
@@ -1400,7 +1416,11 @@ export class WorkflowRunner {
     const now = this.host.now();
     const next = runs.flatMap((run) => (runIsMine(run, me) ? [nextTimeout(run) ?? [], run.state === 'waiting' && run.wait?.until !== undefined ? run.wait.until : []].flat() : []));
     // A workspace kept for Retry stage is released when its time is up, though no other scheduled run ends meanwhile.
-    for (const run of runs) if (runIsMine(run, me) && run.lead && run.input.kind === 'schedule' && keepsForRetry(run, now)) next.push(run.endedAt! + RETRY_WORKSPACE_KEEP_MS);
+    const days = await this.failedRunDays();
+    for (const run of runs) {
+      const until = runIsMine(run, me) && run.lead && run.input.kind === 'schedule' ? failedRunKeptUntil(run, days) : null;
+      if (until !== null && until > now && Number.isFinite(until)) next.push(until);
+    }
     next.push(...this.expiredRetryAt.values());
     // At most an hour ahead: a wait may be weeks away, past what a timer can hold, and every pass arms it again.
     if (next.length > 0) this.runner.later(Math.min(HOUR, Math.max(1_000, Math.min(...next) - this.host.now())), undefined, { retry: true });

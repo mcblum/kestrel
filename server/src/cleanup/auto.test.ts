@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTO_REMOVAL, type AutoRemoval } from '@kestrel/settings';
 import { DISK_URGENT_BYTES, DISK_WARN_BYTES, type DiskNotice } from '@kestrel/agent-contract/computers';
 import { sizeText } from '@kestrel/agent-contract/computers';
-import type { AutoFacts } from '@kestrel/agent-contract/delegation';
+import { KEPT_FOR_RETRY, type AutoFacts } from '@kestrel/agent-contract/delegation';
 import { AutoCleanup, type CleanupOutcome } from './auto.ts';
 import { cleanupWords, DiskWatch } from './disk-watch.ts';
 
@@ -41,27 +41,45 @@ describe('the automatic removal', () => {
     await cleanup.close();
   });
 
-  it('on a desktop with its switch off, takes only what the user asked for: Complete, Archive, a merge clean-up’s removal', async () => {
+  it('on a desktop with both switches off, takes only what the user asked for: Complete, Archive, a merge clean-up’s removal', async () => {
     const idle = fact('idle', { archived: false, lastActivityAt: NOW - 30 * DAY });
     const merged = fact('merged', { archived: false, merged: true });
     const asked = [fact('archived'), fact('complete', { archived: false, complete: true, lastActivityAt: NOW - 60_000 }), fact('policy', { archived: false, merged: true, mergeRemoves: true })];
-    const off = world({ kind: 'app', facts: [idle, merged, ...asked] });
+    const off = world({ kind: 'app', auto: { idle: false }, facts: [idle, merged, ...asked] });
     const outcome = await off.cleanup.now({ ignoreIdle: false, force: false, untilFree: false });
     expect(outcome.off).toBe(true);
     expect(off.removed.sort()).toEqual(['archived', 'complete', 'policy']);
     await off.cleanup.close();
     // A low disk does not widen it there either.
-    const low = world({ kind: 'app', facts: [fact('fresh', { archived: false, lastActivityAt: NOW - 60_000 }), idle] });
+    const low = world({ kind: 'app', auto: { idle: false }, facts: [fact('fresh', { archived: false, lastActivityAt: NOW - 60_000 }), idle] });
     expect((await low.cleanup.now({ ignoreIdle: true, force: false, untilFree: false })).removed).toEqual([]);
-    expect(cleanupWords(await low.cleanup.now({ ignoreIdle: true, force: false, untilFree: false }), sizeText)).toBe('Kestrel does not remove worktrees by itself on this computer (Settings → Git).');
+    expect(cleanupWords(await low.cleanup.now({ ignoreIdle: true, force: false, untilFree: false }), sizeText)).toBe('Kestrel does not remove worktrees for a low disk on this computer (Settings → Git).');
     await low.cleanup.close();
     // Forced, or with the switch on, idle and merged go too.
-    const forced = world({ kind: 'app', facts: [idle, merged] });
+    const forced = world({ kind: 'app', auto: { idle: false }, facts: [idle, merged] });
     expect((await forced.cleanup.now({ ignoreIdle: false, force: true, untilFree: false })).removed.sort()).toEqual(['idle', 'merged']);
     await forced.cleanup.close();
-    const on = world({ kind: 'app', auto: { desktop: true }, facts: [idle, merged] });
+    const on = world({ kind: 'app', auto: { desktop: true, idle: true }, facts: [idle, merged] });
     expect((await on.cleanup.now({ ignoreIdle: false, force: false, untilFree: false })).removed.sort()).toEqual(['idle', 'merged']);
     await on.cleanup.close();
+  });
+
+  it('removes idle worktrees on every computer by their own switch, never one a failed run keeps for a retry', async () => {
+    const old = { archived: false, lastActivityAt: NOW - 8 * DAY };
+    const facts = [fact('idle', old), fact('changed', { ...old, uncommitted: 1 }), fact('retry', { ...old, keptForRetry: true }), fact('recent', { archived: false, lastActivityAt: NOW - 6 * DAY })];
+    const ask = { ignoreIdle: false, force: false, untilFree: false };
+    for (const kind of ['app', 'node'] as const) {
+      const on = world({ kind, facts });
+      expect((await on.cleanup.now(ask)).kept).toEqual([
+        { sessionId: 'changed', reason: 'idle', why: 'Kept: 1 file in it is not committed.' },
+        { sessionId: 'retry', reason: 'idle', why: KEPT_FOR_RETRY },
+      ]);
+      expect(on.removed).toEqual(['idle']);
+      await on.cleanup.close();
+      const off = world({ kind, auto: { idle: false }, facts });
+      expect((await off.cleanup.now(ask)).removed).toEqual([]);
+      await off.cleanup.close();
+    }
   });
 
   it('a dry run removes nothing', async () => {
@@ -108,7 +126,7 @@ describe('the disk watch', () => {
   });
 
   it('says why the clean-up could not help', () => {
-    expect(cleanupWords(outcome({ off: true }), sizeText)).toMatch(/does not remove worktrees by itself/);
+    expect(cleanupWords(outcome({ off: true }), sizeText)).toMatch(/does not remove worktrees for a low disk/);
     expect(cleanupWords(outcome({ kept: [{ sessionId: 'a', reason: 'idle', why: '' }] }), sizeText)).toBe('No worktree could be removed: 1 holds work that lives nowhere else.');
     expect(cleanupWords(outcome(), sizeText)).toBe('No worktree could be removed: none is safe to remove.');
   });

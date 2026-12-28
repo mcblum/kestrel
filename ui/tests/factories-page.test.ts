@@ -154,7 +154,7 @@ test('stopped and failed runs offer retry and move controls in the table and run
   assert.match(queue, /Move run/);
   assert.match(floor, /Move run/);
   assert.match(split, /controlRun\(run.id, 'retry'\)}>Retry stage/);
-  assert.match(queue, /const control = listingControl\(run\)/);
+  assert.match(queue, /const control = listingControl\(run, useFailedRunDays\(\)\)/);
   assert.match(queue, /controlRun\(run.id, control\)/);
 });
 

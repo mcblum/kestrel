@@ -43,6 +43,7 @@ export function versionChange(before: Workflow | null, after: Workflow): string 
   if (JSON.stringify(before.on) !== JSON.stringify(after.on)) changes.push('Changes where it runs');
   if (before.project !== after.project) changes.push('Changes its project');
   if (before.limits.stages !== after.limits.stages || before.limits.minutes !== after.limits.minutes) changes.push('Changes its limits');
+  if (before.keepFailedRunDays !== after.keepFailedRunDays) changes.push('Changes how long a failed run keeps its worktree');
   if (changes.length === 0) return workflowText(before) === workflowText(after) ? 'No change' : 'Changes the definition';
   const named = changes.slice(0, NAMED).join(' · ');
   return changes.length > NAMED ? `${named} · and ${changes.length - NAMED} more` : named;

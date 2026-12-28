@@ -59,6 +59,16 @@ test('a run ended as failed by a stage\'s failure way offers Retry on that visit
   assert.deepEqual(visitActions(ended, true, true), { retry: true, skip: false, primaryRetry: true });
   assert.deepEqual(visitActions(ended, true, false), { retry: false, skip: false, primaryRetry: false });
   assert.equal(listingControl(ended), 'retry');
+  // Scheduled: only while its worktree is kept, by the workflow's own days, else the account's.
+  const scheduled = { ...ended, input: { ...ended.input, kind: 'schedule' as const }, endedAt: 1_000 };
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(listingControl(scheduled, 7, 2_000), 'retry');
+  assert.equal(listingControl(scheduled, 0, 2_000), undefined);
+  assert.equal(listingControl(scheduled, 7, 8 * day), undefined);
+  assert.equal(listingControl({ ...scheduled, def: { ...scheduled.def, keepFailedRunDays: 0 } }, 7, 2_000), undefined);
+  assert.equal(listingControl({ ...scheduled, def: { ...scheduled.def, keepFailedRunDays: 'always' } }, 0, 800 * day), 'retry');
+  assert.equal(listingControl(scheduled, Infinity, 800 * day), 'retry');
+  assert.equal(listingControl({ ...scheduled, def: { ...scheduled.def, keepFailedRunDays: 30 } }, 0, 8 * day), 'retry');
   const reopened = step(ended, { type: 'retry' } as RunEvent, 4_000);
   assert.equal(reopened.at, 'check');
   assert.equal(reopened.state, 'running');

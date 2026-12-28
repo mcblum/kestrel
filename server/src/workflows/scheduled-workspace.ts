@@ -1,8 +1,9 @@
 // A schedule can create a lead solely to give commands a checkout. Its run and artifacts outlive that session.
 import type { SessionRuntime } from '../runtime.ts';
+import type { Session, WorkspaceState } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import { isSessionStage } from '@kestrel/agent-contract/workflows';
-import { endedFailed, type Run } from '@kestrel/agent-contract/workflows';
+import { endedFailed, failedEndStage, type Run } from '@kestrel/agent-contract/workflows';
 
 /** An explicit failure is a finding. A nonzero probe routed to a normal end can just mean nothing was due.
  * Keep the investigation's report, never the raw shell output or gate answers. Saved when the run ends (runner.ts), so a
@@ -43,7 +44,7 @@ export async function finishScheduledWorkspace(rt: SessionRuntime, ws: Workspace
   if (session.state !== 'done') return 'kept';
   const detail = await ws.storedDetail(lead);
   // Stored on this machine only by prepareOnly. A workflow name or a session title is never proof of ownership.
-  if (!detail?.workflowLead) return 'done';
+  if (!detail?.workflowLead) return releaseStageLead(rt, state, session, runs, Boolean(detail?.queue?.items.length));
   for (const run of runs) await saveFindings(rt, run);
   if (detail.queue?.items.length) return 'kept';
   if (detail.agentSessionId || detail.userSaid || session.turnByUser ||
@@ -68,4 +69,22 @@ export async function finishScheduledWorkspace(rt: SessionRuntime, ws: Workspace
   if (messages[0]?.author !== 'you' || messages.slice(1).some(m => m.author === 'you' || m.input || m.question)) return 'done';
   // A reply being admitted to the lead or a guest (or work queued meanwhile) holds it back for now, not for good.
   return (await rt.deleteScheduledWorkspace(lead, guests)) === 'busy' ? 'kept' : 'done';
+}
+
+/**
+ * A scheduled workflow that starts with a session stage is led by that session, which holds the run's conversation. When
+ * the run failed and its keep time is up, only its clean worktree goes: the session, its branch and what was said stay.
+ * Only a session the run started itself, that no person has taken up and nobody outside the run works in.
+ */
+async function releaseStageLead(rt: SessionRuntime, state: WorkspaceState, session: Session, runs: Run[], queued: boolean): Promise<'done' | 'kept'> {
+  // The run this session is a stage of decides; a child workflow it called shares the lead and may have succeeded.
+  const own = runs.filter((run) => Object.values(run.stages).some((s) => s.session === session.id));
+  if (own.length === 0 || own.some((run) => failedEndStage(run) === null)) return 'done';
+  const stages = new Set(runs.flatMap((run) => Object.values(run.stages).map((s) => s.session)));
+  if (session.purpose === 'foreman' || session.hostId || session.turnByUser || !session.worktreePath || session.worktreeDiscarded) return 'done';
+  const guests = [...state.sessions, ...state.archived.sessions].filter((s) => s.hostId === session.id);
+  if (guests.some((s) => !stages.has(s.id) || s.turnByUser)) return 'done';
+  for (const run of runs) await saveFindings(rt, run);
+  if (queued || rt.recordOf(session.id)?.queue.items.length) return 'kept';
+  return (await rt.releaseRunWorktree(session.id)) ? 'done' : 'kept';
 }

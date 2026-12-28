@@ -49,6 +49,12 @@ it('round trips opt-in stage archiving independently of quiet and refuses invali
   expect(define(JSON.parse(workflowText(def))).archiveOnSuccess).toBe(true);
   expect(checks().archiveOnSuccess).toBeUndefined();
   expect(problem({ ...def, archiveOnSuccess: 'yes' })).toContain('archiveOnSuccess');
+  // 0 is a choice of its own, never read as unset.
+  expect(define(JSON.parse(workflowText(checks({ keepFailedRunDays: 0 })))).keepFailedRunDays).toBe(0);
+  expect(define(JSON.parse(workflowText(checks({ keepFailedRunDays: 'always' })))).keepFailedRunDays).toBe('always');
+  expect(problem({ ...def, keepFailedRunDays: 'never' })).toContain('keepFailedRunDays');
+  expect(checks().keepFailedRunDays).toBeUndefined();
+  expect(problem({ ...def, keepFailedRunDays: 91 })).toContain('keepFailedRunDays');
 });
 
 describe('command exit codes that finish successfully', () => {

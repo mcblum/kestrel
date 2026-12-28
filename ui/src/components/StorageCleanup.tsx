@@ -11,14 +11,14 @@ import { asCleanup, CLEANUP_PATH } from './CleanupPolicySetting.tsx';
 import { ScopeHeading } from './ScopeMark.tsx';
 import { StorageThreshold } from './StorageReminder.tsx';
 
-const onOff = (on: boolean): string => (on ? 'On' : 'Off');
+const onOff = (on: boolean): string => (on ? 'on' : 'off');
 
 /** The policy in one line and one sentence, as the Automatic removal row says it. */
 export function autoRemovalText(auto: AutoRemoval): { line: string; detail: string } {
   const days = auto.idleDays === 1 ? '1 idle day' : `${auto.idleDays} idle days`;
   return {
-    line: `${onOff(auto.desktop)} on desktops · ${onOff(auto.node)} for worker nodes`,
-    detail: `Remove safe worktrees after merge, completion, archive or ${days}.`,
+    line: auto.idle ? `Clean worktrees are removed after ${days}` : 'Idle worktrees are kept',
+    detail: `Always after completion or archive. After a merge or when the disk is low: desktops ${onOff(auto.desktop)}, worker nodes ${onOff(auto.node)}.`,
   };
 }
 

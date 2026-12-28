@@ -2,10 +2,12 @@ import { Listing } from '../components/Listing.tsx';
 // The waiting rows and Runs table share their decision destinations and the app's listing selection.
 import { memo, useMemo, useState } from 'react';
 import { ChevronRight, CircleHelp, Hand, ListChecks, MapPin, PencilRuler } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import { failedEndStage, type Run } from '@kestrel/agent-contract/workflows';
+import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
 import { ListingCheckbox, ListingControls, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
 import { act, useApp } from '../store.ts';
+import { useFailedRunDays } from './FailedRunKeep.tsx';
 import { To } from './Floor.tsx';
 import { ProjectById, StateWords } from './Marks.tsx';
 import { ago, canStopRun, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
@@ -73,8 +75,8 @@ const CONTROL_LABEL = { pause: 'Pause', resume: 'Resume', retry: 'Retry stage' }
  * it is under way; a finished run has none, as its title opens it. The rest is in the selection bar's menu.
  */
 function RowAction({ run }: { run: Run }) {
+  const control = listingControl(run, useFailedRunDays());
   if (decisionLabel(run)) return <RunDecision run={run} button />;
-  const control = listingControl(run);
   if (control && control !== 'pause') return <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>;
   if (canStopRun(run)) return <button type="button" className="secondary-button small" title="Stop this run for good" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>;
   return null;
@@ -83,7 +85,7 @@ function RowAction({ run }: { run: Run }) {
 /** The run the bar's Move to another workflow takes: one chosen run that stopped, in a factory of the account's. */
 const movable = (picked: readonly Run[]): Run | null => {
   const [only] = picked;
-  return picked.length === 1 && only?.inFactory && listingControl(only) === 'retry' ? only : null;
+  return picked.length === 1 && only?.inFactory && (runStatus(only) === 'Stopped' || failedEndStage(only)) && !isBuiltInWorkflow(only.workflow.id) ? only : null;
 };
 
 interface RunsBarProps {
@@ -99,8 +101,9 @@ export function RunsBar({ picked, selection, onAction, failures }: RunsBarProps)
   const titleOf = useRunTitle();
   const [receipt, setReceipt] = useState('');
   const pickedKey = JSON.stringify(picked.map((run) => run.id));
-  const control = picked[0] && listingControl(picked[0]);
-  const batch = control && picked.every((run) => listingControl(run) === control) ? control : undefined;
+  const keepDays = useFailedRunDays();
+  const control = picked[0] && listingControl(picked[0], keepDays);
+  const batch = control && picked.every((run) => listingControl(run, keepDays) === control) ? control : undefined;
   const stoppable = picked.length > 0 && picked.every(canStopRun);
   const move = movable(picked);
   const copy = () => void act(async () => {
