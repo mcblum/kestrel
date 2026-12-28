@@ -3,7 +3,7 @@
 // "Looks right" is offered (the server's one rule, `designButtons`, through the card's buttons), and the answer given.
 // Pure, so the window's wiring (DesignReview.tsx) stays apart from the card's look (DesignReviewCard.tsx).
 import { DESIGN_ANSWER, DESIGN_NOTE_MAX, decisionsOfPayload, drawingKey, drawingsOfPayload, passOfPayload, sanitizeDesignResult, screenDrawing, screensOf, showingText, spendText, type DesignShot, type DesignVersion, type DrawingDecision, type DrawingState } from '@kestrel/agent-contract/reviews';
-import { isMultiDesign, localKey, ownerOf, partsOfPayload, reviewTitle, unseenParts } from '@kestrel/agent-contract/reviews';
+import { isMultiDesign, localKey, missingShotsText, ownerOf, partsOfPayload, reviewTitle, unseenParts } from '@kestrel/agent-contract/reviews';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { PictureRef } from './components/useBlobUrl.ts';
 import type { DesignComment } from './designComments.ts';
@@ -203,6 +203,8 @@ export function designCardView(s: Suggestion): DesignCardView | null {
     const versions = versionsOf(d?.versions, screen.variants, passOf(screen.design), pictures, sentNow, decision !== 'approved' ? whole : undefined);
     return [{ key, id: screen.id, name: screen.name, detail, state, ...(d?.note ? { note: d.note } : {}), pictures: screen.variants.map((v) => v.picture), ...(decision ? { decision } : {}), versions, ...(d?.approved ? { approved: d.approved } : {}), ...(d?.comments?.length ? { comments: d.comments } : {}), ...(multi ? { design: screen.design } : {}) }];
   });
+  // Pictures that did not arrive are said while it can be answered: what is on show is not all that was drawn.
+  const notice = s.state === 'open' ? [s.line, missingShotsText(s.payload)].filter(Boolean).join(' ') : '';
   return {
     designerId: result.designerId,
     title: multi ? reviewTitle(parts.filter((p) => !p.withdrawn)) : result.title,
@@ -214,7 +216,7 @@ export function designCardView(s: Suggestion): DesignCardView | null {
     pictures,
     ...(result.live?.kind === 'browser' ? { previewUrl: result.live.url } : {}),
     ...(result.shots.length === 0 && (result.noScreen || result.shotsLeft || result.live) ? { unavailable: showingText(result) } : {}),
-    ...(s.state === 'open' && s.line ? { notice: s.line } : {}),
+    ...(notice ? { notice } : {}),
     paused,
     ...(paused && typeof s.payload.passes === 'number' ? { passes: s.payload.passes } : {}),
     finalPass,

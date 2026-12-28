@@ -480,6 +480,8 @@ describe('session.report: a delegated child\'s report crossing back (worker-node
 
   it('refuses a report longer than its limit, or one missing an id', () => {
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, text: 'x'.repeat(REPORT_TEXT_MAX + 1) } }, true)).toMatchObject({ ok: false });
+    // A design goes with a report in any role: the session it is for may be told as the one that asked.
+    expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'asker', design: [{ designerId: 'd1', starterId: 'p1' }] } }, true)).toMatchObject({ ok: true });
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'waiter', waitId: 'w1' } }, true)).toMatchObject({ ok: true, value: { args: { waitId: 'w1' } } });
     expect(checkRequestFrom({ op: 'session.report', args: { childId: 'c1', parentId: 'p1', text: 'x' } }, true)).toMatchObject({ ok: false });
     expect(checkRequestFrom({ op: 'session.report', args: { ...GOOD['session.report']!, as: 'boss' } }, true)).toMatchObject({ ok: false });

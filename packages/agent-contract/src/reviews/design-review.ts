@@ -736,12 +736,15 @@ export function passDrawings(shots: readonly DesignShot[], previous: PreviousPas
 
 /**
  * One design's drawings and their pictures within `DESIGN_SHOTS_MAX`: drawings go whole, never one without its pictures,
- * those approved first (the oldest first), and only then, when approved ones are not enough, the oldest still to decide.
+ * those approved first, and only then, when approved ones are not enough, those still to decide. Of each, the ones whose
+ * last version is oldest go first, wherever they stand on the card: a drawing just redrawn is never dropped as an old one.
  */
 export function withinShots(drawings: DesignDrawing[], shots: DesignShot[]): { drawings: DesignDrawing[]; shots: DesignShot[] } {
   if (shots.length <= DESIGN_SHOTS_MAX) return { drawings, shots };
   const screens = screensOf(shots).map((screen) => ({ screen, drawing: screenDrawing(screen, drawings) }));
-  const order = [...screens.filter((s) => s.drawing?.state === 'approved'), ...screens.filter((s) => s.drawing?.state !== 'approved')];
+  const drawnIn = (s: (typeof screens)[number]) => s.drawing?.versions?.at(-1)?.pass ?? 0;
+  const byAge = [...screens].sort((a, b) => drawnIn(a) - drawnIn(b));
+  const order = [...byAge.filter((s) => s.drawing?.state === 'approved'), ...byAge.filter((s) => s.drawing?.state !== 'approved')];
   let total = shots.length;
   const gone = new Set<(typeof screens)[number]>();
   for (const s of order) {
@@ -776,6 +779,51 @@ export function shotsWithin(shots: readonly DesignShot[]): DesignShot[] {
   const gone = new Set(screens.slice(0, from).flatMap((s) => s.variants.map((v) => v.shot)));
   // One screen with more variants than the cap (never two appearances, but a stored card could say anything) keeps its newest.
   return shots.filter((s) => !gone.has(s)).slice(-DESIGN_SHOTS_MAX);
+}
+
+/** Two handed-over screens that are one drawing: by name, or, for a light and dark pair, by file and name (`passDrawings`). */
+function sameDrawing(a: DesignScreen, b: DesignScreen): boolean {
+  if (drawingKey(a.name) === drawingKey(b.name)) return true;
+  const [ours, theirs] = [a, b].map((s) => s.variants.map((v) => v.shot)) as [DesignShot[], DesignShot[]];
+  const file = pairFile(ours);
+  return !!file && file === pairFile(theirs) && pairName(a.name) === pairName(b.name) && (isPair(ours) || isPair(theirs));
+}
+
+/** A drawing handed over again: its newest pictures, beside the older one of an appearance the newer lacks. */
+function redrawnShots(older: DesignScreen, newer: DesignScreen): DesignShot[] {
+  const shots = newer.variants.map((v) => v.shot);
+  const lacking = older.variants.filter((v) => !newer.variants.some((x) => x.label === v.label)).map((v) => v.shot);
+  if (!lacking.length || ![...lacking, ...shots].every(schemeOf)) return shots;
+  const both = [...lacking, ...shots];
+  // Only where the two still read as one drawing: else the older picture would stand as a drawing of its own.
+  return screensOf(both).length === 1 ? both : shots;
+}
+
+/**
+ * Two passes of one designer that go to its card together, the older never having got there: one pass, with what both
+ * handed over (the same hand-over once, by its file card) and the newer one's facts. A drawing handed over in both is
+ * there once, as last drawn: a card reads one drawing per name, so an older picture beside it would hide the newer.
+ * The shots are in the order each drawing was last handed over, a redrawn one moved to the end: that order is the only
+ * record of their age, which the cap here, when the result is read back, and in every later join goes by.
+ */
+export function joinedPasses(older: DesignResult, newer: DesignResult): DesignResult {
+  const known = new Set(older.shots.map((s) => s.handed).filter(Boolean));
+  const joined: DesignScreen[] = [];
+  for (const screen of [...screensOf(older.shots), ...screensOf(newer.shots.filter((s) => !s.handed || !known.has(s.handed)))]) {
+    const at = joined.findIndex((s) => sameDrawing(s, screen));
+    if (at < 0) joined.push(screen);
+    else joined[at] = screensOf(redrawnShots(joined[at]!, screen))[0]!;
+  }
+  const place = [...older.shots, ...newer.shots];
+  const latest = (s: DesignScreen) => Math.max(...s.variants.map((v) => place.indexOf(v.shot)));
+  const byAge = joined.sort((a, b) => latest(a) - latest(b)).flatMap((s) => s.variants.map((v) => v.shot).sort((a, b) => place.indexOf(a) - place.indexOf(b)));
+  return {
+    ...newer,
+    shots: shotsWithin(byAge),
+    live: newer.live ?? older.live,
+    ...(older.shotsLeft || newer.shotsLeft ? { shotsLeft: (older.shotsLeft ?? 0) + (newer.shotsLeft ?? 0) } : {}),
+    spend: newer.spend && older.spend && newer.through !== older.through ? { ...newer.spend, pass: newer.spend.pass + older.spend.pass } : newer.spend ?? older.spend,
+  };
 }
 
 const quotedNames = (list: readonly DesignDrawing[]): string => list.map((d) => `“${d.name}”`).join(', ');

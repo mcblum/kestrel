@@ -200,6 +200,16 @@ export function withParts(payload: Record<string, unknown>, change: (part: Desig
   return { ...payload, designers: partsOfPayload(payload).map(change) };
 }
 
+/**
+ * How many screenshots of a card's designs could not be brought to this computer, beside those it shows; '' when none
+ * are missing. A card with no screenshot at all says that itself (`noShotReason`), so its own design is not said twice.
+ */
+export function missingShotsText(payload: Record<string, unknown>): string {
+  const shown = Array.isArray(payload.shots) && payload.shots.length > 0;
+  const parts = partsOfPayload(payload).filter((p) => !p.withdrawn);
+  return parts.filter((p, i) => p.shotsLeft && (shown || i > 0)).map((p) => (parts.length === 1 ? `${p.shotsLeft} more could not be brought here.` : `${p.shotsLeft} more of “${p.title}” could not be brought here.`)).join(' ');
+}
+
 /** The title of a review: its design's, or for several, the first's "and n more". */
 export function reviewTitle(parts: readonly Pick<DesignPart, 'title'>[]): string {
   const first = parts[0]?.title ?? 'Design';

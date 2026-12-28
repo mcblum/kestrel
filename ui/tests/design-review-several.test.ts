@@ -38,6 +38,16 @@ test('a review of several designs: each design’s screens read on their own, th
   assert.deepEqual(view.screens.find((s) => s.name === 'Cart (Draw the receipt)')!.variants.map((v) => view.pictures[v.picture]!.name), ['b/Cart-light', 'b/Cart-dark']);
 });
 
+test('says on the open card that one design’s screenshots did not all arrive, whichever stands first', () => {
+  const [a, b] = [slice('a', 'Draw the cart', 'Astra', ['Cart']), slice('b', 'Draw the receipt', 'Nova', ['Receipt'])];
+  const short = { ...b, part: { ...b.part, shotsLeft: 1 } };
+  const card = { ...review(), payload: { ...mergedPayload([a, short])! } };
+  assert.equal(designCardView(card)!.notice, '1 more of “Draw the receipt” could not be brought here.');
+  assert.equal(designCardView({ ...card, line: 'Answer again.' })!.notice, 'Answer again. 1 more of “Draw the receipt” could not be brought here.');
+  assert.equal(designCardView({ ...card, payload: { ...mergedPayload([short])! } })!.notice, '1 more could not be brought here.');
+  assert.equal(designCardView(review())!.notice, undefined);
+});
+
 test('a card of one design has no designs to group', () => {
   const one = review();
   const view = designCardView({ ...one, payload: { ...mergedPayload([slice('a', 'Draw the cart', 'Astra', ['Cart'])])! } })!;

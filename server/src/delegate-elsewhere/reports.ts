@@ -8,7 +8,7 @@
 import type { ReportBody } from '@kestrel/agent-contract/delegation';
 import { randomUUID } from 'node:crypto';
 import type { Workspace } from '../workspace.ts';
-import { withHeld, withoutHeld, type HeldReport, type ReportAs } from '@kestrel/agent-contract/delegation';
+import { NOBODY_TO_TELL, withHeld, withoutHeld, type HeldReport, type ReportAs } from '@kestrel/agent-contract/delegation';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import type { ElsewherePort } from './port.ts';
 import type { HeldFunnel } from '@kestrel/held';
@@ -29,6 +29,8 @@ export interface ReportsDeps {
   now?: () => number;
   /** A design screenshot's bytes on this computer (a file the designer handed over, or one carried here); null when gone. */
   shotBytes?: (shot: DesignShot) => Buffer | null;
+  /** Designs of a report the other computer did not expect: kept with the session it was about, for its next report. */
+  designsBack?: (sessionId: string, results: readonly DesignResult[]) => Promise<void>;
   /** This computer's name, which a carried design result names as where it ran. */
   here?: () => string;
 }
@@ -96,7 +98,7 @@ export class ElsewhereReports {
   /**
    * What Design parts drew, as it goes with the report: their screenshots sent ahead into a draft there, as a start's
    * pictures are (`session.attach`, never held), and each result with its texts' key shapes left out (`designOut`).
-   * When a picture cannot go, none of that result's go, and the card there says where they are. 'asleep' when that
+   * When one there is cannot go, none of that result's go, and the card there says where they are. 'asleep' when that
    * computer did not answer at all: the report waits for the next try.
    */
   private async designAhead(held: Pick<HeldFunnel, 'attempt'>, machineId: string, results: readonly DesignResult[]): Promise<{ design: DesignResult[]; draftId?: string } | 'asleep'> {
@@ -106,9 +108,14 @@ export class ElsewhereReports {
     const design: DesignResult[] = [];
     for (const result of results) {
       const shots: DesignShot[] = [];
+      let gone = 0;
       for (const shot of result.shots) {
         const bytes = this.deps.shotBytes?.(shot) ?? null;
-        if (!bytes) break;
+        // A picture gone from disk goes alone: the rest are still the design, and the card says how many are missing.
+        if (!bytes) {
+          gone += 1;
+          continue;
+        }
         const type = /\.svg$/i.test(shot.name) ? 'image/svg+xml' : /\.jpe?g$/i.test(shot.name) ? 'image/jpeg' : /\.gif$/i.test(shot.name) ? 'image/gif' : /\.webp$/i.test(shot.name) ? 'image/webp' : 'image/png';
         const answer = await held.attempt('session.attach', { draftId, name: shot.name, mediaType: type, data: bytes.toString('base64') }, { at: machineId });
         if (!answer.ok && !answer.reached) return 'asleep';
@@ -117,9 +124,9 @@ export class ElsewhereReports {
         // Named by the draft's id there; the receiving computer puts it with the session it claims it for.
         shots.push({ ...shot, kind: 'attachment', ref: id });
       }
-      const all = shots.length === result.shots.length;
+      const all = shots.length + gone === result.shots.length;
       sent += all ? shots.length : 0;
-      design.push(designOut(result, here, all ? shots : [], all ? 0 : result.shots.length));
+      design.push(designOut(result, here, all ? shots : [], all ? gone : result.shots.length));
     }
     return sent > 0 ? { design, draftId } : { design };
   }
@@ -158,6 +165,18 @@ export class ElsewhereReports {
       if ((!answer.ok && !answer.reached) || (answer.ok && (answer.result as { retry?: unknown } | null)?.retry === true)) {
         asleep.add(report.machine.id);
         continue;
+      }
+      // The designs of a report nobody there expected (an ask taken back meanwhile, say) go with the session's next one.
+      // Refused for any other reason, they would only have that report refused too: that is said instead.
+      if (!answer.ok && report.design?.length) {
+        if (answer.reason === NOBODY_TO_TELL && this.deps.designsBack) {
+          try {
+            await this.deps.designsBack(report.fromId, report.design);
+          } catch (error) {
+            console.error('[kestrel] could not keep the designs of a refused report; it is held and tried again', report.fromId, error);
+            continue;
+          }
+        } else if (report.as !== 'parent') this.deps.notice(report.fromId, `${report.machine.name} did not take the design screenshots of this session: ${answer.reason}`, 'warning');
       }
       // Refused there (that session is gone, or no longer expects it): said where it matters, a child's report to its parent.
       if (!answer.ok && report.as === 'parent') this.deps.notice(report.fromId, `${report.machine.name} did not take this session's report to the session that started it: ${answer.reason}`, 'warning');

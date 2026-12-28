@@ -7,7 +7,7 @@
 // A review of several designs (one card per conversation, Matt 2026-12-21; shared/design-review-parts.ts) is one card:
 // its title names the first design "and n more", its line each designer, and its answers fan out per designer.
 import { allApproved, decideScreen, DESIGN_ANSWER, DESIGN_KIND, designButtons, designShows, drawingsOfPayload, passOfPayload, readDecisions, readScreenDecision, draftOfPayload, sanitizeDesignResult, screenDecisionRefusal, sendBackText, showingText, spendText, type DesignResult } from '@kestrel/agent-contract/reviews';
-import { isMultiDesign, ownerOf, partsOfPayload, reviewAnswerRefusal, reviewTitle, type DesignPart } from '@kestrel/agent-contract/reviews';
+import { isMultiDesign, missingShotsText, ownerOf, partsOfPayload, reviewAnswerRefusal, reviewTitle, type DesignPart } from '@kestrel/agent-contract/reviews';
 import type { Suggestion, SuggestionButton } from '@kestrel/agent-contract/core';
 import type { Pressed, Proposal, SuggestionKind } from './registry.ts';
 
@@ -49,7 +49,9 @@ export function designCardText(payload: Record<string, unknown>): { title: strin
   if (!result) return null;
   const finalPass = payload.finalPass === true;
   const parts = isMultiDesign(payload) ? partsOfPayload(payload) : [];
-  return parts.length > 1 ? reviewDraft(result, parts, finalPass) : designDraft(result, payload.paused === true, finalPass);
+  const text = parts.length > 1 ? reviewDraft(result, parts, finalPass) : designDraft(result, payload.paused === true, finalPass);
+  const missing = missingShotsText(payload);
+  return missing ? { ...text, reason: `${text.reason} ${missing}` } : text;
 }
 
 export function designKind(deps: DesignKindDeps): SuggestionKind {

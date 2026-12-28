@@ -2,24 +2,25 @@
 // the tree, the gate on Build and what releases it, the stop after the send-backs allowed, the note as the user's own
 // words, the spend, and the line a report carries while a design below is not signed off.
 import { feedOf } from '@kestrel/navigation';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { designCardText } from './suggestions/design-kind.ts';
-import { DESIGN_ANSWER, DESIGN_KIND, RENEWED_REFUSAL, designDraftId, designerIdsOf, mergedPayload, partsOfPayload, sanitizeDesignResult, sliceOf } from '@kestrel/agent-contract/reviews';
+import { DESIGN_ANSWER, DESIGN_KIND, RENEWED_REFUSAL, designDraftId, designerIdsOf, mergedPayload, partsOfPayload, sanitizeDesignResult, sliceOf, type DesignResult } from '@kestrel/agent-contract/reviews';
 import { designApprovedForStageText, REDRAW_TEXT, SHOW_WHAT_YOU_DREW } from '@kestrel/factories';
 import { typedByUser, userSaidOf } from '@kestrel/agent-contract/sessions';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { WhoDoesWhat } from '@kestrel/agent-contract';
-import { FakeAgents, type Quiescent, type Turn, whenQuiet } from './test-agent.ts';
+import { FakeAgents, type Quiescent, type Turn, until, whenQuiet } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { Workspace } from './workspace.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { designFacts } from './shared/design-gate.ts';
+import { DesignReviews, designShotBytes } from './design-reviews.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
@@ -356,6 +357,119 @@ describe('a Design part’s result, seen before it is built on', () => {
     expect(card().buttons.map((b) => [b.id, b.primary === true])).toEqual([['talk', true], ['return', false]]);
     await expect(w.runtime.suggestions.answer(hostId, card().id, 'approve')).rejects.toThrow('cannot be signed off from this card');
     expect(await w.runtime.designs.refusal(hostId, 'build')).not.toBeNull();
+  });
+});
+
+describe('a design asked for again, or on its way to another computer', () => {
+  /** The orchestrator that started `sessionId` is on another computer, which cannot be reached: reports for it are held. */
+  const startedElsewhere = (workspace: Workspace, sessionId: string, completion?: 'record') =>
+    workspace.updateElsewhere((r) => ({ ...r, parents: [...r.parents, { childId: sessionId, parentId: 'far-lead', parentTitle: 'Far lead', machine: { id: 'far', name: 'Far desk' }, depth: 0, ...(completion ? { completion } : {}) }] }));
+  const held = async (workspace: Workspace) => (await workspace.elsewhere()).outbox.flatMap((r) => (r.design ?? []).map((d) => ({ toId: r.toId, as: r.as, designerId: d.designerId, shots: d.shots.map((s) => s.name) })));
+  const pass = (n: number) => [`checkout-${n}-light.png`, `checkout-${n}-dark.png`];
+
+  it.each(['wake', 'record'] as const)('here: the host that asks its designer for more gets one renewed card, is told to look, and is handed the worktree back (%s)', async (completion) => {
+    const w = await world();
+    const { host, hostId, designer, card } = await withDesign(w);
+    await w.runtime.suggestions.answer(hostId, card().id, 'approve');
+    await w.runtime.suggestions.idle();
+    await quiet(() => w.opencode.starts.length === 1);
+    const before = host.texts.length;
+    const asked = await w.runtime.delegation.hostFor(hostId).askSession({ session: designer.id, message: 'Draw the receipt too.', ...(completion === 'record' ? { completion } : {}) });
+    expect(asked.isError, asked.text).not.toBe(true);
+    await quiet(() => w.cards(hostId).length === 2 && host.texts.length > before, 'the second pass and its hand-back');
+    expect(w.cards(hostId).filter((c) => c.state === 'open')).toHaveLength(1);
+    const told = host.texts.slice(before).filter((t) => t.includes('Look at what it drew before you go on'));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('checkout-2-light.png');
+    expect(told[0]).toContain('finished the Design part');
+  });
+
+  it('two hops here: what a designer drew goes on from lead to lead, and up with the report of the one started elsewhere, once', async () => {
+    const w = await world();
+    await w.runtime.registerProject(makeRepo(), 'site');
+    await w.workspace.limits.set({ ...(await w.workspace.limits.current()), maxDepth: 3 });
+    w.codex.script = (turn) => draws(turn);
+    let go = () => {};
+    const placed = new Promise<void>((resolve) => { go = resolve; });
+    w.claude.script = async (turn) => {
+      if (turn.text === 'Ship the checkout') {
+        await placed;
+        await turn.options.tools.delegate({ tasks: [{ project: 'site', brief: 'Lead the checkout' }] });
+      } else if (turn.text.endsWith('Lead the checkout')) await turn.options.tools.delegate({ tasks: [{ project: 'site', brief: 'Draw the checkout', role: 'design' }] });
+    };
+    const top = await w.runtime.start({ agent: 'claude', projectId: w.project.id, prompt: 'Ship the checkout', permission: 'auto' });
+    await startedElsewhere(w.workspace, top.id, 'record');
+    go();
+    await quiet(async () => (await held(w.workspace)).length > 0, 'the design is held for the other computer');
+    const designer = (await w.sessions()).find((s) => s.agent === 'codex')!;
+    expect(await held(w.workspace)).toEqual([{ toId: 'far-lead', as: 'parent', designerId: designer.id, shots: pass(1) }]);
+    for (const s of await w.sessions()) expect((await w.workspace.storedDetail(s.id))?.designsUp ?? []).toEqual([]);
+  });
+
+  it('what waits for a report outlives a restart, and joins the next pass once', async () => {
+    const w = await world();
+    w.codex.script = (turn) => draws(turn);
+    const designer = await w.runtime.start({ agent: 'codex', projectId: w.project.id, prompt: 'Draw the checkout', permission: 'auto', byUser: true, roleRun: { role: 'design', brief: 'Draw the checkout', tried: [] } } as never);
+    await quiet(async () => (await w.sessions())[0]!.state === 'done', 'its own first pass');
+    await startedElsewhere(w.workspace, designer.id);
+    await w.runtime.reply(designer.id, 'And the receipt');
+    await quiet(async () => ((await w.workspace.storedDetail(designer.id))?.designsUp ?? []).length === 1, 'the pass the user asked for waits');
+    expect(await held(w.workspace)).toEqual([]);
+    await w.runtime.shutdown();
+    const folder = (await w.sessions())[0]!.worktreePath!;
+    rmSync(join(folder, 'checkout-2-light.png'));
+    writeFileSync(join(folder, 'checkout-2-dark.png'), Buffer.from([99]));
+
+    const workspace = new Workspace(w.db);
+    const codex = new FakeAgents();
+    quiets.push(workspace, codex);
+    const runtime = new SessionRuntime(workspace, { claude: new FakeAgents().adapter(), codex: codex.adapter(), opencode: new FakeAgents().adapter() }, w.dataDir);
+    await runtime.recoverAfterRestart();
+    codex.script = async (turn) => {
+      writeFileSync(join(turn.options.directory, 'success.png'), Buffer.from([1]));
+      await turn.options.tools.sendFile({ path: 'success.png' });
+    };
+    await runtime.delegation.deliver(designer.id, 'News for the designer.', 'someone');
+    await whenQuiet(async () => (await held(workspace)).length > 0, 'the next report carries both', workspace, codex);
+    expect(await held(workspace)).toEqual([{ toId: 'far-lead', as: 'parent', designerId: designer.id, shots: [...pass(2), 'success.png'] }]);
+    expect((await workspace.storedDetail(designer.id))?.designsUp ?? []).toEqual([]);
+    const sent = (await workspace.elsewhere()).outbox.flatMap((r) => r.design ?? []).flatMap((x) => x.shots);
+    expect(sent.map((s) => [...designShotBytes(s, runtime.attachments)!])).toEqual([[0x89, 0x50, 0x4e, 0x47, 2], [0x89, 0x50, 0x4e, 0x47, 2], [1]]);
+  });
+
+  it('a card of two designs says whose screenshots did not all arrive', () => {
+    const part = (id: string, shotsLeft?: number) => {
+      const shots = [{ name: `${id}.png`, sessionId: 'home', kind: 'attachment' as const, ref: id }];
+      return { part: { designerId: id, starterId: 'lead', title: id, agent: 'claude' as const, designer: 'Claude', model: '', live: null, spend: null, pass: 1, ...(shotsLeft ? { shotsLeft } : {}) }, drawings: [], shots, decisions: {} };
+    };
+    expect(designCardText(mergedPayload([part('cart'), part('receipt', 1)])!)!.reason).toContain('1 more of “receipt” could not be brought here.');
+    expect(designCardText(mergedPayload([part('cart'), part('receipt')])!)!.reason).not.toContain('could not be brought');
+  });
+
+  it('a save that fails takes only its own design back off the lead, never one kept meanwhile', async () => {
+    const lead = { id: 'lead', title: 'Lead' };
+    const rec = { designsUp: [] as DesignResult[] };
+    const saves: { ok: () => void; fail: (error: Error) => void }[] = [];
+    let stored: string[] = [];
+    const designs = new DesignReviews({
+      state: async () => ({ sessions: [lead], links: [{ id: 'l1', parentId: 'far-lead', childId: 'lead', kind: 'delegate' }], workstreams: [] }),
+      record: async () => rec,
+      saveRecord: () => new Promise<void>((resolve, reject) => {
+        const ids = rec.designsUp.map((d) => d.designerId);
+        saves.push({ ok: () => { stored = ids; resolve(); }, fail: reject });
+      }),
+    } as unknown as ConstructorParameters<typeof DesignReviews>[0]);
+    const drew = (designerId: string): DesignResult => ({ designerId, starterId: 'lead', title: designerId, agent: 'claude', designer: 'Claude', model: '', shots: [], live: null, spend: null });
+    const a = designs.received([drew('a')], 'lead').then(() => 'kept', () => 'failed');
+    await until(() => saves.length === 1, 'the first is being stored');
+    const b = designs.received([drew('b')], 'lead');
+    saves[0]!.fail(new Error('disk full'));
+    expect(await a).toBe('failed');
+    await until(() => saves.length === 2, 'the second is being stored');
+    saves[1]!.ok();
+    await b;
+    expect(rec.designsUp.map((d) => d.designerId)).toEqual(['b']);
+    expect(stored).toEqual(['b']);
   });
 });
 

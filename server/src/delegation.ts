@@ -13,7 +13,7 @@ import { designAnsweredText, lookText, roleOpening, unsignedLine, userSaidPart, 
 import { triedLine, verifyFailedNote, verifyLookText, type VerifyReport } from '@kestrel/agent-contract/reviews';
 import { NO_TRY_FIRST, notTriedLine, tryFirstStep, type TryFirstRecord } from './shared/try-first.ts';
 import type { VerifyEnd } from './verify-reports.ts';
-import type { DesignResult } from '@kestrel/agent-contract/reviews';
+import { DESIGN_RESULTS_MAX, type DesignResult } from '@kestrel/agent-contract/reviews';
 import { sanitizeUserSaid, userSaidOf, userSaidText, type UserSaid } from '@kestrel/agent-contract/sessions';
 import type { CarriedSaid } from './runtime/bring-up.ts';
 import { isWanted, NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/reviews';
@@ -2184,11 +2184,19 @@ export class Delegation {
     const design = state === 'done' && !stopped && turn && !over ? await this.rt.designs.turnEnded(child, this.rt.recordOf(childId)?.turnByUser === true).catch((error: unknown) => (console.error('[kestrel] could not raise the design card', childId, error), null)) : null;
     const gated = design ? checksDesigns(await this.rt.whoDoesWhat.current()) : false;
     const receiptFor = over ? this.reviewReceipt(childId) : () => undefined;
+    const reports = over && !turn ? reviewOverReports({ parent, waiters, askedBy }) : turnReports({ askers: askedBy ? [askedBy, ...askers] : askers, parent, waiters });
+    // Each session is told once, in its most specific role: the one that delegated this work is told as an asker or a
+    // waiter when it asked for the turn or waited on it. What it is owed as the one it reports to goes by who it is.
+    const starter = state0.links.find((l) => l.childId === childId && l.kind === 'delegate')?.parentId ?? null;
+    const waitingUp = await this.rt.designs.waitingUp(childId);
+    // Who a design goes to: the session that started its designer, else the one this session reports to; never another asker.
+    const drewFor = design?.result.starterId ?? waitingUp.find((d) => d.designerId === childId)?.starterId;
+    const heir = [drewFor, starter].find((id) => id && id !== stopped?.sessionId && reports.some((r) => r.to === id)) ?? null;
     /** The reports for other computers, each true once it is stored here to be sent. */
     const kept: Promise<boolean>[] = [];
     /** Who gets a turn from this report: an answer held for this session is looked at when that turn ends. */
     const woken = new Set<string>();
-    for (const r of over && !turn ? reviewOverReports({ parent, waiters, askedBy }) : turnReports({ askers: askedBy ? [askedBy, ...askers] : askers, parent, waiters })) {
+    for (const r of reports) {
       // The session that stopped it knows: its tool said so. An answer to findings that waited on it has heard.
       if (stopped && r.to === stopped.sessionId) {
         this.heardFrom(r.to, childId, r.as, settledFor(r.to));
@@ -2203,29 +2211,38 @@ export class Delegation {
       const recipient = askedFrom ? { sessionId: r.to, title: askedFrom.title, machine: askedFrom.machine, as: 'review' as const } : r.as === 'waiter' && waited ? waited : await this.away.recipient(childId, r.to, r.as, own);
       // Told once, in one role: its wait ends with that report whichever role it is.
       const away = recipient && waited?.waitId ? { ...recipient, waitId: waited.waitId } : recipient;
-      // Told as its parent: to look at a design it drew, or that one below it is not signed off yet.
-      // A parent on another computer is told to look there, where the screenshots arrive with this report (`reportFromElsewhere`).
-      const look = r.as === 'parent' ? (design ? (away ? '' : lookText(design.result, design.home, gated)) : verified ? verifyLookText(verified.round, verified.home) : await this.rt.designs.unsignedFor(childId)) : '';
+      // Its starter, whichever role it is told in: to look at a design it drew, or that one below it is not signed off yet.
+      // One on another computer is told to look there, where the screenshots arrive with this report (`reportFromElsewhere`).
+      const isStarter = r.to === starter;
+      const look = design && r.to === heir ? (away ? '' : lookText(design.result, design.home, gated)) : !isStarter || design ? '' : verified ? verifyLookText(verified.round, verified.home) : await this.rt.designs.unsignedFor(childId);
+      const carries = r.to === heir && waitingUp.length > 0;
       const guest = rec?.guest;
-      const actionable = over || look || design || verified || reasons.has(r.to) || (guest?.writes && r.to === parent);
+      const actionable = over || look || design || carries || verified || reasons.has(r.to) || (guest?.writes && r.to === parent);
       const record = state === 'done' && !stopped && !actionable &&
         (r.as === 'asker' ? recordAskers.has(r.to) : r.as === 'parent' && parentCompletion === 'record');
-      // A local writing guest hands back to its host with the worktree and routing details.
-      const handBack = !away && r.as === 'parent' && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, ...guest, runner: await this.runnerName(child, guest) }, said, partKind(guest) === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
+      // A local writing guest hands back to its host with the worktree and routing details, a turn its host asked for too.
+      const handBack = !away && r.to === parent && state === 'done' && !stopped && guest?.writes && !over ? handBackText({ title: child.title, id: child.id, ...guest, runner: await this.runnerName(child, guest) }, said, partKind(guest) === 'design' ? await this.buildRunner() : null, 'your delegate tool') : null;
       // Parts queued behind it in the shared worktree start on their own (scope-of-work/queue.ts): the host leaves them be.
       const queuedNext = handBack ? (await this.ws.scopes.scope(r.to)).queued.filter((p) => p.worktree !== 'own').map((p) => p.title) : [];
       const told = handBack && queuedNext.length ? `${handBack} ${queuedNextLine(queuedNext)}` : handBack ?? text;
-      const outgoing = [told, r.as === 'parent' ? triedLine : null, r.as === 'parent' ? ownLine : null, look || null].filter(Boolean).join('\n');
+      const outgoing = [told, isStarter ? triedLine : null, r.to === parent ? ownLine : null, look || null].filter(Boolean).join('\n');
       const body = r.to === parent ? bodyOf(child.title, told, answer, said) : undefined;
       if (away) {
-        const carried = r.as === 'parent' ? [...(design ? [design.result] : []), ...this.rt.designs.takePassingUp(childId)] : [];
-        kept.push(this.away.reportTo(child, away, outgoing, carried, record, body, r.as === 'asker' ? settledFor(r.to) : [], receiptFor(r.to)).then(() => true, (error: unknown) => (console.error('[kestrel] could not hold the report for the other computer', childId, error), false)));
+        const hold = (carried: DesignResult[]) => this.away.reportTo(child, away, outgoing, carried, record, body, r.as === 'asker' ? settledFor(r.to) : [], receiptFor(r.to));
+        kept.push((carries ? this.rt.designs.sendUp(childId, hold, DESIGN_RESULTS_MAX).finally(() => this.sayDesignsWaiting(childId)) : hold([])).then(() => true, (error: unknown) => (console.error('[kestrel] could not hold the report for the other computer', childId, error), false)));
         continue;
+      }
+      // What waits to go up goes on with the session told, before it is: its own next report carries it further.
+      if (carries) {
+        await this.rt.designs.sendUp(childId, (results) => this.rt.designs.received(results, r.to)).catch((error: unknown) => console.error('[kestrel] could not pass a design on up', childId, error));
+        await this.sayDesignsWaiting(childId);
       }
       // With the report in its hands (`deliver`), an answer to review findings that waited on this session is no longer owed it.
       await this.deliver(r.to, outgoing, child.id, record, body ? reportCard(child.id, outgoing, body) : undefined, { as: r.as, asks: settledFor(r.to) }, over ? { id: receiptFor(r.to)!, again: turn } : undefined);
       if (!record) woken.add(r.to);
     }
+    // Nobody who could take them heard of this turn: they wait on this session, and that is said.
+    if (turn && waitingUp.length > 0 && !heir) await this.sayDesignsWaiting(childId);
     // An asker on another computer with more of its work still queued here is told of that turn too: its relation stays.
     await this.away.askersTold(childId, askers.filter((who) => !rec?.queue.items.some((m) => m.from?.sessionId === who && m.from.kind === 'work')));
     if (over) this.reviewTold(childId, kept);
@@ -2235,6 +2252,10 @@ export class Delegation {
       if (!key.endsWith(`:${childId}`) || woken.has(hostId)) continue;
       await this.heldReleased(hostId).catch((error: unknown) => console.error('[kestrel] could not look again at a held review', hostId, error));
     }
+  }
+
+  private sayDesignsWaiting(sessionId: string): Promise<void> {
+    return this.rt.designs.sayWaiting(sessionId).catch((error: unknown) => console.error('[kestrel] could not say that design screenshots wait', sessionId, error));
   }
 
   /**

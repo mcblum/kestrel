@@ -3,6 +3,7 @@ import type { Session } from '@kestrel/agent-contract/core';
 import type { McpServerState } from '@kestrel/agent-contract/connect';
 import type { InboxNews } from '@kestrel/agent-contract/delegation';
 import type { Guest, Review } from '@kestrel/factories';
+import type { DesignResult } from '@kestrel/agent-contract/reviews';
 import type { RoleRun } from '@kestrel/agent-contract/core';
 import type { UserSaid } from '@kestrel/agent-contract/sessions';
 import type { TryFirstRecord } from '../shared/try-first.ts';
@@ -135,6 +136,11 @@ export interface Live {
    * a renewal finds that card after the tree moved even when it is no longer open (put away), to keep its draft. Stored.
    */
   designHomes: Record<string, string> | null;
+  /**
+   * What Design parts drew (this one, or parts below it) that waits to go up with this session's next report, the top of
+   * the tree being on another computer (design-reviews.ts). Each leaves only once a report that carries it is held. Stored.
+   */
+  designsUp: DesignResult[];
   /** A verify part: the session whose work it checks, when that is not its host or starter (verify-reports.ts). Stored. */
   verifies: string | null;
   /** The verify part waiting for this session's turn to end, to try its failed claims again (verify-reports.ts). Stored. */
@@ -241,6 +247,7 @@ export function newRecord(stored: Partial<Live> | null, base: string | null): Li
     roleRun: null,
     designPass: null,
     designHomes: null,
+    designsUp: [],
     verifies: null,
     verifyWaits: null,
     tryFirst: null,

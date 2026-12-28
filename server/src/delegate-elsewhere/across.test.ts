@@ -2339,6 +2339,136 @@ describe('a part on another computer that is asked for more', () => {
   });
 });
 
+describe('a designer on another computer that is asked for more', () => {
+  const shots = (n: number) => [`screen-${n}-light.png`, `screen-${n}-dark.png`];
+  const draw = async (turn: Turn, n: number) => {
+    for (const name of shots(n)) {
+      writeFileSync(join(turn.options.directory, name), Buffer.from([0x89, 0x50, 0x4e, 0x47, n]));
+      await turn.options.tools.sendFile({ path: name });
+    }
+    turn.emit({ type: 'message', id: `drawn-${n}`, text: `Drew screen ${n}.`, delta: '', done: true });
+  };
+  const designCards = (desk: Desk, id: string) => suggestionsIn(desk.runtime.overlay(id)?.messages ?? []).filter((c) => c.kind === 'design');
+  const openCard = (desk: Desk, id: string) => designCards(desk, id).filter((c) => c.state === 'open');
+  const names = (card: { payload: Record<string, unknown> }) => (card.payload.shots as { name: string }[]).map((s) => s.name);
+  const look = 'Look at what it drew before you go on';
+
+  /** A designer there whose first pass is on a card here. Told "screen n", it draws that screen. */
+  async function drawn(w: World) {
+    w.mini.fake.script = async (turn) => {
+      const n = /screen (\d)/.exec(turn.text)?.[1];
+      if (n) await draw(turn, Number(n));
+    };
+    let answer = '';
+    const lead = await caller(w, async (turn) => {
+      if (turn.text !== 'go') return;
+      answer = (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Draw screen 1', title: 'Checkout look', role: 'design', machine: 'Mac mini' }, { project: 'Shop', brief: 'Read the page.', title: 'Reader', worktree: 'own', role: 'build' }], name: 'Release', objective: 'Ship it' })).text;
+    });
+    await quiet(() => openCard(w.laptop, lead.id).length === 1, 'the first pass is on a card');
+    const ids = JSON.parse(answer.slice(answer.indexOf('['))) as { id: string; on?: string }[];
+    const designer = ids.find((r) => r.on === 'Mac mini')!.id;
+    const other = ids.find((r) => r.on !== 'Mac mini')!.id;
+    const ask = async (message: string, by = lead.id, completion?: 'record') => {
+      const asked = await w.laptop.runtime.delegation.hostFor(by).askSession({ session: designer, message, ...(completion ? { completion } : {}) });
+      expect(asked.isError, asked.text).not.toBe(true);
+    };
+    const waiting = async () => (await w.mini.workspace.storedDetail(designer))?.designsUp ?? [];
+    const warned = () => conversation(w.mini, designer).filter((m) => m.text.includes('not on a design review yet'));
+    return { lead, designer, other, ask, waiting, warned };
+  }
+
+  it.each(['wake', 'record'] as const)('the pass it was asked for is on the review, and the session that started it is told to look, once (%s)', async (completion) => {
+    const w = await world();
+    const d = await drawn(w);
+    await d.ask('Draw screen 2', d.lead.id, completion === 'record' ? completion : undefined);
+    await quiet(() => newsFor(w.laptop, 'finished the turn you asked it for').length > 0, 'the asker hears');
+    expect(openCard(w.laptop, d.lead.id)).toHaveLength(1);
+    expect(names(openCard(w.laptop, d.lead.id)[0]!)).toEqual([...shots(1), ...shots(2)]);
+    const told = newsFor(w.laptop, 'finished the turn you asked it for');
+    expect(told).toHaveLength(1);
+    expect(told[0]!.text.split(look)).toHaveLength(2);
+    expect(designCards(w.laptop, d.lead.id)).toHaveLength(2);
+    // Nothing is left to carry: a turn that draws nothing brings neither pass back as new.
+    expect(await d.waiting()).toEqual([]);
+    expect(d.warned()).toEqual([]);
+  });
+
+  it('asked by a third session: the card goes to the session that started it, once, and only that one is told to look', async () => {
+    const w = await world();
+    const d = await drawn(w);
+    await d.ask('Draw screen 2', d.other);
+    await quiet(() => newsFor(w.laptop, 'finished the turn you asked it for').length > 0 && names(openCard(w.laptop, d.lead.id)[0]!).length === 4, 'both hear');
+    expect(designCards(w.laptop, d.lead.id)).toHaveLength(2);
+    expect(designCards(w.laptop, d.other)).toHaveLength(0);
+    expect(newsFor(w.laptop, 'finished the turn you asked it for').map((t) => t.text.includes(look))).toEqual([false]);
+    expect(newsFor(w.laptop, 'Your delegated session').filter((t) => t.text.includes(look))).toHaveLength(2);
+  });
+
+  it('a report that could not be held leaves the pass to the next turn, and says so', async () => {
+    const w = await world();
+    const d = await drawn(w);
+    const reports = w.mini.runtime.elsewhereReports;
+    const keep = vi.spyOn(reports, 'keep').mockRejectedValueOnce(new Error('disk full'));
+    await d.ask('Draw screen 2');
+    await quiet(() => d.warned().length === 1, 'the designer’s session says its screenshots wait');
+    expect(names(openCard(w.laptop, d.lead.id)[0]!)).toEqual(shots(1));
+    expect(await d.waiting()).toHaveLength(1);
+    keep.mockRestore();
+    await d.ask('Draw screen 3');
+    await quiet(() => names(openCard(w.laptop, d.lead.id)[0]!).length === 6, 'the next turn carries both');
+    expect(names(openCard(w.laptop, d.lead.id)[0]!)).toEqual([...shots(1), ...shots(2), ...shots(3)]);
+    expect(await d.waiting()).toEqual([]);
+  });
+
+  it('a pass the user asked for there, which nobody here is told of, waits for the next report and says so', async () => {
+    const w = await world();
+    const d = await drawn(w);
+    await w.mini.runtime.reply(d.designer, 'Draw screen 2');
+    await quiet(() => d.warned().length === 1, 'the designer’s session says its screenshots wait');
+    expect(designCards(w.laptop, d.lead.id)).toHaveLength(1);
+    // The designer's folder moves on while the pass waits: one picture deleted, the other drawn over.
+    const folder = (await childThere(w.mini, d.designer))!.worktreePath!;
+    rmSync(join(folder, 'screen-2-light.png'));
+    writeFileSync(join(folder, 'screen-2-dark.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 99]));
+    await d.ask('Anything else?');
+    await quiet(() => names(openCard(w.laptop, d.lead.id)[0]!).length === 4, 'the next report carries it');
+    expect(designCards(w.laptop, d.lead.id)).toHaveLength(2);
+    const carried = (openCard(w.laptop, d.lead.id)[0]!.payload.shots as { sessionId: string; ref: string }[]).slice(2);
+    for (const s of carried) expect(readFileSync(w.laptop.runtime.attachments.file(s.sessionId, s.ref)!.path)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 2]));
+    expect(await d.waiting()).toEqual([]);
+  });
+
+  it('a picture deleted before its turn ended is missing alone: the rest are on the card, which says so', async () => {
+    const w = await world();
+    const d = await drawn(w);
+    const script = w.mini.fake.script!;
+    w.mini.fake.script = async (turn) => {
+      await script(turn);
+      rmSync(join(turn.options.directory, 'screen-2-light.png'));
+    };
+    await d.ask('Draw screen 2');
+    await quiet(() => names(openCard(w.laptop, d.lead.id)[0]!).length === 3, 'the rest arrives');
+    expect(names(openCard(w.laptop, d.lead.id)[0]!)).toEqual([...shots(1), 'screen-2-dark.png']);
+    expect(openCard(w.laptop, d.lead.id)[0]!.reason).toContain('1 more could not be brought here.');
+  });
+
+  it('a report this computer no longer expects gives its pass back, to go with the next one', async () => {
+    const w = await world();
+    const d = await drawn(w);
+    w.mini.fake.hold = true;
+    await d.ask('Draw screen 2');
+    await quiet(() => w.mini.fake.turns.some((t) => t.text.includes('screen 2')), 'the designer is at work');
+    await w.laptop.workspace.updateElsewhere((r) => ({ ...r, expects: [] }));
+    w.mini.fake.hold = false;
+    w.mini.fake.turns.at(-1)!.done();
+    await quiet(() => d.warned().length === 1, 'the designer’s session says its screenshots wait');
+    expect(await d.waiting()).toHaveLength(1);
+    await d.ask('Anything else?');
+    await quiet(() => names(openCard(w.laptop, d.lead.id)[0]!).length === 4, 'the next report carries it');
+    expect(await d.waiting()).toEqual([]);
+  });
+});
+
 describe('load-based routing (worker-nodes.md section 19)', () => {
   const load = (cpu: number) => ({ load: { v: 1 as const, cpu, cores: 8, load1: null, memTotal: 100, memAvailable: 50 }, at: Date.now(), live: true });
   /** Both desks measured, the Mac mini's offers read, and routing on. */

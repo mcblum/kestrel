@@ -753,6 +753,7 @@ export class SessionRuntime implements McpSessions {
       // A design's screenshots go ahead of its report (design-reviews.ts): a file the designer handed over, or one carried here.
       shotBytes: (shot) => designShotBytes(shot, this.attachments),
       here: () => this.elsewhere?.here()?.name ?? 'another computer',
+      designsBack: (id, results) => this.designs.giveBack(id, results),
     });
     // A run's lead on another computer (workflows/run-lead.ts): its events held here until that computer answered.
     this.runLeads = new RunLeads({
@@ -1020,6 +1021,7 @@ export class SessionRuntime implements McpSessions {
       state: () => workspace.state(),
       record: (session) => this.recordFor(session),
       saveRecord: (id) => this.saveRecordNow(id),
+      notice: (id, text) => this.notice(id, text, 'warning'),
       // A starter that is not loaded keeps it in its stored detail directly; one loaded keeps it on its record too.
       saveDesignHomes: async (id, homes) => {
         const rec = this.records.get(id);

@@ -63,6 +63,8 @@ export type StoredDetail = Pick<SessionDetail, 'messages' | 'files' | 'agentOutp
   designPass?: { through: string; tokens: number };
   /** The conversation each Design part it started last had its card raised in, by designer (design-reviews.ts). */
   designHomes?: Record<string, string>;
+  /** What Design parts drew that waits to go up with this session's next report to the computer that shows it (design-reviews.ts). */
+  designsUp?: readonly import('@kestrel/agent-contract/reviews').DesignResult[];
   /** A verify part: the session whose work it checks, when that is not its host or starter (verify-reports.ts). */
   verifies?: string;
   /** The verify part waiting for this session's turn to end, to try its failed claims again (verify-reports.ts). */

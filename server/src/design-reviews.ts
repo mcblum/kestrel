@@ -17,7 +17,7 @@ import { activityAt } from '@kestrel/agent-contract/sidebar';
 import type { Suggestions } from './suggestions/service.ts';
 import type { Pressed } from './suggestions/registry.ts';
 import type { Suggestion } from '@kestrel/agent-contract/core';
-import { allApproved, approvalCommentsText, RENEWED_LINE, nextDraftId, designDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, readDecisions, sanitizeDesignResult, sendBackText, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type DrawingDecision, type PreviousPass } from '@kestrel/agent-contract/reviews';
+import { joinedPasses, allApproved, approvalCommentsText, RENEWED_LINE, nextDraftId, designDraftId, DESIGN_HOMES_MAX, DESIGN_ANSWER, DESIGN_KIND, DESIGN_SHOTS_MAX, drawingCount, drawingsOfPayload, isImageName, isNewPass, passDrawings, readDecisions, sanitizeDesignResult, sendBackText, shotsWithin, spendOf, tokensOf, type DesignDrawing, type DesignLive, type DesignResult, type DesignShot, type DrawingCount, type DrawingDecision, type PreviousPass } from '@kestrel/agent-contract/reviews';
 import { designerIdsOf, hasDesigner, supersededPayload, idsOfPayload, shows, isMultiDesign, localKey, mergedPayload, notesOfPayload, ownerOf, partsOfPayload, sliceOf, withoutDesigner, withParts, type DesignPart, type DesignSlice } from '@kestrel/agent-contract/reviews';
 import { designCardText } from './suggestions/design-kind.ts';
 import { designFacts, designHold, designHoldAmong, passesStopped, sendBacks, unsignedDesigns, type DesignCardFact } from './shared/design-gate.ts';
@@ -66,6 +66,8 @@ export interface DesignReviewsHost {
   attachments?: Pick<AttachmentStore, 'file' | 'saveDraft' | 'claimPictures'>;
   /** Store a session's record now (its `designPass`, so a pass's boundary outlives a restart). */
   saveRecord?(sessionId: string): Promise<void> | void;
+  /** A line in a session's own conversation. */
+  notice?(sessionId: string, text: string): void;
   /** Keeps a session's `designHomes`, whether or not its record is loaded. */
   saveDesignHomes?(sessionId: string, homes: Record<string, string>): Promise<void>;
   suggestions: Suggestions;
@@ -119,8 +121,10 @@ interface PassStart {
 const isDesign = (rec: Pick<Live, 'guest' | 'roleRun'> | null | undefined): boolean => (rec?.guest ? partKind(rec.guest) === 'design' : false) || (rec?.roleRun ? partKind(rec.roleRun) === 'design' : false);
 
 export class DesignReviews {
-  /** Results waiting to ride up with their starter's next report to a session on another computer, by starter. */
-  private readonly passingUp = new Map<string, DesignResult[]>();
+  /** The waiting results (`Live.designsUp`) a report that is being held now carries: no other report takes them. */
+  private readonly going = new Set<DesignResult>();
+  /** The last change to each session's waiting results: one at a time, stored before the next, so undoing one undoes no other. */
+  private readonly upLines = new Map<string, Promise<unknown>>();
   constructor(private readonly host: DesignReviewsHost) {}
 
   /** Whether a session is a Design part (a guest or a child started for the Design role). */
@@ -210,7 +214,7 @@ export class DesignReviews {
     const starterId = this.starterOf(session, rec, state);
     if (!starterId) return null;
     const result = await this.resultOf(session, rec, starterId, own);
-    // The pass ends here only once its screenshots are somewhere: on its card, or riding up with a report. A card that
+    // The pass ends here only once its screenshots are somewhere: on its card, or stored to go up with a report. A card that
     // could not be raised leaves the boundary where it was, so the next turn's card carries these screenshots again.
     const markPass = async () => {
       const last = rec.messages.findLast((m) => m.id)?.id;
@@ -225,8 +229,8 @@ export class DesignReviews {
     }
     if (!this.topIsHere(starterId, state)) {
       // The top of the tree is on another computer: the result rides up with the next report there. A starter on this
-      // computer (a guest's host) carries it with its own report; a starter elsewhere hears it with this part's report.
-      if (!own && state.sessions.some((s) => s.id === starterId)) this.passingUp.set(starterId, [...(this.passingUp.get(starterId) ?? []), result]);
+      // computer (a guest's host) carries it with its own report; a starter elsewhere gets it with this part's report.
+      await this.keepUp(state.sessions.some((s) => s.id === starterId) ? starterId : session.id, [result]);
       await markPass();
       return { result, home: null };
     }
@@ -255,18 +259,94 @@ export class DesignReviews {
         out.push({ result, home: (await this.raiseCounted(result, state, toId)).home });
       }
       else {
-        this.passingUp.set(toId, [...(this.passingUp.get(toId) ?? []), result]);
+        await this.keepUp(toId, [result]);
         out.push({ result, home: null });
       }
     }
     return out;
   }
 
-  /** The results that go up with `starterId`'s report to its parent on another computer; taken, so each goes once. */
-  takePassingUp(starterId: string): DesignResult[] {
-    const results = this.passingUp.get(starterId) ?? [];
-    this.passingUp.delete(starterId);
-    return results;
+  // ---- what waits to go up to the computer that shows it --------------------------------------------------------------
+
+  private async recordOf(sessionId: string): Promise<Live | null> {
+    const session = (await this.host.state()).sessions.find((s) => s.id === sessionId);
+    return session ? this.host.record(session) : null;
+  }
+
+  /** Runs `change` to `sessionId`'s waiting results after every earlier one is done, failed or not. */
+  private inUpLine<T>(sessionId: string, change: () => Promise<T>): Promise<T> {
+    const next = (this.upLines.get(sessionId) ?? Promise.resolve()).then(change, change);
+    this.upLines.set(sessionId, next);
+    const over = () => { if (this.upLines.get(sessionId) === next) this.upLines.delete(sessionId); };
+    next.then(over, over);
+    return next;
+  }
+
+  /**
+   * Keeps results on `sessionId`'s stored record, to go up with its next report: a restart, or a turn nobody up the tree
+   * hears of, loses none. A pass of a designer whose earlier one still waits joins it. `back`: given back after going, so
+   * older than one of the same designer that waits by now. Its pictures are copied into that session's
+   * attachments first: a designer that deletes a file, or draws over it, changes nothing that waits.
+   */
+  private keepUp(sessionId: string, results: readonly DesignResult[], back = false): Promise<void> {
+    return this.inUpLine(sessionId, () => this.keepUpNow(sessionId, results, back));
+  }
+
+  private async keepUpNow(sessionId: string, results: readonly DesignResult[], back: boolean): Promise<void> {
+    const rec = await this.recordOf(sessionId);
+    if (!rec) throw new Refused('The session that was to carry this design up is no longer here.');
+    const before = rec.designsUp;
+    for (const drawn of results) {
+      const result = { ...drawn, shots: this.keptCopies(drawn.shots, sessionId, true) };
+      const waiting = rec.designsUp.find((d) => d.designerId === result.designerId && !this.going.has(d));
+      rec.designsUp = waiting ? rec.designsUp.map((d) => (d === waiting ? (back ? joinedPasses(result, d) : joinedPasses(d, result)) : d)) : [...rec.designsUp, result];
+    }
+    try {
+      await this.host.saveRecord?.(sessionId);
+    } catch (error) {
+      rec.designsUp = before;
+      throw error;
+    }
+  }
+
+  /** The results waiting on `sessionId` that no report is taking now. */
+  async waitingUp(sessionId: string): Promise<DesignResult[]> {
+    return ((await this.recordOf(sessionId))?.designsUp ?? []).filter((d) => !this.going.has(d));
+  }
+
+  /**
+   * Gives what waits on `sessionId` to `carry`, at most `max` of it, the oldest first. Each leaves the record only once `carry`
+   * resolved (the report that has it is held), so one that could not be held leaves it for the next report.
+   */
+  async sendUp(sessionId: string, carry: (results: DesignResult[]) => Promise<unknown>, max = Infinity): Promise<void> {
+    const rec = await this.recordOf(sessionId);
+    const results = (rec?.designsUp ?? []).filter((d) => !this.going.has(d)).slice(0, max);
+    for (const d of results) this.going.add(d);
+    try {
+      await carry(results);
+      if (!rec || results.length === 0) return;
+      // Carried already: one not taken off the stored record goes again after a restart, where its card stands (`received`).
+      await this.inUpLine(sessionId, async () => {
+        rec.designsUp = rec.designsUp.filter((d) => !results.includes(d));
+        await this.host.saveRecord?.(sessionId);
+      }).catch((error: unknown) => console.error('[kestrel] could not store that a design went up with a report', sessionId, error));
+    } finally {
+      for (const d of results) this.going.delete(d);
+    }
+  }
+
+  /** Results whose report the other computer did not take, since it expected none: they go with `sessionId`'s next one. */
+  async giveBack(sessionId: string, results: readonly DesignResult[]): Promise<void> {
+    await this.keepUp(sessionId, results, true);
+    await this.sayWaiting(sessionId);
+  }
+
+  /** Says, in `sessionId`'s conversation and the log, that screenshots wait there with no report that took them. */
+  async sayWaiting(sessionId: string): Promise<void> {
+    const count = (await this.waitingUp(sessionId)).reduce((n, d) => n + d.shots.length, 0);
+    if (count === 0) return;
+    console.error('[kestrel] design screenshots are on no review yet: no report took them', sessionId, count);
+    this.host.notice?.(sessionId, `${count === 1 ? 'A design screenshot is' : `${count} design screenshots are`} not on a design review yet: no report from this session took ${count === 1 ? 'it' : 'them'} to the session that started the work. Kestrel sends ${count === 1 ? 'it' : 'them'} with this session’s next report there.`);
   }
 
   /**
@@ -364,13 +444,15 @@ export class DesignReviews {
    * the file card it was handed over on: the version keeps its own picture whatever the designer writes over later.
    * Left as they are (by reference) when there is no store or a copy cannot be made; carried ones are copies already.
    */
-  private keptCopies(shots: readonly DesignShot[], homeId: string): DesignShot[] {
+  // `carried`: those kept with another session too, so they outlive it.
+  private keptCopies(shots: readonly DesignShot[], homeId: string, carried = false): DesignShot[] {
+    const stays = (s: DesignShot) => s.kind !== 'raw' && (!carried || s.sessionId === homeId);
     const store = this.host.attachments;
-    if (!store || !shots.some((s) => s.kind === 'raw')) return [...shots];
+    if (!store || shots.every(stays)) return [...shots];
     try {
       const draftId = randomUUID();
       const copies = shots.map((shot) => {
-        if (shot.kind !== 'raw') return null;
+        if (stays(shot)) return null;
         const bytes = designShotBytes(shot, store);
         return bytes ? store.saveDraft(draftId, { name: shot.name }, bytes).id : null;
       });
@@ -812,6 +894,8 @@ export class DesignReviews {
   async stageTurnEnded(session: Session, own: boolean, reported: boolean): Promise<{ line: string; drawings?: DrawingCount } | null> {
     if (reported && (await this.signedOff(session))) return null;
     const raised = await this.turnEnded(session, own);
+    // No report is made of a stage's turn: what waits on the stage itself for one is said.
+    if (raised && !raised.home) await this.sayWaiting(session.id);
     return raised ? { line: `Look at the design: ${raised.result.title}`, ...(raised.drawings ? { drawings: raised.drawings } : {}) } : null;
   }
 

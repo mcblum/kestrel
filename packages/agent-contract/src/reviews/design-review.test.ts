@@ -3,8 +3,8 @@
 // this computer with a report.
 import { describe, expect, it } from 'vitest';
 import type { Suggestion } from '../core/suggestions.ts';
-import { designerIdsOf, mergedPayload, partsOfPayload, reviewAnswerRefusal, reviewTitle, sliceOf, withoutDesigner, withParts } from './design-review-parts.ts';
-import { approvalCommentCount, approvalCommentsText, draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, drawingKey, screenDecisionText, screenDrawing, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, withinShots, sendBackText, designButtons, designOut, designShows, isNewPass, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from './design-review.ts';
+import { designerIdsOf, mergedPayload, missingShotsText, partsOfPayload, reviewAnswerRefusal, reviewTitle, sliceOf, withoutDesigner, withParts } from './design-review-parts.ts';
+import { approvalCommentCount, approvalCommentsText, draftGoesOn, nextDraftId, RENEWED_LINE, allApproved, decideScreen, decisionCounts, drawingKey, screenDecisionText, screenDrawing, DESIGN_VERSIONS_MAX, readScreenDecision, screenDecisionRefusal, DESIGN_ANSWER, DESIGN_SHOTS_MAX, designAnswerRefusal, drawingCount, drawingsOfPayload, passDrawings, readDecisions, withinShots, sendBackText, designButtons, designOut, designShows, isNewPass, joinedPasses, KEY_LEFT_OUT, previewWithTheme, sanitizeDesignResult, screensOf, shotsWithin, showingText, spendOf, spendText, variantShown, type DesignDrawing, type DesignResult, type DesignShot } from './design-review.ts';
 
 const shot = (name: string, caption?: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, ...(caption ? { caption } : {}) });
 
@@ -458,6 +458,79 @@ describe('which draft a new design card keeps', () => {
   });
 });
 
+describe('joinedPasses', () => {
+  const shot = (name: string, handed: string): DesignShot => ({ name, sessionId: 'd1', kind: 'raw', ref: `/w/${name}`, handed });
+  const pass = (through: string, shots: DesignShot[], spend: DesignResult['spend']): DesignResult => ({ designerId: 'd1', starterId: 's1', title: 'Checkout', agent: 'claude', designer: 'Claude', model: '', shots, live: null, spend, through });
+
+  it('is what both handed over, the same hand-over once, with the newer facts and both passes\u2019 spend', () => {
+    const older = pass('m1', [shot('a.png', 'h1'), shot('b.png', 'h2')], { pass: 10, total: 10 });
+    const joined = joinedPasses(older, pass('m2', [shot('b.png', 'h2'), shot('c.png', 'h3')], { pass: 5, total: 15 }));
+    expect(joined.shots.map((s) => s.name)).toEqual(['a.png', 'b.png', 'c.png']);
+    expect(joined).toMatchObject({ through: 'm2', spend: { pass: 15, total: 15 } });
+    expect(joinedPasses(older, older)).toEqual(older);
+    expect(sanitizeDesignResult(JSON.parse(JSON.stringify(joined)))).toEqual(joined);
+  });
+
+  it('a drawing handed over in both is there once, as last drawn, with and without a card before it', () => {
+    const named = (name: string, handed: string, caption: string): DesignShot => ({ ...shot(name, handed), caption });
+    const home = [named('home.png', 'h0', 'Home')];
+    const joined = joinedPasses(pass('m1', [named('a.png', 'h1', 'Receipt'), named('c.png', 'h2', 'Cart')], null), pass('m2', [named('b.png', 'h3', 'Receipt')], null));
+    expect(joined.shots.map((s) => s.name)).toEqual(['c.png', 'b.png']);
+    const first = passDrawings(joined.shots, null);
+    expect(first.drawings.map((d) => d.key)).toEqual(['cart', 'receipt']);
+    const card = passDrawings(home, null);
+    const next = passDrawings(joined.shots, { drawings: card.drawings, shots: card.shots, decisions: {}, pass: 1, unanswered: true });
+    expect(next.shots.map((s) => s.name)).toEqual(['home.png', 'c.png', 'b.png']);
+    expect(next.drawings.map((d) => d.key)).toEqual(['home', 'cart', 'receipt']);
+  });
+
+  it('at the cap keeps what was handed over last, a drawing redrawn at the front included, with and without a card before it', () => {
+    const page = (n: number, handed = `h${n}`, scheme = 'light') => shot(`page-${n}-${scheme}.png`, handed);
+    const singles = Array.from({ length: DESIGN_SHOTS_MAX }, (_, i) => page(i));
+    const joined = joinedPasses(pass('m1', singles, null), pass('m2', [page(0, 'again'), page(99, 'new')], null));
+    expect(joined.shots).toHaveLength(DESIGN_SHOTS_MAX);
+    expect(joined.shots.map((s) => s.handed)).toEqual([...Array.from({ length: DESIGN_SHOTS_MAX - 2 }, (_, i) => `h${i + 2}`), 'again', 'new']);
+    // The same onto a card that already shows them all, still to decide.
+    const card = passDrawings(singles, null);
+    const next = passDrawings([page(0, 'again'), page(99, 'new')], { drawings: card.drawings, shots: card.shots, decisions: {}, pass: 1, unanswered: true });
+    expect(new Set(next.shots.map((s) => s.handed))).toEqual(new Set(joined.shots.map((s) => s.handed)));
+    // Pairs go whole.
+    const pairs = Array.from({ length: DESIGN_SHOTS_MAX / 2 }, (_, i) => [page(i, `l${i}`), page(i, `d${i}`, 'dark')]).flat();
+    const both = joinedPasses(pass('m1', pairs, null), pass('m2', [page(0, 'l-again'), page(0, 'd-again', 'dark'), page(99, 'new')], null)).shots.map((s) => s.handed);
+    expect(both).toHaveLength(DESIGN_SHOTS_MAX - 1);
+    expect(both.slice(0, 2)).toEqual(['l2', 'd2']);
+    expect(both.slice(-3)).toEqual(['l-again', 'd-again', 'new']);
+  });
+
+  it('keeps the drawings last handed over through any number of waiting passes, each stored and read back', () => {
+    const page = (n: number, handed: string) => shot(`page-${n}.png`, handed);
+    const stored = (r: DesignResult) => sanitizeDesignResult(JSON.parse(JSON.stringify(r)))!;
+    let waiting = pass('m0', Array.from({ length: DESIGN_SHOTS_MAX }, (_, i) => page(i, `h${i}`)), null);
+    // The pages by when each was last handed over, the newest last: what must be left is always the last of these.
+    let expected = waiting.shots.map((s) => ({ name: s.name, handed: s.handed }));
+    // Page 0 redrawn alone, then a new page, then a mix of redrawn and new ones.
+    [[0], [99], [1], [100, 0], [2, 101, 102], [99, 3]].forEach((pages, i) => {
+      const shots = pages.map((n) => page(n, `p${i}-${n}`));
+      waiting = stored(joinedPasses(waiting, pass(`m${i + 1}`, shots, null)));
+      expected = [...expected.filter((e) => !shots.some((s) => s.name === e.name)), ...shots.map((s) => ({ name: s.name, handed: s.handed }))].slice(-DESIGN_SHOTS_MAX);
+      expect(waiting.shots.map((s) => ({ name: s.name, handed: s.handed }))).toEqual(expected);
+    });
+  });
+
+  it('keeps a light and dark pair one drawing: redrawn whole, redrawn in one appearance, or drawn one in each pass', () => {
+    const [light, dark, dark2, light2] = [shot('receipt-light.png', 'h1'), shot('receipt-dark.png', 'h2'), shot('receipt-dark.png', 'h3'), shot('receipt-light.png', 'h4')];
+    const handed = (a: DesignShot[], b: DesignShot[]) => {
+      const { shots } = joinedPasses(pass('m1', a, null), pass('m2', b, null));
+      expect(passDrawings(shots, null).drawings).toHaveLength(1);
+      return shots.map((s) => s.handed);
+    };
+    expect(handed([light, dark], [dark2, light2])).toEqual(['h3', 'h4']);
+    expect(handed([light, dark], [dark2])).toEqual(['h1', 'h3']);
+    expect(handed([light], [dark2])).toEqual(['h1', 'h3']);
+    expect(handed([shot('receipt.png', 'h5')], [light, dark])).toEqual(['h1', 'h2']);
+  });
+});
+
 describe('isNewPass', () => {
   const shot: DesignShot = { name: 'a.png', sessionId: 's', kind: 'raw', ref: '/a.png' };
   it('every turn is a pass until the design is signed off', () => {
@@ -535,6 +608,15 @@ describe('one review of several designs (Matt, 2026-12-21)', () => {
     expect(merged).toMatchObject({ designerId: 'a', pass: 1, through: 'a-m1' });
     expect((merged.drawings as DesignDrawing[]).map((d) => [d.key, d.designer])).toEqual([['cart', undefined]]);
     expect(partsOfPayload(merged).map((p) => p.designerId)).toEqual(['a']);
+  });
+
+  it('says which design’s screenshots did not all arrive, whichever stands first', () => {
+    const [a, b] = [sliceFor('a', ['Cart']), sliceFor('b', ['Coupon'])];
+    const short = { ...b, part: { ...b.part, shotsLeft: 1 } };
+    expect(missingShotsText(mergedPayload([a, b])!)).toBe('');
+    expect(missingShotsText(mergedPayload([a, short])!)).toBe('1 more of “Design b” could not be brought here.');
+    expect(missingShotsText(mergedPayload([short, a])!)).toBe('1 more of “Design b” could not be brought here.');
+    expect(missingShotsText(mergedPayload([short])!)).toBe('1 more could not be brought here.');
   });
 
   it('merges several designs, the first’s keys as they are, and reads each back as a card of its own', () => {

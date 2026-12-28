@@ -1,5 +1,5 @@
 import { owesWake } from '../shared/wake-owed.ts';
-import { DESIGN_HOMES_MAX } from '@kestrel/agent-contract/reviews';
+import { DESIGN_HOMES_MAX, sanitizeDesignResult, type DesignResult } from '@kestrel/agent-contract/reviews';
 import { lastReplyOf, openCardsOf, recoverFindingRelays, reviewCardsOf } from '@kestrel/agent-contract/sessions';
 // Bringing a session's agent up: a new session (`startSession`), a child one (`launchChild`), one
 // stopped before its agent started (`restartUnstarted`), and one that predates this server run
@@ -543,6 +543,7 @@ export async function loadRecord(host: Pick<RuntimeHost, 'workspace' | 'records'
   const pass = stored.designPass;
   rec.designPass = pass && typeof pass.through === 'string' && pass.through && typeof pass.tokens === 'number' && Number.isFinite(pass.tokens) && pass.tokens >= 0 ? { through: pass.through.slice(0, 200), tokens: Math.floor(pass.tokens) } : null;
   rec.designHomes = sanitizeDesignHomes(stored.designHomes);
+  rec.designsUp = (Array.isArray(stored.designsUp) ? stored.designsUp : []).map(sanitizeDesignResult).filter((d): d is DesignResult => d !== null);
   rec.verifies = typeof stored.verifies === 'string' && stored.verifies ? stored.verifies : null;
   rec.verifyWaits = typeof stored.verifyWaits === 'string' && stored.verifyWaits ? stored.verifyWaits : null;
   rec.tryFirst = asTryFirstRecord(stored.tryFirst);
