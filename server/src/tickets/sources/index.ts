@@ -3,7 +3,7 @@
 // Jira Cloud and Linear while they are connected (jira.ts, linear.ts). The only place that knows
 // which trackers exist, and how each stands for Settings → Tickets. Which of them are used is the
 // user's choice, applied by the sync (`ticketSourceOn`).
-import { isGithubHost } from '../../pull-requests/choose.ts';
+import { isGithubHost } from '@kestrel/agent-contract/core';
 import type { GlabSignInCheck } from '../../pull-requests/glab.ts';
 import type { AccountLogin } from '../../git-settings/github-login.ts';
 import { hostsOf, projectRemote, type ProjectsSource } from '../../review-requests/sync.ts';

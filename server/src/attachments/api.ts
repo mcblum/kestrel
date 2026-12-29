@@ -15,7 +15,7 @@
 import type { IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { ATTACHMENT_MAX_FILE_BYTES, ATTACHMENT_MAX_PER_MESSAGE, formatSize, type Attachment } from '@kestrel/agent-contract/sessions';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { isSafeId } from './naming.ts';
 import type { AttachmentStore, DraftRefs } from './store.ts';
 

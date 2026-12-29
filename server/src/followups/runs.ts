@@ -14,8 +14,8 @@ import { RunCombiner } from './combiner.ts';
 import { RunOrchestrator } from './orchestrator.ts';
 import { UnaskedCombiner } from './unasked.ts';
 import { FollowupPlans, PLAN_STARTS_ITS_OWN } from './plans.ts';
+import { COMPLETE_ITEM } from './words.ts';
 
-export const COMPLETE_ITEM = 'Complete my assigned followup item.';
 export const RUN_GONE = 'The session that ran this followup was deleted, and the computer that ran it no longer keeps the list. Make a new followup from it to run it again.';
 export const RUN_HAS_INSTRUCTIONS = 'This list has a plan already. Review it again with these instructions, or change what the run may do on its plan.';
 type Run = { id: string; machine: string | null; /** The user named the computer when the list was run (a phone asks), so a plan keeps to it. */ chosen?: true; snapshot: FollowupRow; folder: string | undefined; agent?: Agent };

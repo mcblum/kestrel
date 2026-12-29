@@ -7,11 +7,12 @@ import { chmodSync, existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { discardRun, prepareRun, type PreparedRun } from './code-run.ts';
+import { terminalEnv } from './env.ts';
 import { hostPlatform, terminalShell } from '@kestrel/agent-host/host';
 import { RUN_TERMINAL_TITLE, scanRunEnd, type RunnableBlock } from '@kestrel/conversation';
 import { MAX_TERMINALS_PER_SESSION, moveTerminal, numberTitles, type TerminalInfo } from '@kestrel/settings';
 import type { Platform } from '@kestrel/agent-contract/core';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** The part of node-pty used here, so tests can stand in for it. */
 export interface Pty {
@@ -49,16 +50,6 @@ const TITLE_POLL_MS = 1000;
 const MAX_TITLE_CHARS = 60;
 const clampSize = (n: unknown, fallback: number, max: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(2, Math.min(max, Math.floor(n))) : fallback);
 const sizeOf = (size: { cols?: unknown; rows?: unknown }) => ({ cols: clampSize(size.cols, 100, 500), rows: clampSize(size.rows, 30, 300) });
-
-/** The environment for the user's shell: theirs, without what Kestrel and Electron added for the server. */
-export function terminalEnv(env: Record<string, string | undefined>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined || key.startsWith('KESTREL_') || key.startsWith('ELECTRON_')) continue;
-    out[key] = value;
-  }
-  return { ...out, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
-}
 
 /** node-pty's real spawn. Its prebuilt helper can arrive without its execute bit; set it once. */
 export function nodePtySpawn(): SpawnPty {

@@ -108,3 +108,9 @@ export async function split(w: World, there: (turn: Turn) => Promise<void> = asy
 
 export const conversation = (desk: Desk, id: string) => desk.runtime.recordOf(id)?.messages ?? [];
 export const newsFor = (desk: Desk, words: string) => desk.fake.turns.filter((t) => t.text.includes(words));
+
+/** Both desks' heads sent and read. */
+export const syncBoth = async (w: World) => {
+  for (const desk of [w.mini, w.laptop]) await desk.desk.held!.run();
+  for (const desk of [w.mini, w.laptop]) await desk.desk.replica!.run();
+};

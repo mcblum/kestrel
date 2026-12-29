@@ -1,7 +1,8 @@
 // What a project's checkout is on, compared with its default branch: the facts the New session box
 // asks about (shared/start-base.ts). Local git only, no fetch, so the answer comes at once; the
 // fetch happens after the choice, while the session starts (base-refresh.ts).
-import { currentBranch, git } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { currentBranch } from '../git.ts';
 import { AUTOMATIC, DEFAULT_REMOTE, type GitDefaults } from '@kestrel/git-defaults';
 
 /** The repository's default branch and the ref to compare with: `origin/HEAD`'s branch, else main or master. Null when there is none. */

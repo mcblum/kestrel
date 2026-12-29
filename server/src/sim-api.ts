@@ -2,7 +2,7 @@
 // state and what its input can do, and the bar's buttons (hardware buttons, shake, rotation, appearance). Touches and pictures go over the WebSocket (sim-socket.ts).
 import type { SessionRuntime } from './runtime.ts';
 import { cannot, isUdid, rotate, SIM_BUTTONS, type Orientation, type SimButton } from '@kestrel/panes';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export type SimAnswer = { status: number; body?: unknown };
 type ReadBody = () => Promise<Record<string, unknown>>;

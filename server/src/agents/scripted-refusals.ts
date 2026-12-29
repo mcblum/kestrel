@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { otherProjectRefusal } from '@kestrel/setup';
 import type { AgentEvent } from '@kestrel/agent-contract';
-import { appliedUnasked } from '@kestrel/provider-codex/adapter/handle';
+import { appliedUnasked } from '@kestrel/provider-codex/adapter/unasked';
 
 const REFUSED = otherProjectRefusal('/Users/me/Code/epsilon/README.md', 'Epsilon', 'delegate');
 const UNSTOPPED = appliedUnasked(otherProjectRefusal('/private/tmp/gamma/README.md', 'Gamma', 'delegate'));

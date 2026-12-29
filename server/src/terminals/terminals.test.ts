@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Scrollback, Terminals, terminalEnv } from './terminals.ts';
+import { terminalEnv } from './env.ts';
+import { Scrollback, Terminals } from './terminals.ts';
 import { numberTitles } from '@kestrel/settings';
 import { fakePty } from './terminal-test-support.ts';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 const client = () => {
   const got: string[] = [];

@@ -5,7 +5,8 @@
 import { commandAnswer } from '@kestrel/agent-host/commands';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { git, gitEnv, isAncestor } from '../git.ts';
+import { git, gitEnv } from '../repository/git-run.ts';
+import { isAncestor } from '../git.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { pushSaid } from '../shared/node-push.ts';
 import { CONFLICT_FILES_MAX, gitTooOld, mergeFailed, mergeNeedsGit, parseGitVersion, partFetchFailed, partNotOnOrigin, trialWay, type TrialWay } from '@kestrel/agent-contract/delegation';

@@ -22,6 +22,7 @@ import type { TitleProvider } from './agents/title-providers.ts';
 import { SIDE_ASK_AGENTS, type SideAsk } from '@kestrel/agent-host/agents/side-ask';
 import { TITLE_MODEL } from '@kestrel/provider-claude/adapter/title';
 import { FOLLOWUP_INSTRUCTION, readFollowup } from './followup.ts';
+import { FOLLOWUP_ASK_MS } from './followups/ask-time.ts';
 import type { Agent, Followup } from '@kestrel/agent-contract/core';
 import { turnFooters } from '@kestrel/agent-contract';
 import { Refused } from '@kestrel/agent-contract/core';
@@ -39,10 +40,6 @@ export const RAW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 export type Body = Record<string, unknown>;
 export type RouteAnswer = { status: number; body?: unknown } | { status: 200; type: string; bytes: Buffer };
-/** How long one model is given to write a followup checklist from a reply. */
-export const FOLLOWUP_ASK_MS = 30_000;
-/** How long making a followup may take, every model tried in turn: what a remote request for one waits (remote-actions.ts). */
-export const FOLLOWUP_TIMEOUT_MS = SIDE_ASK_AGENTS.length * FOLLOWUP_ASK_MS + 15_000;
 
 export type SessionRoute = (parts: readonly string[], method: string, url: URL, read: () => Promise<Body>) => Promise<RouteAnswer | null>;
 

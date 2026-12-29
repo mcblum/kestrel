@@ -21,9 +21,8 @@ import {
   type SessionCommand,
   type StoredCommands,
 } from '@kestrel/agent-contract';
-import { reasonOf } from '@kestrel/agent-contract/core';
+import { reasonOf, Refused } from '@kestrel/agent-contract/core';
 import { isTaskOutputPath, readOutputTail, taskIdOfOutput } from './task-output-file.ts';
-import { Refused } from '../workspace.ts';
 
 /** Output kept per command, from its end. */
 export const OUTPUT_MAX_CHARS = 64_000;

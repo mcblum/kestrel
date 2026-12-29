@@ -6,7 +6,8 @@
 import { cutFrom } from './repository/branch-bases.ts';
 import { moveBranch } from './repository/git-branches.ts';
 import type { ConfigWait } from './repository/git-config.ts';
-import { git, oneAtATime } from './git.ts';
+import { git } from './repository/git-run.ts';
+import { oneAtATime } from './git.ts';
 
 /** Why `branch` must keep its name, or null when it can be renamed to `to`. Never throws. */
 export async function branchRenameRefusal(worktreePath: string, branch: string, to: string): Promise<string | null> {

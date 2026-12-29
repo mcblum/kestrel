@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
 import type { Persistence } from './persistence/types.ts';
-import { Refused, Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { Workspace } from './workspace.ts';
 
 describe.each([
   ['sqlite', () => sqlitePersistence(':memory:')],

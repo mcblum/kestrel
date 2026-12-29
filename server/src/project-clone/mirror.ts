@@ -21,7 +21,7 @@ import { realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
 import type { NodeClones } from '../connect/dispatcher.ts';
-import { gitEnv } from '../git.ts';
+import { gitEnv } from '../repository/git-run.ts';
 import type { Project, Session } from '@kestrel/agent-contract/core';
 import { worktreeWork } from '../node-control/uninstall-node.ts';
 import { Refused } from '@kestrel/agent-contract/core';

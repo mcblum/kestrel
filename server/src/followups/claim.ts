@@ -8,7 +8,7 @@
 import { Refused, type ByHand } from '@kestrel/agent-contract/core';
 import type { FindHolder } from '@kestrel/held';
 import type { FollowupRunner } from '../shared/account-followups.ts';
-import { HELD_BY_HAND } from './service.ts';
+import { HELD_BY_HAND } from './words.ts';
 import type { ElsewherePort } from '../delegate-elsewhere/port.ts';
 
 export const RUN_CLAIMED_ELSEWHERE = 'Another computer of the account is starting this list. Try again in a moment.';

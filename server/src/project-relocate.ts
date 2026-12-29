@@ -9,12 +9,13 @@ import { Runner } from './background/runner.ts';
 import type { Project } from '@kestrel/agent-contract/core';
 import type { Persistence } from './persistence/types.ts';
 import { sep } from 'node:path';
-import { git } from './git.ts';
+import { git } from './repository/git-run.ts';
 import { existingFolder, FieldRefused, gitChecked, liveWorktreesIn, refuseHeld } from './project-store.ts';
 import { realDirectory } from './runtime/projects.ts';
 import { type FolderMove, type FolderMoveOffer, moveOf, movedPath, type Relocated, type RelocatedMany } from '@kestrel/navigation';
 import { folderName } from '@kestrel/agent-contract/projects';
-import { Refused, type Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { Workspace } from './workspace.ts';
 import { worktreeRepoNamed } from '@kestrel/agent-host/worktree-repo';
 
 /** Mends the worktrees at `worktrees` so they point at the repository now at `repo`. */

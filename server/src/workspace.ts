@@ -81,7 +81,7 @@ import { readFailures, withFailures, type ImportFailure } from './shared/import-
 import type { Agent, ChatMessage, Group, Link, Pin, PinKind, Project, RequestLink, Session, SessionDetail, SessionRequestLink, SessionSettings, SessionState, SessionWait, WorkstreamStatus, WorkspaceState, Workstream } from '@kestrel/agent-contract/core';
 import type { Persistence, StoredDetail } from './persistence/types.ts';
 
-export { Refused, deriveState, withoutArchived };
+export { deriveState, withoutArchived };
 export type { DelegateTask, ImportedSession, NewSession };
 
 /** The setting that says `adoptEarlierDelegates` has run. */

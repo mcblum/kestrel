@@ -12,7 +12,7 @@ import { FakeAgents, until, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
 import { Workspace } from './workspace.ts';
 
-// Real repositories and worktrees: slow under a full parallel run (see delegation.test.ts).
+// Real repositories and worktrees: slow under a full parallel run (see delegation/delegation-test-support.ts).
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const SPLIT = 'split the work';

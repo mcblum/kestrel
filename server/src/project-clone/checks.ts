@@ -7,7 +7,7 @@ import { commandAnswer } from '@kestrel/agent-host/commands';
 import { existsSync, statfsSync } from 'node:fs';
 import type { Project } from '@kestrel/agent-contract/core';
 import { Refused } from '@kestrel/agent-contract/core';
-import { gitEnv } from '../git.ts';
+import { gitEnv } from '../repository/git-run.ts';
 import { baseRefusal, CLONE_DISK_MIN_BYTES, cloneRefusal, clonePlanOf, hostSilentRefusal, keyCannotReadRefusal, lowDiskRefusal, LS_REMOTE_TIMEOUT_MS, noKeyRefusal, type ClonePlan } from '@kestrel/agent-contract/projects';
 
 /** What `git ls-remote --heads` said: the branches, that the key may not read it, or nothing in time. */

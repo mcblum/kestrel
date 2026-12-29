@@ -6,7 +6,8 @@
 // node's key and identity, `gitEnv`), and a commit with the repository's own signing and identity, as any of Kestrel's.
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { baseOf, currentBranch, git, headCommit, isAncestor, oneAtATime, uncommittedFiles, type WorktreeStart } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { baseOf, currentBranch, headCommit, isAncestor, oneAtATime, uncommittedFiles, type WorktreeStart } from '../git.ts';
 import { recordedBase } from '../repository/branch-bases.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { realPushGit, type PushGit } from '../runtime/node-push.ts';

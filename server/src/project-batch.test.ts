@@ -15,7 +15,8 @@ import { createProjects } from './project-batch.ts';
 import { createProject } from './project-store.ts';
 import { SessionRuntime } from './runtime.ts';
 import { PROJECT_BATCH_LIMITS } from '@kestrel/navigation';
-import { Refused, Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { Workspace } from './workspace.ts';
 
 // Builds real git repositories: room under a loaded machine (test-timeouts.ts).
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });

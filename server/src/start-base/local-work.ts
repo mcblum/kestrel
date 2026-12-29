@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { currentBranch, git, headCommit, oneAtATime, prepareCheckoutEdits, repoRoot, type WorktreeStart } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { currentBranch, headCommit, oneAtATime, prepareCheckoutEdits, repoRoot, type WorktreeStart } from '../git.ts';
 import type { FreshStart } from '../base-refresh.ts';
 import { STASH_ARGS, type LocalWorkAnswer, type LocalWorkQuestion } from '@kestrel/settings';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** Return the question before claiming the draft, storing a session or starting its agent. */
 export class LocalWorkRequired extends Error {

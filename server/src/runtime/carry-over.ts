@@ -10,7 +10,7 @@ import { createWorktree, oneAtATime, removeWorktree, type Worktree, type Worktre
 import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/core';
 import { copiedNotice, copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { scriptFailure } from '@kestrel/setup';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { BringUpHost } from './bring-up.ts';
 import { runSetup } from './project-scripts.ts';
 import type { Live } from './record.ts';

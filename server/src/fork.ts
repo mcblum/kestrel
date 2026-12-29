@@ -19,7 +19,8 @@ import { clock } from './runtime/record.ts';
 import { EARLIER_TURN_NOTICE, forkCut, forkRefusal, forkTitle, uncommittedNotice, type ForkCut } from '@kestrel/agent-contract/sessions';
 import { folderOf } from '@kestrel/agent-contract/projects';
 import { isOpenWork } from '@kestrel/agent-contract/delegation';
-import { Refused, type Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { Workspace } from './workspace.ts';
 
 /** What forking needs from the runtime. */
 export interface ForkDeps {

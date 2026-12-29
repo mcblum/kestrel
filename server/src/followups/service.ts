@@ -4,6 +4,7 @@
 // computers; every view reads it and every change (a check, an edit, an archive, a run's assignment, the pin) writes it.
 // A checklist a reply offers is first saved on its turn (runtime `updateFollowup`) and taken into the book from there.
 import { randomUUID } from 'node:crypto';
+import { HELD_BY_HAND } from './words.ts';
 import { changeChecklist, readChecklist } from './edit.ts';
 import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
@@ -32,8 +33,6 @@ export interface FollowupsDeps {
 const mint = (): string => randomUUID();
 
 export const PLAN_HAS_ITEM = 'The run plan has started this item already. Open the plan to follow it.';
-
-export const HELD_BY_HAND = 'A session is being started for this item already. Wait for it to open.';
 
 export const HAS_SESSION = 'This item already has a session. Archive that session to start another.';
 

@@ -5,7 +5,7 @@
 // notification through `notificationsOf` (the push sender reads `failures`). It is tried again at the next turn's
 // end, not before. Never forced; with the node's own git environment (`gitEnv()`, section 7).
 import { commandAnswer } from '@kestrel/agent-host/commands';
-import { git, gitEnv } from '../git.ts';
+import { git, gitEnv } from '../repository/git-run.ts';
 import type { Session } from '@kestrel/agent-contract/core';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { nodePushStep, pushFailedText, pushSaid, type NodePushStep } from '../shared/node-push.ts';

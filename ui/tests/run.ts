@@ -3,7 +3,7 @@
 // The pages its browser tests open (built-pages.ts) are built once here and shared. Each file runs in a process of its own, many at
 // a time, and a build in each would take more memory than most computers have.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -59,6 +59,12 @@ export function testRun(given: string[], every: string[]): { args: string[]; pag
   return { args: chosen.length ? args : [...args, ...every], pages };
 }
 
+/** Notes how long a page took to build where CI keeps its test times, so that a page counts when it splits the files. */
+function notePage(name: string, seconds: number): void {
+  const to = process.env.KESTREL_TEST_TIMES;
+  if (to) appendFileSync(to, `${JSON.stringify({ kind: 'page', name, seconds })}\n`);
+}
+
 if (import.meta.main) {
   const every = readdirSync(join(UI, 'tests')).filter((file) => file.endsWith('.test.ts')).sort().map((file) => `tests/${file}`);
   const { args, pages } = testRun(process.argv.slice(2), every);
@@ -66,7 +72,7 @@ if (import.meta.main) {
   try {
     // Building sets NODE_ENV for itself: the tests get the environment this was started with.
     const env = { ...process.env, ...(shared ? { KESTREL_BUILT_PAGES: shared } : {}) };
-    if (shared) await buildPages(shared, pages);
+    if (shared) await buildPages(shared, pages, notePage);
     process.exitCode = await runTests(args, env);
   } finally {
     if (shared) await rm(shared, { recursive: true, force: true });

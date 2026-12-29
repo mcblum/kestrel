@@ -12,7 +12,8 @@ import { FollowupsService } from './followups/service.ts';
 import { childWorkflows, resumableStep, workflowStepStates, workflowViewRevision } from '@kestrel/agent-contract/reviews';
 import { sanitize } from '@kestrel/agent-contract/sidebar';
 import { workflowLive } from './pull-requests/workflow-records.ts';
-import { Refused, Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { Workspace } from './workspace.ts';
 
 const critic = { id: 'critic', name: 'Critic', agent: 'codex' as const, model: 'm', effort: '', fast: false };
 

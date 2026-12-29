@@ -16,7 +16,7 @@ import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { ANSWER_MAX, numberedFindings, type Finding } from '@kestrel/agent-contract/reviews';
 import { answerMessage, fixAllMessage, reviewEndsOf, type RoundFindings, type EarlierFinding } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;
 

@@ -5,7 +5,7 @@
 //   PUT /api/git-defaults  { projectId, baseBranch, remote }   200 { defaults } | 400 { error }
 //   GET /api/git-defaults/choices?project=<id>[&remote=<name>] 200 GitChoices (what the repository offers) | 400 { error }
 import { resolve } from 'node:path';
-import { git } from '../git.ts';
+import { git } from '../repository/git-run.ts';
 import { chosenFolder } from '../runtime/projects.ts';
 import { DEFAULT_REMOTE, gitDefaultsProblem, gitNameProblem, sanitizeGitDefaults, type GitChoices } from '@kestrel/git-defaults';
 import { defaultBranchOf } from '../start-base/check.ts';

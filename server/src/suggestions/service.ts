@@ -13,7 +13,7 @@ import type { KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import type { ChatMessage } from '@kestrel/agent-contract/core';
 import { cardSession, isPlacedCard, isRequestCard } from '@kestrel/code-review';
 import { aboutLine, choicesOfButton, openSuggestions, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { SuggestionPrefs } from './prefs.ts';
 import type { AfterDone, Draft, InterruptedSession, KindContext, Pressed, PressedAfter, PressMeta, SuggestionKind, SuggestionRegistry } from './registry.ts';
 import { declinedBefore } from './declined.ts';

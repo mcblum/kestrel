@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
-import { git } from './git.ts';
+import { git } from './repository/git-run.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { createProject } from './project-store.ts';
 import { SessionRuntime } from './runtime.ts';

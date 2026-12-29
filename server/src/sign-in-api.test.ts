@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentSignIn, SignInProgress } from '@kestrel/agent-contract/agent-sign-in';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { signInRoute } from './sign-in-api.ts';
 
 function host(progress: SignInProgress = { state: 'waiting', url: 'https://sign-in.example/x' }) {

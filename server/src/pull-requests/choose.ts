@@ -9,7 +9,6 @@ import { ready, unavailable, type Sourced } from '@kestrel/agent-contract/core';
 import type { GlabSignIn, GlabSignInCheck } from './glab.ts';
 import type { PullRequestProvider } from './types.ts';
 
-export { canonicalHost, isGithubHost } from '@kestrel/agent-contract/core';
 
 /** The host of a remote URL (https, ssh:// or scp-like git@host:path), or null for a local path. Pure. */
 export function remoteHost(url: string): string | null {

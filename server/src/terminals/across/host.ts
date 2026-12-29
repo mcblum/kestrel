@@ -7,7 +7,7 @@
 // opened here stay as they are; a desk attached to one only lets go of it.
 import { terminalSocket, type ActionRunner, type TerminalMessage } from '../terminal-socket.ts';
 import type { Terminals } from '../terminals.ts';
-import { Refused } from '../../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { Outbox, type OutboxOptions } from './outbox.ts';
 import { IDLE_MS, MAX_OUT_OF_ORDER, type TerminalAcrossFrame, type TerminalAcrossRequest } from './protocol.ts';
 

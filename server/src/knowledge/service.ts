@@ -5,7 +5,8 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runGitFetch } from '../base-refresh.ts';
-import { git, originUrl } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { originUrl } from '../git.ts';
 import type { Project } from '@kestrel/agent-contract/core';
 import {
   appliesTo, asKnowledgeSettings, entryPath, entryProblem, indexText, isStale, KNOWLEDGE_OFF_REASON, KNOWLEDGE_STALE_DAYS, likelySecret, NO_KNOWLEDGE, parseEntry, proposalBranch,
@@ -14,7 +15,7 @@ import {
 } from '@kestrel/agent-contract/factories';
 import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { memorySettings, type SettingStore } from '../suggestions/prefs.ts';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { mergeProposal } from './merge.ts';
 import { openProposal, type OpenedProposal, type ProposeOptions } from './propose.ts';
 import { entriesHolding, entryAt, knowledgeRef, manifestAt, readKnowledge, type KnowledgeRead } from './repo.ts';

@@ -3,7 +3,8 @@
 // project's archive script (it needs the worktree), the worktree and branch, then the archive
 // itself; the session is told what was done and what was kept, and why. A worktree the policy removes
 // without archiving the session is left for the automatic removal, a day after it was last used.
-import { git, uncommittedFiles } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { uncommittedFiles } from '../git.ts';
 import type { Session } from '@kestrel/agent-contract/core';
 import { cleanupPlan, cleansUp, mergedNotice, policyFor, type CleanupPlan, type PolicyByScope } from '@kestrel/settings';
 import { scriptFailure, type ScriptOutcome } from '@kestrel/setup';

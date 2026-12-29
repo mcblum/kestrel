@@ -9,7 +9,8 @@ import { MAX_FIELDS, MAX_VALUE, mergeFields } from '@kestrel/agent-contract/side
 import { bookWithNew, keptFollowupId, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
 import { HOLD_NOT_RECORDED, RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
 import { FollowupRuns, RUN_GONE } from '../../followups/runs.ts';
-import { FollowupsService, HELD_BY_HAND, PLAN_HAS_ITEM } from '../../followups/service.ts';
+import { FollowupsService, PLAN_HAS_ITEM } from '../../followups/service.ts';
+import { HELD_BY_HAND } from '../../followups/words.ts';
 import { byHandsOf } from '../../shared/followup-plan-fields.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
 import { createProject } from '../../project-store.ts';

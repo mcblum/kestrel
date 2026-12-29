@@ -5,10 +5,10 @@
 // request may now belong). The server is loopback only, so a host cannot tell it anything: it asks.
 // A request is given the project whose remote is its repository, or none.
 import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
-import { canonicalHost, isGithubHost, remoteHost, remoteRepository } from '../pull-requests/choose.ts';
+import { remoteHost, remoteRepository } from '../pull-requests/choose.ts';
 import type { GlabSignInCheck } from '../pull-requests/glab.ts';
 import { repositoryKey, reviewRequestKey, type FoundReviewRequest, type ReviewRequest } from '@kestrel/agent-contract/reviews';
-import { ready, type Sourced } from '@kestrel/agent-contract/core';
+import { ready, canonicalHost, isGithubHost, type Sourced } from '@kestrel/agent-contract/core';
 import type { ReviewRequestLookup } from './github.ts';
 import type { HostReviewRequestLookup } from './gitlab.ts';
 import type { ReviewRequestStore } from './store.ts';

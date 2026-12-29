@@ -65,7 +65,7 @@
     "@types/yauzl": "2.10.3",
     "react-devtools-core": "6.1.5",
     "tsx": "^4.19.0",
-    "typescript": "^5.7.0",
+    "typescript": "^7.1.2",
     "vitest": "^3.0.0"
   },
   "nx": {

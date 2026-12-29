@@ -22,10 +22,9 @@ import { homedir } from 'node:os';
 import type { WebSocket } from 'ws';
 import { noFolderReason } from '../scope-folder.ts';
 import { runnableBlock } from '@kestrel/conversation';
-import { normalizeScopeKey, parseScope } from '@kestrel/agent-contract/core';
+import { normalizeScopeKey, parseScope, Refused } from '@kestrel/agent-contract/core';
 import { waitForPreview, type PreviewWait, type ResolvedAction } from '../saved-actions/run.ts';
 import type { TerminalClient, Terminals } from './terminals.ts';
-import { Refused } from '../workspace.ts';
 
 const MAX_INPUT_CHARS = 100_000;
 const MAX_ID_CHARS = 40;

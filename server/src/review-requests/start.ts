@@ -8,7 +8,8 @@
 import type { WorktreeStart } from '../git.ts';
 import { AGENT_LABEL, type Agent, type Project, type ProjectFolder, type Session } from '@kestrel/agent-contract/core';
 import type { ByNumberProvider } from '../pull-requests/by-number.ts';
-import { canonicalHost, remoteHost, remoteRepository } from '../pull-requests/choose.ts';
+import { canonicalHost } from '@kestrel/agent-contract/core';
+import { remoteHost, remoteRepository } from '../pull-requests/choose.ts';
 import { hostTerms, type HostKind } from '@kestrel/agent-contract/core';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 
@@ -19,7 +20,7 @@ import { alreadyReviewing, type ReviewingComments } from './reviewing.ts';
 import type { ModelPreset, WhoDoesWhat } from '@kestrel/agent-contract';
 import { routedRunners } from '@kestrel/settings';
 import type { PlanUsageView } from '@kestrel/agent-contract';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 /** Runs git in a repository and resolves with what it printed; `allowFail` resolves with '' instead of rejecting. */
 export type GitRun = (cwd: string, args: string[], opts?: { allowFail?: boolean }) => Promise<string>;

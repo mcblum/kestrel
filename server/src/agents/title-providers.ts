@@ -2,7 +2,7 @@
 import type { Agent } from '@kestrel/agent-contract/core';
 import { claudePullRequestText, claudeSchedule, claudeTitle } from '@kestrel/provider-claude/adapter/title';
 import { codexPullRequestText } from '@kestrel/provider-codex/adapter/title';
-import { scriptedTitle } from './scripted.ts';
+import { scriptedTitle } from './scripted-title.ts';
 
 export interface TitleProvider {
   /** For the log line when it fails. */

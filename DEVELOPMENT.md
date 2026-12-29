@@ -270,6 +270,11 @@ pnpm --filter @kestrel/server typecheck
 pnpm --filter @kestrel/ui build
 ```
 
+The server and the UI are typechecked by TypeScript 7, the native compiler, which takes seconds for the whole program.
+There is no incremental build or project reference to keep up to date: they would save only a few seconds more. The workspace
+root stays on TypeScript 5 because `scripts/ci/check-module-boundaries.mjs` parses source through the compiler's older
+JavaScript API, which TypeScript 7 does not have. Do not raise the root's version without moving that script.
+
 The server's tests run in as many Vitest workers as the CPUs and memory the process may really use: one per CPU less
 one on a laptop, and in a CI pod the cgroup's CPU quota and memory limit rather than the node's CPU count
 (`server/src/test-workers.ts`; on CI the count is printed as `Test workers: …`).
@@ -285,19 +290,30 @@ builds those pages once for all the files it runs, when there is a browser to op
 
 ### Merge request checks
 
-Each verification job runs `scripts/ci/checks.mjs` before installing dependencies. The job log
-shows the decision for the entire MR diff against `CI_MERGE_REQUEST_DIFF_BASE_SHA`. A skipped
+The `choose-checks` job runs `scripts/ci/checks.mjs --choose` once, for the entire MR diff against
+`CI_MERGE_REQUEST_DIFF_BASE_SHA`. Each verification job reads that decision before installing dependencies, shows it in
+its log, and fails without it. A skipped
 job still starts a runner and restores its cache. To force all checks, add the `full-ci` label
 before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 
 - UI source, tests and card gallery changes run UI typechecking, UI tests, Chromium and Vite.
-  UI source changes also run the two server tests that read the UI directly.
+  UI source changes also run the server tests that read the UI directly.
 - Changes confined to individual desktop helpers listed in the selector run the app tests.
-- Server and package test edits run those tests and server typechecking. Provider source edits
-  also run that provider's unit and integration tests and tests Vitest relates by import.
-- Mixed changes combine their checks. A valid version bump by itself adds no checks.
-  Shared code, fixtures, configuration, deletions, unknown code and missing diff history
-  trigger full verification. Documentation-only changes keep the existing CI path.
+- Server and package test edits run those tests and server typechecking.
+- Any other source in `server/src` runs server typechecking and the server tests that reach it by import
+  (`vitest related`), split over two `test-server` runners, and the browser tools' test on a real page. Provider source
+  edits also run that provider's unit and integration tests.
+- A source in `packages/agent-contract` runs every server and UI job, with only the server tests that import it. The app
+  job joins when the installer's tests reach the file. Its package manifest still runs everything.
+- Vitest follows imports only. A test that reads the repository's files or runs one as a program is listed with the
+  paths it reads in `scripts/ci/server-test-readers.mjs`, and runs when one of them changes. `typecheck-server` fails
+  when a file in `server/src` finds another by its own path (`import.meta.dirname`, `import.meta.url`) and is not listed.
+- A deletion is checked like an edit, and a move like a deletion and an addition: what imported the file had to change
+  too, and brings its tests. A file that comes or goes at the top of `server/src` or `ui/src` also runs the layout check.
+- Mixed changes combine their checks. A valid version bump by itself adds no checks, nor does Markdown under
+  `agents/` and `docs/`. Fixtures, configuration, the lockfile, what Vitest loads before every test,
+  file mode changes, unknown code and missing diff history trigger full verification.
+  Documentation-only changes keep the existing CI path.
 - Code changes on main and beta release pipelines run everything. Imported GitHub requests keep their
   isolated checks without the trusted cache or browser.
 
@@ -305,7 +321,7 @@ before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 install and work for each job and runner. It reads the last 20 from GitLab through a signed-in `glab`. Pass pipeline
 ids to read those instead, `--before <id>` to look further back, or `--json` for the data.
 
-Run `node --test scripts/ci/checks.test.mjs` when changing the selector.
+Run `node --test scripts/ci/checks.test.mjs scripts/ci/server-test-readers.test.mjs` when changing the selector.
 
 ### CI images
 
@@ -349,6 +365,29 @@ Take both out again when you name the new browser image.
 
 The image's store takes the place of a pnpm cache in CI, so no job restores or saves one. The checks of an imported
 GitHub request (`pr-bridge-import-checks`) use neither: they run in the public Node image and download their packages.
+
+#### How the suites are split
+
+`test-server`, `test-ui` and `test-browser` run in parts. A push to `main` records how long every test file and design page
+took, and `record-test-times` keeps the last 20 runs as an artifact (`scripts/ci/test-times.mjs`). Each pipeline loads that
+history once (`load-test-times`), and its parts share the files out by the median of the five newest runs
+(`scripts/ci/test-parts.mjs`). Nothing has to be listed: a new test file counts as an average one until it has been timed.
+
+- Only as many parts run as it takes to bring each to about 100 seconds. The others stop before installing anything.
+  `parallel` in `.gitlab-ci.yml` is the most there can be.
+- Server tests chosen by import always take two parts, shared out by the same times: only Vitest knows how many there are.
+- With fewer than three recorded runs, none in the last two weeks, or no answer from GitLab, the split is fixed: two server
+  parts, two browser parts and one UI part.
+- `record-test-times` fails, as a warning, when the parts did not run every test file exactly once.
+- If you retry `load-test-times` or `choose-checks` by hand, retry every part after it too: parts that read different
+  answers split differently.
+- Run `node --test scripts/ci/test-parts.test.mjs scripts/ci/test-times.test.mjs scripts/ci/time-budget.test.mjs` when
+  changing the split or the budgets.
+
+A test file has a budget of 60 seconds and a job of the test stage one of 240, by their medians on `main`
+(`scripts/ci/time-budget.mjs`). Going over warns and never fails a pipeline. `record-test-times` lists the files over budget
+in its log. `node scripts/ci/time-budget.mjs` reports files and jobs and names the next thing to fix; it needs `glab` signed
+in, and exits 1 when there is nothing to do, so a scheduled job can use it as its check.
 
 ### Nx workspace checks
 

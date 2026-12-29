@@ -23,6 +23,7 @@ import { listAnswer, withChildrenChoice, withListChoices, writableRoots } from '
 import { gitFolders } from '@kestrel/agent-host/worktree-repo';
 import { commandNamesProtected } from '@kestrel/agent-contract/core';
 import { CodexUnavailable, type AppServer, type ExitInfo, type Launch } from './process.ts';
+import { appliedUnasked } from './unasked.ts';
 import { RpcClosed, type IncomingRequest, type RpcConnection } from './rpc.ts';
 
 type Env = Record<string, string | undefined>;
@@ -67,13 +68,6 @@ export const IMPLEMENT_PLAN = 'The user approved your plan. Implement it now.';
 const STEER_WAIT_MS = 3000;
 /** Put before what Kestrel tells the agent with its next message, when the turn it was about had already ended. */
 export const LATE_NOTE = 'From Kestrel, about your previous turn: ';
-
-/**
- * Said, with the edit rule's own reason, of a file change Codex applied without asking: one inside the
- * folders its sandbox lets it write (Auto), which Kestrel only sees once it is made.
- */
-export const appliedUnasked = (reason: string): string =>
-  `Kestrel could not refuse this change before it was made: the file is inside a folder Codex's sandbox lets it write without asking. It should not have been made from this session. ${reason}`;
 
 interface Card {
   /** The JSON-RPC request it answers; null for the plan card, which answers no request. */

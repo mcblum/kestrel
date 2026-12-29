@@ -6,7 +6,8 @@ import { mainCheckoutOf, repoRoot } from '../git.ts';
 import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
 import { defaultFolder, folderOf } from '@kestrel/agent-contract/projects';
 import { createProject } from '../project-store.ts';
-import { Refused, type Workspace } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { Workspace } from '../workspace.ts';
 
 /** The project that has this real path among its directories. */
 export const projectWithFolder = (projects: readonly Project[], path: string): Project | undefined => projects.find((p) => p.folders.some((f) => f.path === path));

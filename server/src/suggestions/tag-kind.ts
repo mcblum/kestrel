@@ -5,11 +5,10 @@
 // Always add whatever the user chose, and with no choice sent (a phone) the suggested tag. Only the session
 // at the top of a delegate tree is asked about; what is added to it is added to the sessions under it too.
 import type { SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
-import { childLinkOf, suggestionsIn, type Suggestion } from '@kestrel/agent-contract/core';
+import { childLinkOf, suggestionsIn, Refused, type Suggestion } from '@kestrel/agent-contract/core';
 import { alwaysLabel, cleanSource, isRuleValue, isTagCategory, kindLabel, ruleFor, ruleKey, type RuleValue, type TagCategory } from '@kestrel/navigation';
 import { offeredTags, pickedTags, sessionTexts } from '@kestrel/navigation';
 import { hasTag, mostUsedTags } from '@kestrel/session-tags';
-import { Refused } from '../workspace.ts';
 import type { KindContext, Pressed, Proposal, SuggestionKind } from './registry.ts';
 import { groundTag, parseTagProposal, tagVerdict, type TagProposal } from './tag-policy.ts';
 

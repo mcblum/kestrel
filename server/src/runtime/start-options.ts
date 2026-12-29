@@ -21,9 +21,9 @@ import { mostUsedTags } from '@kestrel/session-tags';
 import { turnUnderWay } from '@kestrel/agent-contract';
 import { withHeld, withoutListener, type HeldReport } from '@kestrel/agent-contract/delegation';
 import { CUT_OFF_STEP, cutOffNews, survives } from '@kestrel/settings';
-import { startLinkOf } from '@kestrel/agent-contract/core';
+import { startLinkOf, Refused } from '@kestrel/agent-contract/core';
 import { sessionOmissions, sessionToolsFor } from './session-tools.ts';
-import { Refused, type Workspace } from '../workspace.ts';
+import type { Workspace } from '../workspace.ts';
 import type { Live } from './record.ts';
 import type { AccountMaterial } from '../project-material/across.ts';
 

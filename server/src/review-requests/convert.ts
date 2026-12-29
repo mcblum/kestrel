@@ -9,7 +9,8 @@
 // registered project cannot become a review session; the agent is told to say so and to offer the
 // two ways on: add the project, or have the review here as plain text.
 import type { Project, ProjectFolder } from '@kestrel/agent-contract/core';
-import { canonicalHost, remoteHost, remoteRepository } from '../pull-requests/choose.ts';
+import { canonicalHost } from '@kestrel/agent-contract/core';
+import { remoteHost, remoteRepository } from '../pull-requests/choose.ts';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import { repositoryKey } from '@kestrel/agent-contract/reviews';
 

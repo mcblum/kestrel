@@ -10,11 +10,11 @@ import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
 import { FakeAgents, until, type Turn } from './test-agent.ts';
 import { makeRepo } from './test-repo.ts';
-import { buildTree } from '@kestrel/agent-contract/core';
-import { Refused, Workspace } from './workspace.ts';
+import { buildTree, Refused } from '@kestrel/agent-contract/core';
+import { Workspace } from './workspace.ts';
 import type { Session } from '@kestrel/agent-contract/core';
 
-// Real repositories and worktrees: slow under a full parallel run (see delegation.test.ts).
+// Real repositories and worktrees: slow under a full parallel run (see delegation/delegation-test-support.ts).
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const SPLIT = 'split the work';

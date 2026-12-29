@@ -20,7 +20,7 @@ import { isWanted, NO_PUSH_GRACE_MS } from '@kestrel/agent-contract/reviews';
 import { workflowSteps } from '@kestrel/agent-contract/reviews';
 import type { PRWorkflowRecord } from './pull-requests/workflow.ts';
 import { headCommit, originUrl, worktreeState } from './git.ts';
-import { hostTerms } from '@kestrel/agent-contract/core';
+import { hostTerms, Refused } from '@kestrel/agent-contract/core';
 import { ALREADY_A_REVIEW, CONVERT_DECLINED, convertAsk, START_REVIEW_OPTIONS, converted, noProjectFor, NOT_A_REQUEST, NOT_FIRST_MESSAGE, parseRequestRef, requestHome, awayProjectOf, type RequestRef } from './review-requests/convert.ts';
 import { routedNotice, routedRunners, stagePresetFor, type RoutedRunners } from '@kestrel/settings';
 import { independentReviewers, cannotRunNow, checksDesigns, fallbackAsk, fallbackNotice, fallbackTold, modeOfRole, nextRunner, noFallbackLeft, noReviewerReason, NOT_CONNECTED, orchestrateMove, orchestrateNotice, orchestratorsOf, pickReviewer, presetForRole, reviewAuthors, reviewersOf, ROLE_LABEL, ROLES, runnable, runnersOf, takeoverIntro, whenUnavailable, type Author, type Writer, type ModelPreset, type Role, type WhoDoesWhat } from '@kestrel/agent-contract';
@@ -69,7 +69,7 @@ import { archivesOnAccount } from './arrange-elsewhere.ts';
 import { activityAt, archivedOnAccountTold, notOnAccount } from '@kestrel/agent-contract/sidebar';
 import { titleFrom } from './title.ts';
 import { checkAgentTitle, checkAgentTitles } from '@kestrel/agent-host/shared/agent-title';
-import { Refused, type Workspace } from './workspace.ts';
+import type { Workspace } from './workspace.ts';
 import { SessionControls } from './session-controls.ts';
 import { ReviewedCommits } from './pull-requests/reviewed-commit.ts';
 import { ElsewhereDelegation, routedWords, type RemoteResult, type RemoteTask, type StatusRow } from './delegate-elsewhere/delegate.ts';
@@ -94,7 +94,7 @@ const STEP_CALLS: Record<StepTool, (tools: DelegationTools, args: any) => Promis
 /** A step taken up after a restart that no longer asks for anything: why nothing was done. */
 const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was done on the old answer.';
 
-import { COMPLETE_ITEM } from './followups/runs.ts';
+import { COMPLETE_ITEM } from './followups/words.ts';
 import { PLAN_STARTS_ITS_OWN } from './followups/plans.ts';
 import { recordScopeChanges } from './scope-of-work/recorded.ts';
 

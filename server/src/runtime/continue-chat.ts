@@ -13,7 +13,7 @@ import { AGENT_LABEL, type Agent, type ChatMessage, type ImportedCard, type Sess
 import { carriedFileName, carriedForAgent, chatMarkdown, CARRIED_CHAT_MAX } from '../shared/chat-transcript.ts';
 import { chatWentOnRefusal } from '@kestrel/agent-contract/sessions';
 import { remoteStartPermission } from '@kestrel/agent-contract/core';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { startSession, type BringUpHost } from './bring-up.ts';
 import { newSessionSettings } from './continue-import.ts';
 

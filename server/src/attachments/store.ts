@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join } from 'node:path';
 import type { AgentAttachment } from '@kestrel/agent-contract';
 import { ATTACHMENT_MAX_FILE_BYTES, formatSize, messageLimitReason, type Attachment } from '@kestrel/agent-contract/sessions';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { isSafeId, mediaTypeOf, originalPath, sanitizeName, sniffImage } from './naming.ts';
 
 const META = '.meta.json';

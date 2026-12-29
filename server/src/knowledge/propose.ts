@@ -8,7 +8,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { deleteBranch } from '../repository/git-branches.ts';
-import { git, originUrl } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { originUrl } from '../git.ts';
 import { resolveProvider } from '../pull-requests/choose.ts';
 import { publishPR } from '../pull-requests/create.ts';
 import { execRunner, githubCommands } from '../pull-requests/github.ts';
@@ -16,7 +17,7 @@ import { gitlabCommands } from '../pull-requests/gitlab.ts';
 import { sharedGlabSignIn } from '../pull-requests/glab.ts';
 import type { BranchRequest, CommandRunner, HostCommands } from '../pull-requests/types.ts';
 import { entryPath, proposalBranch } from '@kestrel/agent-contract/factories';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { CheckedProposal } from './service.ts';
 
 export interface ProposeOptions {

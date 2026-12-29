@@ -1,9 +1,9 @@
 import { storeRecordBytes, STORE_PAGE_BYTES_MAX, type StoreValue } from '@kestrel/agent-contract/factories';
 import { FactoryStore } from './factories/store.ts';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { MAX_HANDOFFS_IN_A_ROW, Refused, Workspace } from './workspace.ts';
+import { MAX_HANDOFFS_IN_A_ROW, Workspace } from './workspace.ts';
 import { DEFAULT_LIMITS } from './limits.ts';
-import { buildTree, rootOf, subtreeIds } from '@kestrel/agent-contract/core';
+import { buildTree, rootOf, subtreeIds, Refused } from '@kestrel/agent-contract/core';
 import { memoryPersistence } from './persistence/memory.ts';
 import { sqlitePersistence } from './persistence/sqlite.ts';
 import type { Persistence, StoredDetail } from './persistence/types.ts';

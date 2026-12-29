@@ -8,7 +8,8 @@ import { FakeAgents, quiesce, until } from '../test-agent.ts';
 import { Workspace } from '../workspace.ts';
 import { FollowupsService } from './service.ts';
 import { changeChecklist } from './edit.ts';
-import { COMPLETE_ITEM, FollowupRuns } from './runs.ts';
+import { FollowupRuns } from './runs.ts';
+import { COMPLETE_ITEM } from './words.ts';
 import { runFromBeforePlans } from './plan-test-support.ts';
 
 it('reopens a run from before plans, gates its child on approval, and explicitly completes and undoes the assigned item', async () => {

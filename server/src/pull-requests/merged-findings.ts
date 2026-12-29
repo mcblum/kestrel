@@ -9,7 +9,8 @@ import type { PullRequestLookup, Sourced } from '@kestrel/agent-contract/core';
 import { latestReviewCards } from '@kestrel/agent-contract/reviews';
 import type { ReviewCards } from '@kestrel/agent-contract/sessions';
 import { BASE_FETCH_TIMEOUT_MS, runGitFetch, type FetchRunner } from '../base-refresh.ts';
-import { git, isAncestor } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { isAncestor } from '../git.ts';
 
 /** A merged request: the last commit of its branch, and when it was merged (ms since the epoch). */
 export interface MergedRequest {

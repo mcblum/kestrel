@@ -8,7 +8,7 @@
 //   a factory changes and when a project's base is fetched, never on a timer of its own and never per request. Its
 //   answers are this computer's fields of the agents' parts record (agent-book/parts.ts), so they travel to every
 //   computer and the page reads them from the agents' view, worked out once per change.
-import { git } from '../git.ts';
+import { git } from '../repository/git-run.ts';
 import { knowledgeRef } from '../knowledge/repo.ts';
 import type { Project } from '@kestrel/agent-contract/core';
 import { Runner } from '../background/runner.ts';

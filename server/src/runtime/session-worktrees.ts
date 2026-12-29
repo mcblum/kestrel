@@ -5,7 +5,8 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { hasCheckedOut, isWorktreeOf, recordBase, recordedBase } from '../repository/branch-bases.ts';
 import { addNewBranchWorktree, addWorktreeOn } from '../repository/git-branches.ts';
-import { git, keepStart, oneAtATime, removeWorktree } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { keepStart, oneAtATime, removeWorktree } from '../git.ts';
 import type { AgentEvent } from '@kestrel/agent-contract';
 import { copyIntoWorktree, resolveEnv } from '../project-env/resolve.ts';
 import { runSetup, SetupFailed } from './project-scripts.ts';
@@ -16,7 +17,7 @@ import { IDLE_DAYS_DEFAULT } from '@kestrel/settings';
 import type { WorktreeList } from '../worktree-cleanup.ts';
 import { deleteBranchIfMerged, deleteLocalBranch, discardWorktreeFolder, pruneWorktrees } from '../worktree-landing.ts';
 import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { RuntimeHost } from './host.ts';
 import { WorktreeLists } from './worktree-list.ts';
 

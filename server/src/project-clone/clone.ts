@@ -8,7 +8,7 @@ import { commandAnswer } from '@kestrel/agent-host/commands';
 import { mkdtemp, mkdir, realpath, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitEnv } from '../git.ts';
+import { gitEnv } from '../repository/git-run.ts';
 import type { Project } from '@kestrel/agent-contract/core';
 import { createProject } from '../project-store.ts';
 import { Refused } from '@kestrel/agent-contract/core';

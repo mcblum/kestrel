@@ -10,8 +10,7 @@ import { sharedGlabSignIn } from '../pull-requests/glab.ts';
 import { performMerge, readMergeOffer, type MergeContext, type MergeOffer } from '../pull-requests/merge.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
 import { repositoryWebUrl } from '../repository-url.ts';
-import { pullRequestStatus, type PullRequest } from '@kestrel/agent-contract/core';
-import { Refused } from '../workspace.ts';
+import { pullRequestStatus, Refused, type PullRequest } from '@kestrel/agent-contract/core';
 import type { OpenedProposal } from './propose.ts';
 
 /** How long a new request's checks are waited for before it is left open on the host. */

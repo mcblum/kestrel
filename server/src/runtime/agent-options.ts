@@ -6,7 +6,7 @@ import { agentBriefOf, type AgentBrief } from '@kestrel/agent-host/shared/agent-
 import { notesAtStart } from '../agent-book/notes.ts';
 import { teachingText } from '@kestrel/factories';
 import { defaultFactoryOf, factoryForPart, factoryLines } from '@kestrel/agent-contract/factories';
-import { BUILT_IN_ROLES, partLabel, roleNamed } from '@kestrel/agent-contract/core';
+import { BUILT_IN_ROLES, partLabel, roleNamed, Refused } from '@kestrel/agent-contract/core';
 import type { RolesBook } from '@kestrel/agent-host/agents/instruction';
 import { noWorktreeTail } from '@kestrel/code-review';
 import { guestEditRefusal, hostEditRefusal } from '@kestrel/factories';
@@ -25,7 +25,6 @@ import type { Project, ProjectFolder, Session, SessionSettings } from '@kestrel/
 import { folderOf } from '@kestrel/agent-contract/projects';
 import { PROTECTED_FILE_NAMES, protectedRefusal } from '@kestrel/agent-contract/core';
 import { otherProjectHolding, otherProjectRefusal, otherWorktreeHolding, otherWorktreeRefusal, within } from '@kestrel/setup';
-import { Refused } from '../workspace.ts';
 import { PROJECT_FILES_READ_ONLY } from '@kestrel/agent-contract/projects';
 import { heldFilesRoot } from '../connect/link/project-files-held.ts';
 import type { RuntimeHost } from './host.ts';

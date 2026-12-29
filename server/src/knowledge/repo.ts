@@ -3,7 +3,7 @@
 // come from the commit the default branch is at, so a branch somebody has checked out, an
 // unmerged proposal or an uncommitted edit never reaches an agent.
 import { commandBytes } from '@kestrel/agent-host/commands';
-import { git } from '../git.ts';
+import { git } from '../repository/git-run.ts';
 import {
   entryIdOf, entryPath, KNOWLEDGE_ENTRIES_DIR, KNOWLEDGE_MANIFEST, parseEntry, parseManifest,
   type KnowledgeEntry, type KnowledgeIndexEntry, type KnowledgeManifest,

@@ -8,7 +8,7 @@
 import type { ChatMessage, SessionState } from '@kestrel/agent-contract/core';
 import { fixAllMessage, isReviewEndNote, openFindings, reviewEndDecided, reviewEndsOf, type ReviewEnd } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 type Card = Extract<TranscriptAction, { type: 'card' }>;
 

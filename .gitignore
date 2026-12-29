@@ -10,3 +10,8 @@ spike/.scratch/
 app/native/build/
 
 .nx/
+# How long CI's tests took (scripts/ci/test-times.mjs)
+test-times/
+test-times.json
+# What a pipeline checks (scripts/ci/checks.mjs)
+chosen-checks.json

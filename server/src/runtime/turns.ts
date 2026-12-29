@@ -19,7 +19,7 @@ import { inboxText } from '@kestrel/agent-contract/delegation';
 import { isReadOnlyPurpose, remoteStartPermission } from '@kestrel/agent-contract/core';
 import { afterTurn, enqueue, queuedChanges, removeQueued, takeAll, type OutgoingPart, type QueuedMessage, type SessionQueue } from '@kestrel/agent-contract/sessions';
 import { anyRunning } from '@kestrel/agent-contract';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import { ALREADY_TAKING, type WaitingStep } from '@kestrel/settings';
 import { reattach, restartUnstarted, type BringUpHost } from './bring-up.ts';
 import { continueChat, wentOnIn } from './continue-chat.ts';

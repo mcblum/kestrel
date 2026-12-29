@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, readlink } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { git, headCommit, uncommittedFiles } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { headCommit, uncommittedFiles } from '../git.ts';
 
 /** A clean checkout: its commit, how often HEAD has moved and when its files last changed, so going away and back is not taken for standing still. */
 interface Checkout {

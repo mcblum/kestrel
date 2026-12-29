@@ -13,11 +13,10 @@ import { NO_FOLDER_YET } from '@kestrel/agent-contract/projects';
 import { isWorktreeOf, recordBase, recordedBase, recordedBases, rememberStart, worktreeBase, type BranchBase } from './repository/branch-bases.ts';
 import { addNewBranchWorktree } from './repository/git-branches.ts';
 import { git, gitEnv } from './repository/git-run.ts';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 const MAX_DIFF_BYTES = 200_000;
 
-export { git, gitEnv };
 
 /** The repository root when `path` is inside a work tree, else null. */
 export async function repoRoot(path: string): Promise<string | null> {

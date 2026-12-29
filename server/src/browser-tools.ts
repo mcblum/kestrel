@@ -20,7 +20,7 @@ import {
   type BrowserOp,
   type ConsoleEntry,
 } from '@kestrel/panes';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export type BrowserToolHost = Pick<KestrelToolHost, 'browserNavigate' | 'browserRead' | 'browserClick' | 'browserType' | 'browserScreenshot' | 'browserConsole'>;
 

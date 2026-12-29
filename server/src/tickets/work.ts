@@ -3,9 +3,9 @@
 // to where there is one, attaches the ticket to it and tags it with the ticket's key. A ticket that
 // already has a lead gets that session back, not a second one.
 import type { Project, Session, Workstream } from '@kestrel/agent-contract/core';
-import { canonicalHost, remoteHost, remoteRepository } from '../pull-requests/choose.ts';
+import { remoteHost, remoteRepository } from '../pull-requests/choose.ts';
 import type { StartRequest } from '../runtime/bring-up.ts';
-import { Refused } from '@kestrel/agent-contract/core';
+import { Refused, canonicalHost } from '@kestrel/agent-contract/core';
 import { isClosedTicket, matchedProjectId, plainName, ticketLead, type Ticket, type TicketDetail, type TicketMatches } from '@kestrel/agent-contract/tickets';
 import { ticketBrief } from './brief.ts';
 import type { TicketStore } from './store.ts';

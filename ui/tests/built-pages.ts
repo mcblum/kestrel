@@ -29,13 +29,16 @@ export function pagesOf(files: readonly string[]): string[] {
 }
 const SHARED = { configFile: join(ROOT, 'design/design-review-docked/vite.config.mjs'), mode: 'development', logLevel: 'error' as const };
 
-export async function buildPages(outDir: string, pages: readonly string[]): Promise<void> {
+/** `built` is told how long each page took. */
+export async function buildPages(outDir: string, pages: readonly string[], built?: (page: string, seconds: number) => void): Promise<void> {
   // React as in development, and the parts of the app that are only in a development build.
   process.env.NODE_ENV ??= 'development';
   const { build } = await import('vite');
   // One at a time: built together, pages share stylesheets, which then load in another order than the page imports them.
   for (const page of pages) {
+    const started = performance.now();
     await build({ ...SHARED, build: { outDir, emptyOutDir: false, minify: false, reportCompressedSize: false, rollupOptions: { input: join(ROOT, page) } } });
+    built?.(page, (performance.now() - started) / 1000);
   }
 }
 

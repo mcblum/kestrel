@@ -10,7 +10,7 @@ import { startupStats } from './startup-stats.ts';
 import { agentListener, watchTurn } from './turn-watch.ts';
 import { sessionSource } from '@kestrel/agent-contract/sessions';
 import { sanitizeGuest, sanitizeReview, type Guest } from '@kestrel/factories';
-import { partKind, kindWrites, sanitizeRoleRun, type RoleRun } from '@kestrel/agent-contract/core';
+import { partKind, kindWrites, sanitizeRoleRun, Refused, type RoleRun } from '@kestrel/agent-contract/core';
 import { keepingImages, sanitizeUserSaid, saidImages, type UserSaid } from '@kestrel/agent-contract/sessions';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -32,7 +32,6 @@ import { effectiveBase, type LocalWorkAnswer, type BaseChoice } from '@kestrel/s
 import { childPermission, DEFAULT_PERMISSION, isReadOnlyPurpose, type PermissionLevel } from '@kestrel/agent-contract/core';
 import { afterTurn, EMPTY_QUEUE, type OutgoingPart } from '@kestrel/agent-contract/sessions';
 import { titleFrom } from '../title.ts';
-import { Refused } from '../workspace.ts';
 import { ACTIVITY, type RuntimeHost } from './host.ts';
 import { folderOf } from '@kestrel/agent-contract/projects';
 import { chosenFolder } from './projects.ts';

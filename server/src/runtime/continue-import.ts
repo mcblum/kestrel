@@ -8,7 +8,8 @@
 // it was: a failure removes whatever was made and puts the stored conversation back. After it nothing is
 // undone: a later step that fails is said in the conversation.
 import { existsSync } from 'node:fs';
-import { git, uncommittedFiles, type WorktreeStart } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { uncommittedFiles, type WorktreeStart } from '../git.ts';
 import { AGENT_LABEL, type Project, type ProjectFolder, type Session, type SessionSettings } from '@kestrel/agent-contract/core';
 import { tildePath } from '@kestrel/navigation';
 import type { StoredDetail } from '../persistence/types.ts';
@@ -18,7 +19,7 @@ import { remoteStartPermission } from '@kestrel/agent-contract/core';
 import { effectiveBase } from '@kestrel/settings';
 import { choicesFor, storedRemembered } from '@kestrel/agent-contract';
 import { defaultBranchOf } from '../start-base/check.ts';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { BringUpHost } from './bring-up.ts';
 import { carryInto, type CarriedTo } from './carry-over.ts';
 import { chosenFolder } from './projects.ts';

@@ -3,7 +3,8 @@
 import { Refused } from '@kestrel/agent-contract/core';
 import { AUTOMATIC, DEFAULT_REMOTE, missingBaseNotice, type GitDefaults } from '@kestrel/git-defaults';
 import { runCommand } from '@kestrel/agent-host/commands';
-import { currentBranch, git, isAncestor, type WorktreeStart } from './git.ts';
+import { git } from './repository/git-run.ts';
+import { currentBranch, isAncestor, type WorktreeStart } from './git.ts';
 import { defaultBranchOf } from './start-base/check.ts';
 
 /** How long a fetch may take before the session starts from the local base anyway. */

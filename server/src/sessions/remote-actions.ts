@@ -19,7 +19,7 @@ import type { ElsewherePlacement } from '../arrange-elsewhere.ts';
 import { asideTitle, sanitizeAside } from '@kestrel/agent-contract/sessions';
 import { isSelectableAgent } from '@kestrel/agent-contract/core';
 import type { AccountHead } from '@kestrel/agent-contract/computers';
-import { FOLLOWUP_TIMEOUT_MS } from '../session-routes.ts';
+import { FOLLOWUP_TIMEOUT_MS } from '../followups/ask-time.ts';
 
 /** One operation asked of the computer that holds what it names, answered as the other computer answered it. */
 export type Ask = (op: ConnectOp, args: Record<string, unknown>) => Promise<RemoteAnswer>;

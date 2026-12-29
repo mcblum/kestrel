@@ -135,7 +135,7 @@ export function JobScheduleFields({ value, change, pending, modeKey, description
   return <div className="job-schedule-layout">
     <div className="job-schedule-inputs">
       <div className="settings-choices inline" role="radiogroup" aria-label="Schedule mode">
-        {['Describe it', 'Set by hand'].map(choice => <label key={choice} className="settings-choice">
+        {(['Describe it', 'Set by hand'] as const).map(choice => <label key={choice} className="settings-choice">
           <input type="radio" name={modeKey} value={choice} checked={mode === choice} disabled={busy} onChange={() => {
             setMode(choice);
             setEditingTimes(false);

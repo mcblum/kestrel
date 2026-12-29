@@ -8,7 +8,7 @@ import type { AgentEvent, KestrelToolHost, ToolResult } from '@kestrel/agent-con
 import { resolveInside } from './files.ts';
 import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/reviews';
 import type { TranscriptAction } from './transcript.ts';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export const WIDGET_MAX_BYTES = 200 * 1024;
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;

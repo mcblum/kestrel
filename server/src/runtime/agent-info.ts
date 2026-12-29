@@ -7,13 +7,12 @@ import { asRememberedModels, modelLabel, modelToSend, rememberModels, withFormer
 import type { AgentCapabilities, AgentEvent, AvailabilityAnswer, ModelList, ModelOption } from '@kestrel/agent-contract';
 
 export type { ModelList };
-import { AGENT_LABEL, type Agent, type Session } from '@kestrel/agent-contract/core';
+import { AGENT_LABEL, Refused, type Agent, type Session } from '@kestrel/agent-contract/core';
 import type { KestrelKind } from '@kestrel/agent-contract/core';
 import { contextNote, type ContextUsage } from '@kestrel/agent-contract';
 import { DEFAULT_PERMISSION, PERMISSION_LEVELS } from '@kestrel/agent-contract/core';
 import { defaultFolder, folderOf } from '@kestrel/agent-contract/projects';
 import type { SlashCommand } from '@kestrel/agent-contract';
-import { Refused } from '../workspace.ts';
 import { availabilityHere, AgentTroubles, failedHere, type AgentsWhere } from './agent-trouble.ts';
 import type { NodeAgentProblem } from '@kestrel/agent-contract/computers';
 import { noteContext } from './events.ts';

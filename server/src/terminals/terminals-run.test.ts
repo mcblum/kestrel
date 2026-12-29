@@ -5,7 +5,7 @@ import { wrapperText } from './code-run.ts';
 import { runEndMarker } from '@kestrel/conversation';
 import { fakePty } from './terminal-test-support.ts';
 import { Terminals } from './terminals.ts';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 const make = () => {
   const { spawn, spawned } = fakePty();

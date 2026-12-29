@@ -6,7 +6,7 @@ import { endTree, scriptShell } from '@kestrel/agent-host/host';
 import { StringDecoder } from 'node:string_decoder';
 import { streamBlanker, withheldOutput, type StreamBlanker } from '@kestrel/agent-contract/workflows';
 import { SCRIPT_TIMEOUT_MS, tailOf, type ScriptKind, type ScriptOutcome } from '@kestrel/setup';
-import { terminalEnv } from '../terminals/terminals.ts';
+import { terminalEnv } from '../terminals/env.ts';
 
 /** Output kept while it runs, to say why it failed: the tail only. */
 const KEEP_CHARS = 16_000;

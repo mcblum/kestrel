@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { link, lstat, mkdtemp, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { git, splitPaths } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { splitPaths } from '../git.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import { ARTIFACT_VERSION_MAX_BYTES, isRemoved, keptVersions, type ArtifactRecord } from '@kestrel/agent-contract/artifacts';
 

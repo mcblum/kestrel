@@ -10,11 +10,11 @@
 import { noWorktreeTail } from '@kestrel/code-review';
 import { existsSync } from 'node:fs';
 import type { AgentAdapter } from '@kestrel/agent-contract';
-import { AGENT_LABEL, type Agent, type ChatMessage, type Session } from '@kestrel/agent-contract/core';
+import { AGENT_LABEL, Refused, type Agent, type ChatMessage, type Session } from '@kestrel/agent-contract/core';
 import type { StoredDetail } from './persistence/types.ts';
 import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from '@kestrel/agent-contract/sessions';
 import { forkPointOf, startersOf, turnSpans, turnUnderWay } from '@kestrel/agent-contract';
-import { Refused, type NewSession, type Workspace } from './workspace.ts';
+import type { NewSession, Workspace } from './workspace.ts';
 
 /** What a caller asks for: the point, which sidebar it is, and what it is about. */
 export interface AsideRequest {

@@ -6,7 +6,7 @@
 // the user is told. Every other failure is refused with the agent's reason.
 import { BackgroundStopFailed, type AgentHandle } from '@kestrel/agent-contract';
 import { ENDED_TEXT } from '@kestrel/agent-contract';
-import { Refused } from '../workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 import type { BackgroundWork } from './background.ts';
 import type { Commands } from './commands.ts';
 import { killTaskProcesses, type ProcessSystem } from './kill-task.ts';

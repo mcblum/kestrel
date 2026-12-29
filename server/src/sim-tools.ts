@@ -31,7 +31,7 @@ import {
   type SimButton,
   type SimDevice,
 } from '@kestrel/panes';
-import { Refused } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
 
 export type SimToolHost = Pick<
   KestrelToolHost,

@@ -11,7 +11,8 @@ import { resolveAction, waitForPreview, type ActionDeps } from './saved-actions/
 import { actionFolderProblem, actionsProblem, previewUrlProblem, sanitizeActionsByProject, type SavedAction } from '@kestrel/factories';
 import { fakePty } from './terminals/terminal-test-support.ts';
 import { Terminals } from './terminals/terminals.ts';
-import { Refused, Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import { Workspace } from './workspace.ts';
 
 const tempDir = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `kestrel-${name}-`)));
 const dev: SavedAction = { id: 'dev', name: 'Dev server', command: 'pnpm dev', folder: 'ui', previewUrl: 'http://localhost:5173' };

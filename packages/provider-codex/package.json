@@ -22,7 +22,8 @@
     "./adapter/servers": "./src/adapter/servers.ts",
     "./adapter/side-ask": "./src/adapter/side-ask.ts",
     "./adapter/skills": "./src/adapter/skills.ts",
-    "./adapter/title": "./src/adapter/title.ts"
+    "./adapter/title": "./src/adapter/title.ts",
+    "./adapter/unasked": "./src/adapter/unasked.ts"
   },
   "dependencies": {
     "@kestrel/agent-contract": "workspace:*",

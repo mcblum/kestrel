@@ -491,9 +491,6 @@ export function gotAttachments(files: readonly AgentAttachment[]): string {
   return `Got ${files.length} attachment${files.length === 1 ? '' : 's'}: ${files.map((f) => `${f.name} (${f.kind})`).join(', ')}`;
 }
 
-/** The scripted title: no model, "Scripted: " and the prompt's first three words, so the rename can be seen. */
-export const scriptedTitle = async (prompt: string): Promise<string> => `Scripted: ${prompt.trim().split(/\s+/).slice(0, 3).join(' ')}`;
-
 // SAMPLE: the demo's stand-in models (`pnpm demo`, or KESTREL_FAKE with KESTREL_SCRIPTED_AGENT): named so
 // nobody takes them for a real choice. A real copy never has this adapter (index.ts `scripted`).
 export function scriptedAdapter(): AgentAdapter {

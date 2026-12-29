@@ -12,7 +12,8 @@ import type { Project, ProjectFolder, Session } from '@kestrel/agent-contract/co
 import type { Persistence } from './persistence/types.ts';
 import { expandHome, realDirectory } from './runtime/projects.ts';
 import { folderName, folderOf, isFolderPermutation, resolveStartedFolder } from '@kestrel/agent-contract/projects';
-import { Refused, type Workspace } from './workspace.ts';
+import { Refused } from '@kestrel/agent-contract/core';
+import type { Workspace } from './workspace.ts';
 import { worktreeRepo } from '@kestrel/agent-host/worktree-repo';
 
 export const MAX_PROJECT_NAME = 80;

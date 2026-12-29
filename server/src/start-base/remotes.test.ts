@@ -5,8 +5,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { makeRepoWithOrigin, makeRepo } from '../test-repo.ts';
 
 const broken = vi.hoisted(() => ({ remote: false }));
-vi.mock('../git.ts', async (original) => {
-  const real = await original<typeof import('../git.ts')>();
+vi.mock('../repository/git-run.ts', async (original) => {
+  const real = await original<typeof import('../repository/git-run.ts')>();
   const git: typeof real.git = async (cwd, args, options) => {
     if (!broken.remote || args[0] !== 'remote') return real.git(cwd, args, options);
     // As the real one does for a git that could not be run.

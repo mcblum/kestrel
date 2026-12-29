@@ -1,7 +1,8 @@
 // The lines of a pull request's diff a review comment can be put on (shared/diff-anchors.ts), read in
 // the review session's worktree: from where the request left its target branch (the worktree's
 // recorded base) to the commit that was reviewed, with the three lines of context a host's diff has.
-import { baseOf, currentBranch, git } from '../git.ts';
+import { git } from '../repository/git-run.ts';
+import { baseOf, currentBranch } from '../git.ts';
 import { anchorsFromDiff, type DiffAnchors } from '@kestrel/agent-contract/sessions';
 
 /** `git diff` arguments for the request's diff, whatever the user's git configuration says about prefixes and quoting. Pure. */

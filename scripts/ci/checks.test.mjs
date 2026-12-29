@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { plan, select, serverPart } from './checks.mjs';
+import { PAGES } from '../../ui/tests/built-pages.ts';
+import { plan, select, serverPart, uiPart } from './checks.mjs';
+import { testFiles } from './test-files.mjs';
 
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
 const server = ['typecheck-server', 'test-server'];
@@ -23,7 +25,7 @@ test('UI, browser gallery and desktop checks compose across a whole MR', () => {
 test('UI sources include the server tests that read UI files directly', () => {
   const result = select(['ui/src/styles/app.css', 'ui/src/store.ts']);
   assert.deepEqual(result.jobs, [...ui, 'test-server']);
-  assert.deepEqual(result.vitest, ['run', 'src/appearance.test.ts', 'src/shared/brought-in-requests.test.ts']);
+  assert.deepEqual(result.vitest, ['run', 'src/held/one-way.test.ts', 'src/appearance.test.ts', 'src/shared/brought-in-requests.test.ts']);
 });
 
 test('changed server tests run directly, provider edits include local and related tests', () => {
@@ -40,6 +42,79 @@ test('changed server tests run directly, provider edits include local and relate
     assert.ok(vitest.includes(dir + '/adapter.test.ts'));
     assert.ok(vitest.includes('src/jobs/service.test.ts'));
   }
+});
+
+test('any server source runs the tests related to it and the ones that read it without importing it', () => {
+  const chosen = select(['server/src/jobs/service.ts', 'agents/rules/jobs.md', 'docs/designs/kestrel.md']);
+  assert.deepEqual(chosen.jobs, [...server, 'test-browser']);
+  assert.deepEqual(chosen.vitest, ['related', '--run', 'src/jobs/service.ts', 'src/background/commands-one-way.test.ts',
+    'src/held/one-way.test.ts', 'src/setup-values/copy.test.ts']);
+  assert.equal(chosen.libraries, 'none');
+  assert.ok(select(['server/src/node-control/worker-onboarding/screen.tsx']).vitest.includes('src/node-control/worker-onboarding/screen.tsx'));
+  // With an interface change beside it the interface's checks run too; with a library's source, every server test.
+  assert.deepEqual(new Set(select(['server/src/jobs/service.ts', 'ui/src/store.ts']).jobs), new Set([...ui, ...server]));
+  assert.deepEqual(select(['server/src/jobs/service.ts', 'packages/navigation/src/index.ts']).vitest, ['run']);
+});
+
+test('a server change opens a browser for the browser tools only, in one part', () => {
+  const parts = (paths, times) => [1, 2, 3].map(index => uiPart('browser', select(paths), env(index, 3), times));
+  for (const times of [null, recorded({ 'tests/a-browser.test.ts': 90 }, { 'browser-contract': 19 })]) {
+    const served = parts(['server/src/jobs/service.ts'], times);
+    assert.deepEqual(served.map(part => part.files), [[], [], []]);
+    assert.deepEqual(served.map(part => part.contract), [true, false, false]);
+    for (const paths of [['server/src/jobs/service.ts', 'ui/src/store.ts'], ['packages/navigation/src/index.ts'], ['pnpm-lock.yaml']]) {
+      assert.deepEqual(parts(paths, times).flatMap(part => part.files).toSorted(), testFiles().browser);
+    }
+  }
+});
+
+test('a suite whose recorded files are quick fits in one part, browser tools included', () => {
+  const quick = recorded(Object.fromEntries(testFiles().browser.map(file => [file, 1])), { 'browser-contract': 5 });
+  const [first, ...rest] = everyPart(3, given => uiPart('browser', { pages: true }, given, quick));
+  assert.deepEqual(first.files.toSorted(), testFiles().browser);
+  assert.equal(first.contract, true);
+  assert.ok(rest.every(part => !part.files.length && !part.contract));
+});
+
+test('a removed or moved file brings what changed with it, and is never asked for itself', () => {
+  const gone = path => ({ path, status: 'D' });
+  const moved = select([gone('server/src/jobs/old.ts'), { path: 'server/src/jobs/new.ts', status: 'A' }, 'server/src/jobs/service.ts']);
+  assert.equal(moved.vitest[0], 'related');
+  assert.ok(!moved.vitest.includes('src/jobs/old.ts'));
+  assert.ok(moved.vitest.includes('src/jobs/new.ts') && moved.vitest.includes('src/jobs/service.ts'));
+  // Removed alone: the tests that read the source still run.
+  assert.ok(select([gone('server/src/jobs/old.ts')]).vitest.includes('src/held/one-way.test.ts'));
+  assert.deepEqual(select([gone('server/src/jobs/old.test.ts')]).vitest, []);
+  assert.deepEqual(select([gone('server/src/jobs/old.test.ts')]).jobs, server);
+  assert.ok(!select([gone('packages/provider-opencode/src/gone.ts')]).vitest.some(arg => arg.includes('gone')));
+  for (const path of ['server/src/agents/claude/fixtures/a.ts', 'packages/navigation/package.json', 'server/src/shared/a.json', 'unknown']) {
+    assert.deepEqual(select([gone(path)]).jobs, all, path);
+  }
+});
+
+test('a file added to or removed from the top of a source folder is held to the layout', () => {
+  for (const status of ['A', 'D']) {
+    for (const path of ['server/src/a.ts', 'server/src/a.test.ts', 'ui/src/a.tsx']) assert.ok(select([{ path, status }]).jobs.includes('test-app'), path);
+    assert.ok(!select([{ path: 'server/src/jobs/a.ts', status }]).jobs.includes('test-app'));
+  }
+  assert.ok(!select(['server/src/runtime.ts']).jobs.includes('test-app'));
+});
+
+test('server sources that the app job tests import run that job', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const tests = ['app', 'scripts/release'].flatMap(dir => readdirSync(join(root, dir)).filter(f => f.endsWith('.test.mjs')).map(f => join(root, dir, f)));
+  const imported = tests.flatMap(file => [...readFileSync(file, 'utf8').matchAll(/['"](?:\.\.\/)+(server\/src\/[^'"]+)['"]/g)].map(m => m[1]));
+  assert.ok(imported.length >= 2);
+  for (const path of imported) assert.ok(select([path]).jobs.includes('test-app'), path);
+});
+
+test('what Vitest loads before every test runs everything', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const imports = path => [...readFileSync(join(root, path), 'utf8').matchAll(/['"](\.\.?\/[^'"]+\.ts)['"]/g)].map(m => posix.join(posix.dirname(path), m[1]));
+  const setup = new Set(imports('server/vitest.config.ts'));
+  for (const path of setup) for (const next of imports(path)) setup.add(next);
+  assert.ok(setup.size >= 4);
+  for (const path of setup) assert.deepEqual(select([path]).vitest, ['run'], path);
 });
 
 test('isolated library tests skip Vitest while library implementation edits check their consumers', () => {
@@ -61,7 +136,7 @@ test('isolated library tests skip Vitest while library implementation edits chec
   assert.equal(select(['pnpm-lock.yaml']).libraries, 'all');
 });
 
-test('a domain library is narrowed like a utility; agent-contract and an unknown package still run everything', () => {
+test('a domain library is narrowed like a utility; an unknown package still runs everything', () => {
   const domainTest = select(['packages/navigation/src/sidebar-fold.test.ts']);
   assert.deepEqual(domainTest.jobs, server);
   assert.deepEqual(domainTest.vitest, []);
@@ -72,9 +147,48 @@ test('a domain library is narrowed like a utility; agent-contract and an unknown
   assert.deepEqual(domainSource.vitest, ['run']);
   assert.equal(domainSource.libraries, 'affected');
 
-  assert.equal(select(['packages/agent-contract/src/core/menu.ts']).libraries, 'all');
   assert.equal(select(['packages/navigationx/src/a.ts']).libraries, 'all');
   assert.equal(select(['packages/navigation/package.json']).libraries, 'all');
+});
+
+test('an agent-contract source runs the server tests that import it, and every job that uses it', () => {
+  const path = 'packages/agent-contract/src/core/menu.ts';
+  const edited = select([path]);
+  assert.deepEqual(edited.jobs, [...server, ...ui]);
+  assert.deepEqual(edited.vitest.slice(0, 3), ['related', '--run', '../' + path]);
+  assert.ok(edited.vitest.includes('src/held/one-way.test.ts'));
+  assert.equal(edited.libraries, 'affected');
+  assert.equal(edited.pages, true);
+
+  // Gone, it cannot be related: what imported it changed too, and is.
+  const removed = select([{ path, status: 'D' }, 'server/src/git.ts']);
+  assert.ok(!removed.vitest.includes('../' + path));
+  assert.ok(removed.vitest.includes('src/git.ts'));
+
+  const ownTest = select(['packages/agent-contract/src/core/details.test.ts']);
+  assert.deepEqual(ownTest.jobs, server);
+  assert.deepEqual(ownTest.vitest, []);
+  assert.equal(ownTest.libraries, 'affected');
+});
+
+test('every source the app job’s tests reach by import also runs the app job', () => {
+  const seen = new Set();
+  const queue = JSON.parse(readFileSync('app/package.json', 'utf8')).scripts.test.split(' ')
+    .filter(word => word.endsWith('.test.mjs')).map(file => posix.join('app', file));
+  while (queue.length) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    // Node drops a type import before it runs the file.
+    const text = readFileSync(file, 'utf8').replace(/^(import|export) type [^;]*;/gm, '');
+    for (const [, name] of text.matchAll(/(?:from\s*|import\s*\(?\s*)['"](\.[^'"]+)['"]/g)) {
+      const next = posix.join(posix.dirname(file), name);
+      if (existsSync(next)) queue.push(next);
+    }
+  }
+  const outside = [...seen].filter(file => /^(server|packages)\//.test(file));
+  assert.ok(outside.includes('packages/agent-contract/src/computers/node-service.ts'));
+  for (const file of outside) assert.ok(select([file]).jobs.includes('test-app'), file);
 });
 
 test('provider source edits run affected package tests and that provider’s server integrations', () => {
@@ -84,12 +198,12 @@ test('provider source edits run affected package tests and that provider’s ser
   assert.equal(result.libraries, 'affected');
   assert.deepEqual(result.vitest.slice(0, 3), ['related', '--run', '../' + path]);
   assert.ok(result.vitest.includes('src/agents/opencode/v2/adapter.test.ts'));
-  assert.ok(result.vitest.slice(3).every(file => file.startsWith('src/agents/opencode/')));
+  assert.ok(result.vitest.slice(3).every(file => file.startsWith('src/agents/opencode/') || file === 'src/background/commands-one-way.test.ts'));
 });
 
 test('an unclassified or shared input anywhere forces full verification', () => {
-  for (const path of ['server/src/shared/model.ts', 'server/src/agents/claude/fixtures/a.ts',
-    'server/src/test-temp.ts', 'server/vitest.config.ts', 'server/src/jobs/service.ts',
+  for (const path of ['packages/agent-contract/package.json', 'server/src/agents/claude/fixtures/a.ts',
+    'server/src/test-temp.ts', 'server/vitest.config.ts', 'server/scripts/connect-drive.ts',
     'ui/vite.config.ts', 'pnpm-lock.yaml', 'whats-new/notes.md', 'scripts/ci/checks.mjs', 'unknown']) {
     const result = select(['ui/src/store.ts', path]);
     assert.deepEqual(result.jobs, all);
@@ -118,15 +232,61 @@ test('a merge request into a release line always runs all checks, and only a rel
   }
 });
 
-test('two server parts share the whole suite; a narrowed selection stays in the first', () => {
-  const part = (chosen, index, total = 2) => serverPart(chosen, { CI_NODE_INDEX: String(index), CI_NODE_TOTAL: String(total) });
+const FILES = Array.from({ length: 40 }, (_, i) => `src/${i}.test.ts`);
+const recorded = (files, steps = {}, pages = {}) => ({ files: new Map(Object.entries(files)), steps: new Map(Object.entries(steps)),
+  pages: new Map(Object.entries(pages)), atOnce: 10 });
+const env = (index, total) => ({ CI_NODE_INDEX: String(index), CI_NODE_TOTAL: String(total) });
+const everyPart = (total, make) => Array.from({ length: total }, (_, i) => make(env(i + 1, total)));
+
+test('without recorded times two server parts share the whole suite; and related tests; named tests stay in the first', () => {
+  const part = (chosen, given) => {
+    const { vitest, libraries } = serverPart(chosen, given, null, FILES);
+    return { vitest, libraries };
+  };
   const whole = plan({ CI_PIPELINE_SOURCE: 'push' });
-  assert.deepEqual(part(whole, 1), { vitest: ['run', '--shard=1/2'], libraries: 'all' });
-  assert.deepEqual(part(whole, 2), { vitest: ['run', '--shard=2/2'], libraries: 'none' });
-  assert.deepEqual(serverPart(whole, {}), { vitest: ['run'], libraries: 'all' });
+  const idle = { vitest: [], libraries: 'none' };
+  assert.deepEqual(everyPart(4, given => part(whole, given)),
+    [{ vitest: ['run', '--shard=1/2'], libraries: 'all' }, { vitest: ['run', '--shard=2/2'], libraries: 'none' }, idle, idle]);
+  assert.deepEqual(part(whole, {}), { vitest: ['run'], libraries: 'all' });
   const narrow = { vitest: ['run', 'src/a.test.ts'], libraries: 'affected' };
-  assert.deepEqual(part(narrow, 1), narrow);
-  assert.deepEqual(part(narrow, 2), { vitest: [], libraries: 'none' });
+  assert.deepEqual(everyPart(3, given => part(narrow, given)), [narrow, idle, idle]);
+  const related = { vitest: ['related', '--run', 'src/a.ts'], libraries: 'affected' };
+  assert.deepEqual(everyPart(3, given => part(related, given)), [
+    { vitest: [...related.vitest, '--shard=1/2'], libraries: 'affected' }, { vitest: [...related.vitest, '--shard=2/2'], libraries: 'none' }, idle]);
+  assert.deepEqual(part(related, {}), related);
+});
+
+test('with recorded times as many server parts run as the work needs, whatever was chosen', () => {
+  const parts = (chosen, seconds, steps) => everyPart(4, given =>
+    serverPart(chosen, given, recorded(Object.fromEntries(FILES.map(file => [file, seconds])), steps), FILES).vitest);
+  const whole = { vitest: ['run'], libraries: 'all' };
+  assert.deepEqual(parts(whole, 10), [['run'], [], [], []]);
+  assert.deepEqual(parts(whole, 40), [['run', '--shard=1/2'], ['run', '--shard=2/2'], [], []]);
+  assert.deepEqual(parts(whole, 60), [1, 2, 3].map(i => ['run', `--shard=${i}/3`]).concat([[]]));
+  // The libraries' tests take their time in the first part.
+  assert.equal(parts(whole, 24, { libraries: 80 }).filter(args => args.length).length, 2);
+  const three = { vitest: ['run', ...FILES.slice(0, 3)], libraries: 'none' };
+  assert.deepEqual(parts(three, 90), [three.vitest, [], [], []]);
+  // Vitest finds the files of `related`, so their number is not known: always two parts.
+  const related = { vitest: ['related', '--run', FILES[0]], libraries: 'none' };
+  assert.deepEqual(parts(related, 500), [[...related.vitest, '--shard=1/2'], [...related.vitest, '--shard=2/2'], [], []]);
+});
+
+test('the UI and browser parts hold every test file there is exactly once, with recorded times and without', () => {
+  for (const suite of ['ui', 'browser']) {
+    const files = testFiles()[suite];
+    assert.ok(files.length > 5);
+    const varied = recorded(Object.fromEntries(files.slice(2).map((file, i) => [file, (i * 37) % 90])), { 'browser-contract': 19 },
+      Object.fromEntries(PAGES.map(page => [page, 30])));
+    for (const times of [null, varied]) {
+      for (const total of [1, 2, 4]) {
+        const parts = everyPart(total, given => uiPart(suite, { pages: true }, given, times));
+        assert.deepEqual(parts.flatMap(part => part.files).toSorted(), files);
+        assert.equal(parts.filter(part => part.contract).length, suite === 'browser' ? 1 : 0);
+        assert.ok(parts.every(part => part.files.length || !part.contract), 'an idle part stops before the browser tools');
+      }
+    }
+  }
 });
 
 test('compare the complete MR, including version edits, moves and unavailable history', t => {
@@ -145,13 +305,18 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   manifest({ version: '1.0.0' });
   const base = commit();
   const script = fileURLToPath(new URL('./checks.mjs', import.meta.url));
-  function decision(head, job, from = base, target = 'main') {
+  writeFileSync(join(cwd, '.git/info/exclude'), 'chosen-checks.json');
+  /** What a job prints. The pipeline chooses first, in a checkout that may lack the history (`chosenFrom`) the job's has. */
+  function decision(head, job, from = base, target = 'main', chosenFrom = from) {
     const [, CI_NODE_INDEX = '1', CI_NODE_TOTAL = '1'] = job.match(/ (\d+)\/(\d+)$/) ?? [];
     const env = { ...process.env, CI_NODE_INDEX, CI_NODE_TOTAL, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
       CI_MERGE_REQUEST_DIFF_BASE_SHA: from, CI_COMMIT_SHA: head, CI_JOB_MANUAL: 'false',
       CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'example', KESTREL_FULL_CI: '', CI_MERGE_REQUEST_LABELS: '',
-      CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target };
-    return execFileSync(process.execPath, [script], { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim();
+      // The pipeline these tests run in may have loaded recorded times; without its date they are not used.
+      CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target, CI_PIPELINE_CREATED_AT: '' };
+    const node = (args, vars) => execFileSync(process.execPath, [script, ...args], { cwd, env: { ...env, ...vars }, encoding: 'utf8', stdio: 'pipe' }).trim();
+    node(['--choose'], { CI_MERGE_REQUEST_DIFF_BASE_SHA: chosenFrom });
+    return node([]);
   }
   manifest({ version: '1.0.1-beta.1' });
   const bump = commit();
@@ -172,7 +337,31 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   assert.equal(decision(mixed, 'test-server 1/2'), 'run');
   assert.equal(decision(mixed, 'test-server 2/2'), 'skip');
   renameSync(join(cwd, 'ui/src/a.ts'), join(cwd, 'ui/src/b.ts'));
-  assert.equal(decision(commit(), 'typecheck-server', mixed), 'run');
+  const moved = commit();
+  // Moved at the top of ui/src: the interface's checks and the layout, and still none of the server's types.
+  assert.equal(decision(moved, 'test-ui', mixed), 'run');
+  assert.equal(decision(moved, 'test-app', mixed), 'run');
+  assert.equal(decision(moved, 'typecheck-server', mixed), 'skip');
+  chmodSync(join(cwd, 'ui/src/b.ts'), 0o755);
+  assert.equal(decision(commit(), 'typecheck-server', moved), 'run');
+  mkdirSync(join(cwd, 'server/src/jobs'), { recursive: true });
+  writeFileSync(join(cwd, 'server/src/jobs/a.ts'), '');
+  const served = commit();
+  const before = git('rev-parse', `${served}~1`);
+  assert.equal(decision(served, 'test-server 2/2', before), 'run');
+  assert.equal(decision(served, 'test-browser 1/2', before), 'run');
+  assert.equal(decision(served, 'test-browser 2/2', before), 'skip');
+  assert.equal(decision(served, 'test-ui', before), 'skip');
+  // Every part follows the one choice, whatever its own checkout would have said: with the base missing where it was
+  // made everything runs, so the last part checks the browser tools and knows it.
+  writeFileSync(join(cwd, 'server/src/browser-contract.test.ts'), '');
+  const contract = commit();
+  assert.deepEqual([1, 2, 3].map(i => decision(contract, `test-browser ${i}/3`, served)), ['run', 'skip', 'skip']);
+  assert.deepEqual([1, 2, 3].map(i => decision(contract, `test-browser ${i}/3`, served, 'main', '1'.repeat(40))), ['run', 'run', 'skip']);
+  assert.deepEqual([1, 2, 3].map(i => decision(contract, `test-browser ${i}/3`, '1'.repeat(40), 'main', served)), ['run', 'skip', 'skip']);
+  rmSync(join(cwd, 'chosen-checks.json'));
+  assert.throws(() => execFileSync(process.execPath, [script], { cwd, env: { ...process.env, CI_JOB_NAME: 'test-browser 1/3' }, stdio: 'pipe' }),
+    /choose-checks job makes/);
   manifest({ version: '1.0.1', dependencies: {} });
   assert.equal(decision(commit(), 'typecheck-server'), 'run');
 });
