@@ -4,7 +4,7 @@
 import type { CombineAside, Followup, FollowupPlan, PlanCombine } from '@kestrel/agent-contract/core';
 import type { SessionRequest } from './followup-plan-needs.ts';
 import { boxesOf, layoutOf, type PlanFacts } from './followup-plan.ts';
-import { combineStand, doerOf, standingCombines, workToCombine, type CombineStand } from './followup-run-combine.ts';
+import { combineStand, doerOf, isCombineChecked, standingCombines, workToCombine, type CombineStand } from './followup-run-combine.ts';
 import { isComplete, scopesOf } from './followup-run-events.ts';
 import { policyInForce } from './followup-run-policy.ts';
 
@@ -51,8 +51,9 @@ const ownRequest = (session: string, facts: PlanFacts): SessionRequest | null =>
 const keysOf = (parts: readonly { items: readonly string[] }[]): string[] => [...new Set(parts.flatMap((p) => p.items))];
 const sessionsOf = (parts: readonly { session: string }[]): string[] => [...new Set(parts.map((p) => p.session))];
 
-function combined(combine: PlanCombine, facts: PlanFacts): RunWork[] {
-  const { stand, request } = combineStand(combine, facts);
+function combined(plan: FollowupPlan, list: Followup, combine: PlanCombine, facts: PlanFacts): RunWork[] {
+  const { stand: at, request } = combineStand(combine, facts);
+  const stand = isCombineChecked(plan, list, combine, facts) ? 'combining' : at;
   if (stand === 'gone' || stand === 'nothing') return [];
   const about = combine.parts.length ? combine.parts : combine.blocked ?? [];
   return [{
@@ -83,7 +84,7 @@ export function runWork(plan: FollowupPlan, list: Followup, facts: PlanFacts): R
       .map((d) => ({ ...d, items: d.items.filter((key) => !settled.has(JSON.stringify([d.session, key]))) })).filter((d) => d.items.length);
     return parts.length ? [{ ...none, project, track, stage: 'loose', items: keysOf(parts), sessions: sessionsOf(parts), request: null, complete: isComplete(boxes, facts) }] : [];
   });
-  return [...Object.values(plan.combines ?? {}).sort((a, b) => a.at - b.at).flatMap((c) => combined(c, facts)), ...own, ...loose];
+  return [...Object.values(plan.combines ?? {}).sort((a, b) => a.at - b.at).flatMap((c) => combined(plan, list, c, facts)), ...own, ...loose];
 }
 
 /** What became of each item of the list, by key. */

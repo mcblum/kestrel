@@ -12,12 +12,12 @@
 // - Refused: the try keeps the reason, the box is stopped and so is what waits for it, until the user tries again.
 import { randomUUID } from 'node:crypto';
 import { nextRunner } from '@kestrel/agent-contract';
-import { Refused, type Agent, type FollowupPlan, type PlanBox, type PlanWork, type Project } from '@kestrel/agent-contract/core';
+import { Refused, statusOf, type Agent, type FollowupPlan, type PlanBox, type PlanWork, type Project, type SessionView } from '@kestrel/agent-contract/core';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import { remoteStartRun, startMayHaveHappened } from '@kestrel/agent-contract/delegation';
 import { sessionRequestProblem } from '@kestrel/agent-contract/factories';
 import { AGENT_TITLE_MAX, checkAgentTitle } from '@kestrel/agent-host/shared/agent-title';
-import { blockersOf, boxesOf, boxesToStart, boxPrompt, boxRequest, computersFor, itemsToStart, layoutOf, nextDayAt, type EarlierWork, type FollowupRow, type LaidBox, type LaidItem, type PlanFacts, type PlanLayout } from '@kestrel/factories';
+import { blockersOf, boxesOf, boxesToStart, boxPrompt, boxRequest, computersFor, itemsToStart, layoutOf, nextDayAt, startedByWork, troubleshoots, workNote, type EarlierWork, type FailedTry, type FollowupRow, type LaidBox, type LaidItem, type PlanFacts, type PlanLayout } from '@kestrel/factories';
 import { Runner } from '../background/runner.ts';
 import type { PickedRun } from '../delegation.ts';
 import type { SessionRuntime } from '../runtime.ts';
@@ -319,7 +319,7 @@ export class PlanEngine {
     const { agent, picked } = await this.runsOn(box, project, machine?.id ?? null);
     const folder = await this.folder(row, box, machine);
     const start = this.runtime.delegation.startPlanned(row.runSessionId!, {
-      id: work.id, title: this.title(box.name), brief: boxPrompt(row, box, t.items, { ...(await this.told(t)), elsewhere: machine !== null }), project, machine, agent, picked,
+      id: work.id, title: this.title(troubleshoots(box.work, work.id) ? `Troubleshoot: ${box.name}` : box.name), brief: boxPrompt(row, box, t.items, { ...(await this.told(t)), elsewhere: machine !== null }), project, machine, agent, picked,
       ...(folder ? { folder } : {}),
       // Its work goes into a pull request to the base, so it holds nothing else the project's checkout is on.
       ...(row.plan?.policy ? { fromBase: true as const } : {}),
@@ -370,10 +370,11 @@ export class PlanEngine {
   }
 
   /** What the session is told of the work it builds on, and of an earlier try at its own. */
-  private async told({ row, box, items, work }: Try): Promise<{ earlier: EarlierWork[]; before: string | null }> {
-    const { layout } = await this.now(row.id);
+  private async told({ row, box, items, work }: Try): Promise<{ earlier: EarlierWork[]; before: string | null; failed: FailedTry | null }> {
+    const { layout, facts } = await this.now(row.id);
     const view = await this.workspace.view();
-    const branch = (id: string) => [...view.sessions, ...view.archived.sessions].find((s) => s.id === id)?.branch ?? undefined;
+    const sessionOf = (id: string) => [...view.sessions, ...view.archived.sessions].find((s) => s.id === id);
+    const branch = (id: string) => sessionOf(id)?.branch ?? undefined;
     const track = layout.tracks.find((t) => t.boxes.some((b) => b.id === box.id));
     const above = track?.boxes.slice(0, track.boxes.findIndex((b) => b.id === box.id)) ?? [];
     const needs = new Set(items.flatMap((i) => i.needs.map((n) => n.key)));
@@ -384,7 +385,21 @@ export class PlanEngine {
       return { name: b.name, ...(by ? { session: by.id } : {}), ...(at ? { branch: at } : {}), ...(on ? { computer: on } : {}) };
     });
     const before = [...box.work].reverse().find((w) => w.over && w.kind === 'session' && w.state === 'started' && w.id !== work.id)?.id ?? null;
-    return { earlier, before };
+    const failed = troubleshoots(box.work, work.id);
+    return { earlier, before, failed: failed && (await this.failure(failed, box, facts, sessionOf(failed.id))) };
+  }
+
+  /** What there is of a failed try for whoever looks into it: why, and where it ran. */
+  private async failure(work: PlanWork, box: LaidBox, facts: PlanFacts, session: SessionView | undefined): Promise<FailedTry> {
+    const { runs } = await this.runtime.workflows.view();
+    const workflowRuns = startedByWork(work, box.factory, { runs, workstreams: [] }).flatMap((s) => (s.kind === 'workflow' ? [{ workflow: s.workflow, name: s.name, run: s.run }] : []));
+    const at = session?.branch;
+    // One that started and failed later has its reason with the session, not on the plan.
+    const said = session && statusOf(session) === 'failed' ? session.note : null;
+    return {
+      why: said ?? work.why ?? (work.kind === 'session' ? workNote(work, facts) : null), ...(workflowRuns.length ? { workflowRuns } : {}),
+      ...(work.kind === 'session' ? { session: work.id, ...(at ? { branch: at } : {}) } : { ...(box.factory ? { factory: box.factory } : {}), ...(work.arrival ? { request: work.arrival } : {}) }),
+    };
   }
 
   /** Asks the factory; answers where the request is found there. */

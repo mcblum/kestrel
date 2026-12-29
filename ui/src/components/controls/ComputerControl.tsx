@@ -31,13 +31,15 @@ interface Props {
   value: string | null;
   others: readonly Machine[];
   onChange: (machine: string | null) => void;
+  /** Drawn as a field of a form instead of a pill. */
+  field?: boolean;
 }
 
-export function ComputerControl({ value, others, onChange }: Props) {
+export function ComputerControl({ value, others, onChange, field }: Props) {
   const [asked, setAsked] = useState(0);
   const status = useComputerOffers(others.map((m) => m.id), String(asked));
   const name = value === null ? thisComputerName() : (others.find((m) => m.id === value)?.name ?? 'Another computer');
-  return <Pill name={name} label={`Runs on ${name}`} title={`Computer: ${name}. Where the session runs`} items={menuItems(computerOptions(thisComputerName(), others, status), value)}
+  return <Pill name={name} label={`Runs on ${name}`} title={`Computer: ${name}. Where the session runs`} items={menuItems(computerOptions(thisComputerName(), others, status), value)} field={field}
     onOpen={() => setAsked((n) => n + 1)} onPick={(item) => {
       const next = item.id === '' ? null : item.id;
       if (next !== value) onChange(next);
@@ -132,7 +134,7 @@ function Pill({ name, label, title, items, many, field, onOpen, onPick }: PillPr
     if (menuOpenFrom(button.current)) contextMenu.replace(JSON.parse(shown) as MenuItem[]);
   }, [shown]);
   return (
-    <span className={many ? (field ? 'ctl-field' : 'ctl') : 'ctl ctl-computer'}>
+    <span className={field ? 'ctl-field' : many ? 'ctl' : 'ctl ctl-computer'}>
       <button
         ref={button}
         type="button"

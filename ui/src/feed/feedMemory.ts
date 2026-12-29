@@ -3,7 +3,7 @@
 // decides that something is done: the server's row does (navigation feed.ts), and a receipt whose post still waits after
 // `RECEIPT_TRUST_MS` gives way to it. Errors and what is open are the page's own and are not stored.
 import { useMemo, useSyncExternalStore } from 'react';
-import { occurrenceOf, type FeedKind, type FeedPost } from '@kestrel/navigation';
+import { asFeedOrder, occurrenceOf, type FeedKind, type FeedOrder, type FeedPost } from '@kestrel/navigation';
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import type { Draft } from '../components/cardAnswers.ts';
 import { readCardSetting, saveCardSetting, useCardSetting } from '../cardMinimized.ts';
@@ -72,6 +72,12 @@ export function useReceipts(): readonly Receipt[] {
   const raw = useCardSetting(RECEIPTS, '[]');
   return useMemo(() => parseList(raw, isReceipt), [raw]);
 }
+
+// ---- the order of the posts, kept for the account in this browser -------------------------------------------------------
+
+const ORDER = 'feed.order';
+export const useFeedOrder = (): FeedOrder => asFeedOrder(useCardSetting(ORDER, ''));
+export const saveFeedOrder = (order: FeedOrder): void => saveCardSetting(ORDER, order);
 
 // ---- why an answer was not taken, by post ------------------------------------------------------------------------------
 

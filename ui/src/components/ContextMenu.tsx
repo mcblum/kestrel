@@ -106,6 +106,10 @@ function MenuList({ items, menu, depth = 0, side, keyboard = true, back }: ListP
       contextMenu.close();
       return menu.onSplit();
     }
+    if (menu.onRename && item.action?.type.startsWith('rename')) {
+      contextMenu.close();
+      return menu.onRename();
+    }
     if (menu.onPick) {
       // A switch flips in place; the opener replaces the items. Anything else is a choice: close.
       if (!item.toggle) contextMenu.close();

@@ -14,9 +14,10 @@ const plan: FollowupPlan = {
   },
   places: { k1: { box: 'b1', at: 0 }, 'wf~a|b/ü': { box: 'b2', at: 1 } }, picks: { k1: 'go', 'wf~a|b/ü': 'off' },
   needs: { k1: [{ key: 'wf~a|b/ü', why: 'Needs it', waived: true }] }, dates: { k1: '2027-01-12' },
-  work: { b1: [{ id: 's9', kind: 'session', items: ['k1'], at: 7, machine: 'm1', state: 'refused', why: 'No room', over: true }, { id: 'a1', kind: 'request', items: ['k1'], at: 8, state: 'started', asked: 'Which?', arrival: 'r9' }] },
+  work: { b1: [{ id: 's9', kind: 'session', items: ['k1'], at: 7, machine: 'm1', state: 'refused', why: 'No room', over: true, troubleshoot: true }, { id: 'a1', kind: 'request', items: ['k1'], at: 8, state: 'started', asked: 'Which?', arrival: 'r9' }] },
   computers: ['m2', 'm3'], holds: { b1: 'It is asleep.' },
   orchestrators: { t1: { id: 'o1', at: 3, state: 'started' }, t2: { id: 'o2', at: 4, state: 'refused', why: 'No room.' } },
+  checks: { s9: { n: 2, left: 1, state: 'asked' } },
   instructions: { text: 'Merge when green.', from: 'default' },
   policy: { orchestrators: 'track', combine: 'track', review: false, open: true, autopilot: true, merge: true, because: { merge: 'authority to merge' }, notes: ['Unclear.'], granted: 9 },
   combines: {

@@ -17,18 +17,19 @@
 //   f|<id>|p:r:text               how the user wants the run to go, kept as it was
 //   f|<id>|p:g:<session>          finished work brought together by that session
 //   f|<id>|p:o:<track>            the orchestrator a track has of its own
+//   f|<id>|p:k:<session>          the orchestrator's check-ins on that session
 //   f|<id>|p:m:<item key>:<attempt>  { id, at, session? }: one start of it by the user, which holds it (written apart from the plan)
 //
 // The last part never holds a `|`, which is how a Kestrel from before plans files a field under its followup
 // (`followupOfField`): it carries these along, sends them on and drops them with the followup, without knowing them.
 // Pure.
-import { PLAN_DOERS, RUN_AUTHORITIES, type RunInstructions, type RunPolicy, type ByHand, type CombineAside, type CombinePart, type FollowupPlan, type PlanBox, type PlanCombine, type PlanNeed, type PlanPick, type PlanState, type PlanWork, type TrackOrchestrator } from '@kestrel/agent-contract/core';
+import { PLAN_DOERS, RUN_AUTHORITIES, type RunInstructions, type RunPolicy, type ByHand, type CombineAside, type CombinePart, type FollowupPlan, type PlanBox, type PlanCheck, type PlanCombine, type PlanNeed, type PlanPick, type PlanState, type PlanWork, type TrackOrchestrator } from '@kestrel/agent-contract/core';
 import { stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
 import { isSelectableAgent } from '@kestrel/agent-contract/core';
 
 const planField = (id: string): string => `f|${id}|plan`;
 const partPrefix = (id: string): string => `f|${id}|p:`;
-type Part = 't' | 'l' | 'b' | 'i' | 's' | 'n' | 'd' | 'w' | 'c' | 'h' | 'm' | 'r' | 'g' | 'o';
+type Part = 't' | 'l' | 'b' | 'i' | 's' | 'n' | 'd' | 'w' | 'c' | 'h' | 'm' | 'r' | 'g' | 'o' | 'k';
 /** The one key of a part that is the whole plan's. */
 const ALL = 'all';
 const POLICY = 'policy';
@@ -63,7 +64,7 @@ const asWork = (raw: unknown): PlanWork[] => (Array.isArray(raw) ? raw : []).fla
   if (!o || typeof o.id !== 'string' || (o.kind !== 'session' && o.kind !== 'request') || typeof o.at !== 'number' || !WORK_STATES.includes(o.state)) return [];
   return [{
     id: o.id, kind: o.kind, items: strings(o.items), at: o.at, state: o.state as PlanWork['state'],
-    ...(typeof o.machine === 'string' ? { machine: o.machine } : {}), ...(typeof o.why === 'string' ? { why: o.why } : {}), ...(typeof o.asked === 'string' ? { asked: o.asked } : {}), ...(typeof o.arrival === 'string' ? { arrival: o.arrival } : {}), ...(o.over === true ? { over: true as const } : {}),
+    ...(typeof o.machine === 'string' ? { machine: o.machine } : {}), ...(typeof o.why === 'string' ? { why: o.why } : {}), ...(typeof o.asked === 'string' ? { asked: o.asked } : {}), ...(typeof o.arrival === 'string' ? { arrival: o.arrival } : {}), ...(o.over === true ? { over: true as const } : {}), ...(o.troubleshoot === true ? { troubleshoot: true as const } : {}),
   }];
 });
 
@@ -83,6 +84,11 @@ const LEAD_STATES: readonly unknown[] = ['starting', 'started', 'refused'] satis
 const asLead = (raw: unknown): TrackOrchestrator | null => {
   const o = object(raw);
   return typeof o?.id === 'string' && typeof o.at === 'number' && LEAD_STATES.includes(o.state) ? { id: o.id, at: o.at, state: o.state as TrackOrchestrator['state'], ...(typeof o.why === 'string' ? { why: o.why } : {}) } : null;
+};
+const CHECK_STATES: readonly unknown[] = ['watched', 'asked', 'over'] satisfies PlanCheck['state'][];
+const asCheck = (raw: unknown): PlanCheck | null => {
+  const o = object(raw);
+  return typeof o?.n === 'number' && typeof o.left === 'number' && CHECK_STATES.includes(o.state) ? { n: o.n, left: o.left, state: o.state as PlanCheck['state'] } : null;
 };
 const asInstructions = (raw: unknown): RunInstructions | null => {
   const o = object(raw);
@@ -110,7 +116,7 @@ function asCombine(id: string, raw: unknown): PlanCombine | null {
 function planPart(key: string): { id: string; part: Part; key: string } | null {
   if (!key.startsWith('f|')) return null;
   const end = key.lastIndexOf('|');
-  const m = /^p:([tlbisndwchmrgo]):(.+)$/.exec(key.slice(end + 1));
+  const m = /^p:([tlbisndwchmrgok]):(.+)$/.exec(key.slice(end + 1));
   if (!m) return null;
   try {
     return { id: key.slice(2, end), part: m[1] as Part, key: decodeURIComponent(m[2]!) };
@@ -145,6 +151,7 @@ export function plansOf(book: Fields): Map<string, FollowupPlan> {
     else if (part.part === 'm') { const [hold, item] = [asByHand(value), heldItem(part.key)]; if (hold && item !== null) plan.byHand = { ...plan.byHand, [item]: [...(plan.byHand?.[item] ?? []), hold] }; }
     else if (part.part === 'g') { const combine = asCombine(part.key, value); if (combine) plan.combines = { ...plan.combines, [part.key]: combine }; }
     else if (part.part === 'o') { const lead = asLead(value); if (lead) plan.orchestrators = { ...plan.orchestrators, [part.key]: lead }; }
+    else if (part.part === 'k') { const check = asCheck(value); if (check) plan.checks = { ...plan.checks, [part.key]: check }; }
     else if (part.part === 'r' && part.key === TEXT) { const said = asInstructions(value); if (said) plan.instructions = said; }
     else if (part.part === 'r') { const policy = part.key === POLICY ? asPolicy(value) : null; if (policy) plan.policy = policy; }
     else plan.work[part.key] = asWork(value);
@@ -170,6 +177,7 @@ function fieldsOfPlan(id: string, plan: FollowupPlan | null): Record<string, Fie
   if (plan.computers?.length) out[partField(id, 'c', ALL)] = [...plan.computers];
   for (const [key, why] of Object.entries(plan.holds ?? {})) out[partField(id, 'h', key)] = why;
   for (const [key, lead] of Object.entries(plan.orchestrators ?? {})) out[partField(id, 'o', key)] = { ...lead };
+  for (const [key, check] of Object.entries(plan.checks ?? {})) out[partField(id, 'k', key)] = { ...check };
   if (plan.instructions) out[partField(id, 'r', TEXT)] = { ...plan.instructions };
   if (plan.policy) out[partField(id, 'r', POLICY)] = { ...plan.policy } as FieldValue;
   for (const [key, { id: _id, ...combine }] of Object.entries(plan.combines ?? {})) out[partField(id, 'g', key)] = { ...combine } as unknown as FieldValue;

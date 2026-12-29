@@ -2,18 +2,21 @@ import { CalendarClock, Factory, FileText, Files } from 'lucide-react';
 import type { Sourced } from '@kestrel/agent-contract/core';
 import type { ArtifactLibrary } from '@kestrel/artifacts';
 import { LIBRARY_PATH } from '../artifacts/library.ts';
-import { memo, useEffect, useRef, useState, type DragEvent } from 'react';
+import { memo, useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Columns2, Code, Eye, GitPullRequest, Import, LayoutDashboard, Plus, Rows3, Sparkles, Tag, Ticket, Waypoints, X } from 'lucide-react';
 import { MAX_TABS, type TabsState, type Tab } from '@kestrel/agent-contract/sidebar';
 import { openNewSession } from '../commands.ts';
 import { useRowDot } from './useRowDot.ts';
-import { drafts, useApp } from '../store.ts';
+import { actions, drafts, useApp } from '../store.ts';
 import { tabActions } from '../tabsStore.ts';
-import { destinationOf } from '../splitNavigation.ts';
-import { opener, tabRoute } from '../route.ts';
+import { destinationOf, splitItem } from '../splitNavigation.ts';
+import { opener, tabRoute, wantsNewTab } from '../route.ts';
 import { viewTitle } from '../pages/viewTitle.ts';
 import { tabMenuRow } from '@kestrel/navigation';
+import { contextMenu } from '../menuState.ts';
 import { openRowMenu } from './sidebarMenuTarget.ts';
+import { RenameInput } from './SidebarRename.tsx';
+import { tabName, tabRenameKey } from './tabRename.ts';
 import { isTypedText } from '../typed-text.ts';
 
 const tabMime = (side: string) => 'application/x-kestrel-tab-' + side;
@@ -33,6 +36,9 @@ const TabButton = memo(function TabButton({ tab, index, active, pinned, side }: 
     return held?.state === 'ready' ? held.value.artifacts.find((r) => r.id === artifactId)?.name : undefined;
   });
   const title = jobName ? (route?.view.kind === 'jobs' && route.view.edit ? `Edit ${jobName}` : jobName) : artifactName && route?.view.kind === 'artifact' ? (route.view.rename ? `Rename ${artifactName}` : artifactName) : route ? viewTitle(route.view, workspace) : tab.kind === 'new' ? 'New session' : (session?.title ?? 'Session');
+  const name = tabName(tab, route?.view ?? null, workspace, { session, artifact: artifactId && artifactName ? { id: artifactId, name: artifactName } : undefined });
+  const renaming = useApp((s) => s.renaming === tabRenameKey(tab.id)) && name !== null;
+  const rename = name ? () => actions.startRename(tabRenameKey(tab.id)) : undefined;
   const row = useRowDot(session);
   // Nothing new to read: a faint ring holds the dot's place, so the title never shifts.
   const dot = row.className === 'none' ? { className: 'read', label: 'Nothing new' } : row;
@@ -55,6 +61,8 @@ const TabButton = memo(function TabButton({ tab, index, active, pinned, side }: 
   };
   const accepts = (e: DragEvent) => !pinned && e.dataTransfer.types.includes(tabMime(side));
 
+  const Main = renaming ? 'div' : 'button';
+
   return (
     <div
       ref={ref}
@@ -62,7 +70,7 @@ const TabButton = memo(function TabButton({ tab, index, active, pinned, side }: 
       role="tab"
       aria-selected={active}
       onContextMenuCapture={handlers.onContextMenuCapture}
-      draggable={!pinned}
+      draggable={!pinned && !renaming}
       onDragStart={onDragStart}
       onDragOver={(e) => {
         if (!accepts(e)) return;
@@ -79,16 +87,20 @@ const TabButton = memo(function TabButton({ tab, index, active, pinned, side }: 
       // A right-click opens the menu of what the tab holds, the same as its sidebar row's (shared/tab-menu.ts).
       onContextMenu={(e) => {
         const row = tabMenuRow(tab, route?.view ?? null);
-        if (!row || isTypedText(e.target)) return;
+        if ((!row && !rename) || isTypedText(e.target)) return;
         e.preventDefault();
-        openRowMenu(row.kind, row.id, { x: e.clientX, y: e.clientY, open: destinationOf(e) });
+        const open = destinationOf(e);
+        // An artifact has no sidebar row: its tab's menu is its own.
+        if (!row) return contextMenu.open(e.clientX, e.clientY, [...(open ? [splitItem()] : []), { id: 'rename', label: 'Rename' }], { ...(open ? { onSplit: () => tabActions.openInSplit(open) } : {}), onPick: rename });
+        openRowMenu(row.kind, row.id, { x: e.clientX, y: e.clientY, open, rename });
       }}
     >
-      <button className="tab-main" tabIndex={active ? 0 : -1} onClick={handlers.onClick} title={title}>
+      {/* A double-click renames, as on a sidebar row. While it is renamed the tab is no button: the box has the keys. */}
+      <Main className="tab-main" {...(renaming ? {} : { tabIndex: active ? 0 : -1, onClick: handlers.onClick, onDoubleClick: (e: MouseEvent) => !wantsNewTab(e) && rename?.(), title })}>
         {route ? route.view.kind === 'jobs' ? <CalendarClock aria-hidden /> : route.view.kind === 'artifacts' ? <Files aria-hidden /> : route.view.kind === 'artifact' ? <FileText aria-hidden /> : route.view.kind === 'factories' ? <Factory aria-hidden /> : route.view.kind === 'tag' ? <Tag aria-hidden /> : route.view.kind === 'workstream' ? <Waypoints aria-hidden /> : route.view.kind === 'pull-requests' ? <GitPullRequest aria-hidden /> : route.view.kind === 'code-reviews' || route.view.kind === 'review-request' ? <Eye aria-hidden /> : route.view.kind === 'tickets' || route.view.kind === 'ticket' ? <Ticket aria-hidden /> : route.view.kind === 'code' ? <Code aria-hidden /> : route.view.kind === 'whats-new' ? <Sparkles aria-hidden /> : route.view.kind === 'import' ? <Import aria-hidden /> : route.view.kind === 'feed' ? <Rows3 aria-hidden /> : <LayoutDashboard aria-hidden /> : tab.kind === 'new' ? <Plus aria-hidden /> : <span className={`status-dot ${dot.className}`} aria-label={dot.label || undefined} />}
-        <span className="tab-title">{title}</span>
+        <span className="tab-title">{renaming ? <RenameInput label={name.label} value={name.value} stem={name.stem} onDone={(next) => next !== name.value && void name.save(next)} /> : title}</span>
         {unsent && <span className="tab-unsent" title="Unsent message" />}
-      </button>
+      </Main>
       {!pinned && (
         <button className="tab-close" aria-label={`Close ${title}`} onClick={() => tabActions.close(tab.id)}>
           <X aria-hidden />

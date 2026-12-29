@@ -13,6 +13,7 @@ import { PlanEngine } from './plan-engine.ts';
 import { RunCombiner } from './combiner.ts';
 import { RunOrchestrator } from './orchestrator.ts';
 import { UnaskedCombiner } from './unasked.ts';
+import { PLAN_PERMISSION } from './plan-permission.ts';
 import { FollowupPlans, PLAN_STARTS_ITS_OWN } from './plans.ts';
 import { COMPLETE_ITEM } from './words.ts';
 
@@ -155,7 +156,7 @@ export class FollowupRuns {
     run = { id: runId, ...on, snapshot };
     await this.db.putSetting('followup.run.session.' + run.id, JSON.stringify(run));
     await publish?.(snapshot);
-    await this.runtime.start({ id: run.id, ...reviewer, projectId: null, title: row.title, context, prompt: `Review the followup “${row.title}” and propose a plan.` });
+    await this.runtime.start({ id: run.id, ...reviewer, permission: PLAN_PERMISSION, projectId: null, title: row.title, context, prompt: `Review the followup “${row.title}” and propose a plan.` });
     return { sessionId: run.id };
   }
 
@@ -187,14 +188,14 @@ export class FollowupRuns {
   async reviewIn(row: FollowupRow, context: string): Promise<void> {
     const id = row.runSessionId!;
     if (await this.restored(id)) await this.runtime.reply(id, context, {}, { composed: true });
-    else await this.runtime.start({ id, ...(await this.reviewer(row)), projectId: null, title: row.title, context, prompt: `Review the followup “${row.title}” and propose a plan.` });
+    else await this.runtime.start({ id, ...(await this.reviewer(row)), permission: PLAN_PERMISSION, projectId: null, title: row.title, context, prompt: `Review the followup “${row.title}” and propose a plan.` });
   }
 
   /** Makes sure the session the plan's work is started from is there: every session of the plan is its child. */
   async revive(row: FollowupRow): Promise<void> {
     if (await this.restored(row.runSessionId!)) return;
     await this.runtime.start({
-      id: row.runSessionId!, ...(await this.reviewer(row)), projectId: null, title: row.title, context: PLAN_STARTS_ITS_OWN,
+      id: row.runSessionId!, ...(await this.reviewer(row)), permission: PLAN_PERMISSION, projectId: null, title: row.title, context: PLAN_STARTS_ITS_OWN,
       prompt: `Take up the run of the followup “${row.title}”: its reports come to you. Say that you are ready and end your turn.`,
     });
   }

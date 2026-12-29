@@ -131,6 +131,9 @@
 .kestrel .run-text-setting { display: grid; gap: 12px; }
 .kestrel .run-text-setting .page-section .page-section-header > h2 { font-size: 12px; font-weight: 500; }
 .kestrel .run-text-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.kestrel .run-on { justify-items: start; }
+.kestrel .run-on .ctl-field { width: min(100%, 260px); }
+.kestrel .run-on small { color: var(--s-muted); font-size: 12px; font-weight: 400; }
 
 @container (max-width: 800px) {
   .kestrel .run-work { grid-template-columns: var(--listing-check) minmax(0, 1fr); }

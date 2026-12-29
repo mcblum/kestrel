@@ -137,8 +137,6 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     }}>
     <h2><textarea className="fu-edit-title" rows={1} aria-label="Followup title" placeholder="Followup title" autoFocus={creating} value={title} maxLength={100}
       onChange={e => setTitle(e.target.value)} /></h2>
-    {/* One that can be chosen is in the foot, for a new followup and an existing one alike (Matt, 2026-12-06 and 2026-12-26). */}
-    {!choosesProject && <small className="rc-sub"><ProjectName projectId={row.projectId} /></small>}
     <label className="fu-description-editor">Description
       <textarea rows={2} value={description} maxLength={FOLLOWUP_DESCRIPTION_MAX}
         placeholder="What is this checklist for?" onChange={e => setDescription(e.target.value)} />
@@ -156,7 +154,9 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     </fieldset></section>
     <footer className="fu-origin fu-edit-footer">
       {error && <p role="alert" className="field-error">{error}</p>}
-      <div>{choosesProject && <ProjectField value={projectId} current={creating ? null : row.projectId} busy={busy} onSelect={setProjectId} />}
+      {/* The project is always here, chosen or only named, as it is once saved (Matt, 2026-12-06, 2026-12-26 and 2026-12-29). */}
+      <div>{choosesProject ? <ProjectField value={projectId} current={creating ? null : row.projectId} busy={busy} onSelect={setProjectId} />
+        : <span className="fu-origin-project"><ProjectName projectId={row.projectId} /></span>}
         <button type="button" className="secondary-button small" disabled={busy} onClick={cancel}>Cancel</button>
         <button type="button" className="primary-button small" disabled={busy} onClick={() => void save()}>Save</button></div>
     </footer>

@@ -123,14 +123,14 @@
    what is typed. So the icon, the chevron, the dot, the row's height and every row below stay
    where they were. What says "this is being edited" is a faint fill and a line under the text,
    both drawn inside the box (the name's element clips anything drawn outside it). The Artifacts
-   library renames its folders and files with the same box (ui/src/artifacts/). */
-.kestrel :is(.studio-sidebar, .art-folders) .inline-input {
+   library renames its folders and files with the same box (ui/src/artifacts/), and a workspace tab what it holds. */
+.kestrel :is(.studio-sidebar, .art-folders, .tab-title) .inline-input {
   flex: 0 1 auto; field-sizing: content; box-sizing: content-box; min-width: 3ch; max-width: 100%;
   height: 1lh; margin: 0; padding: 0; border: 0; border-radius: 2px; outline: 0;
   font: inherit; line-height: inherit; letter-spacing: inherit; color: var(--s-ink);
   background: color-mix(in srgb, var(--s-muted) 16%, transparent); box-shadow: inset 0 -1px 0 var(--s-muted);
 }
-.kestrel .studio-sidebar :is(.tree-title, .fold-label, .tree-main) > .inline-input { display: block; }
+.kestrel :is(.studio-sidebar :is(.tree-title, .fold-label, .tree-main), .tab-title) > .inline-input { display: block; }
 /* A group's name while it is renamed: the same box as its button, without the whole-row click target. */
 .kestrel .studio-sidebar .folder-row > .folder-name.renaming { cursor: text; }
 .kestrel .studio-sidebar .folder-row > .folder-name.renaming::after { content: none; }

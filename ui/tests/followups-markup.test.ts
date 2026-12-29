@@ -53,8 +53,19 @@ test('a followup is added from the sidebar: + in its bar, and New followup under
 test('the project is chosen in the foot, for a new followup and an existing one alike', () => {
   const editor = source('followups/EditFollowup.tsx');
   const [body, foot] = editor.split('<footer');
-  assert.match(foot!, /choosesProject && <ProjectField /);
-  assert.doesNotMatch(body!.slice(body!.indexOf('fu-railbody')), /<ProjectField/);
+  assert.match(foot!, /choosesProject \? <ProjectField [\s\S]*: <span className="fu-origin-project"><ProjectName /);
+  assert.doesNotMatch(body!.slice(body!.indexOf('fu-railbody')), /<Project(Field|Name)/);
+  // Saved, it stays there (Matt, 2026-12-29), above the session the list came from.
+  const [shown, origin] = source('followups/PinnedFollowup.tsx').split('<footer className="fu-origin"');
+  assert.doesNotMatch(shown!, /<ProjectName/);
+  assert.match(origin!, /<ProjectName [\s\S]*fu-source-title/);
+});
+
+test('Edit is a split button with Archive in its menu, and an archived followup offers Restore', () => {
+  const card = source('followups/FollowupCard.tsx');
+  assert.match(card, /<SplitButton aria-label=\{`Edit \$\{row\.title\}`\}[\s\S]*label: 'Archive'[\s\S]*>Edit<\/SplitButton>/);
+  assert.match(card, /archiveFollowup\(row, false\)\}>Restore</);
+  assert.doesNotMatch(card, /Ellipsis/);
 });
 
 test('shared checklist rows show current linked session status and navigate outside the checkbox label', () => {

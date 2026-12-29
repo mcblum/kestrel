@@ -46,16 +46,19 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
     <PinnedHeader onClose={() => void pinFollowup(null)} />
     <section className="fu-railbody">
       <h2 className="rc-title"><FollowupPicker current={row} /></h2>
-      <small className="rc-sub"><ProjectName projectId={row.projectId} /></small>
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         menu={actionsOf}
         trailing={(text, menu) => <ItemMenu text={text} menu={menu} />} />
     </section>
     <footer className="fu-origin">
-      {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
-        <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
-      </button>}
+      {/* The project where the editor has it, and under it the session the list came from. */}
+      <div className="fu-origin-lines">
+        <span className="fu-origin-project"><ProjectName projectId={row.projectId} /></span>
+        {row.sessionId && <button type="button" className="fu-source" title={row.sessionTitle} onClick={(e) => openSource(row, wantsNewTab(e))}>
+          <span className="fu-source-title">{row.sessionTitle}</span><ArrowUpRight size={13} aria-hidden />
+        </button>}
+      </div>
       <FollowupActions row={row} />
     </footer>
     </>}

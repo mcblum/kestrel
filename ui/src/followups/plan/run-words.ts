@@ -31,11 +31,12 @@ export function runLine(layout: PlanLayout, stands: ReadonlyMap<string, PlanStan
 export function runNow(layout: PlanLayout, stands: ReadonlyMap<string, PlanStand>, needs: number, /** What the finished work comes to (run-work.ts). */ work: string | null = null): { title: string; line: string } {
   const { done, total } = progressOf(layout);
   const at = (...of: PlanStand[]) => standing(layout, stands, ...of);
-  const [working, room, computer, waiting, dated] = [at('working'), at('room'), at('computer'), at('waiting'), at('date')];
+  const [working, checking, room, computer, waiting, dated] = [at('working'), at('checking'), at('room'), at('computer'), at('waiting'), at('date')];
   const names = list(working.map((b) => `“${b.name}”`));
   const now = total > 0 && done === total ? 'Every item is checked.'
     : working.length > 3 ? `${working.length} steps are working.`
       : working.length ? `${names} ${working.length === 1 ? 'is' : 'are'} working.`
+        : checking.length ? `The orchestrator is checking in on ${checking.length === 1 ? `“${checking[0]!.name}”` : `${checking.length} steps`}.`
         : room.length ? `${count(room.length, 'step')} ${room.length === 1 ? 'waits' : 'wait'} for a free session.`
           : computer.length ? `${count(computer.length, 'step')} ${computer.length === 1 ? 'waits' : 'wait'} for a computer.`
             : dated.length ? 'The next step waits for its date.' : 'Nothing is working right now.';

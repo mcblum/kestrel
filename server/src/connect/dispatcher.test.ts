@@ -2411,7 +2411,7 @@ describe('followups from a phone, as the window changes them (Matt, 2026-12-23)'
     expect((await d.lists.view()).rows[0]).not.toHaveProperty('runSessionId');
   });
 
-  it('runs the list: one orchestrator, in Ask, answered again when asked again', async () => {
+  it('runs the list: one orchestrator, in Auto, answered again when asked again', async () => {
     const d = await offered();
     d.runtime.startReceiver = { mayStart: async () => undefined } as unknown as NonNullable<typeof d.runtime.startReceiver>;
     const started = await d.ok('followups.run', { id: d.id });
@@ -2419,7 +2419,7 @@ describe('followups from a phone, as the window changes them (Matt, 2026-12-23)'
     expect(await d.ok('followups.run', { id: d.id, machine: null })).toEqual(started);
     const sessions = (await d.workspace.state()).sessions;
     expect(sessions).toHaveLength(2);
-    expect(d.fakes.claude.starts.at(-1)!.options.permission).toBe('ask');
+    expect(d.fakes.claude.starts.at(-1)!.options.permission).toBe('auto');
     expect((await d.page())[0]).toMatchObject({ runSessionId: started.sessionId });
     expect(await d.ask('followups.run', { id: 'gone' })).toEqual({ ok: false, reason: 'Restore this followup before running it.' });
   });

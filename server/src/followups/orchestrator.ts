@@ -10,8 +10,8 @@
 // - What stops being true is forgotten, so the same thing happening again is told again.
 // - A run from before orchestrators, or one that is not confirmed, has no granted policy: nothing wakes it.
 import { randomUUID } from 'node:crypto';
-import { Refused, type FollowupPlan, type TrackOrchestrator, type WorkspaceState } from '@kestrel/agent-contract/core';
-import { DEFAULT_RUN_INSTRUCTIONS, hasStepsToStart, layoutOf, orchestrates, orchestratorNews, runEvents, trackName, trackOf, type FollowupRow, type RunEvent } from '@kestrel/factories';
+import { Refused, type Followup, type FollowupPlan, type PlanCheck, type TrackOrchestrator, type WorkspaceState } from '@kestrel/agent-contract/core';
+import { DEFAULT_RUN_INSTRUCTIONS, hasStepsToStart, layoutOf, orchestrates, orchestratorNews, nextCheck, runEvents, trackName, trackOf, type FollowupRow, type RunEvent, watchedOf } from '@kestrel/factories';
 import { Runner } from '../background/runner.ts';
 import type { Persistence } from '../persistence/types.ts';
 import type { SessionRuntime } from '../runtime.ts';
@@ -26,6 +26,8 @@ const TITLE_MAX = 60;
 /** How long a turn that was asked for may take to begin before nobody waits for it any more. */
 const WAKE_MS = 60_000;
 const WAKING_AGAIN_MS = 1_000;
+/** How long a session on another computer may take to be seen at work here after it was asked to go on. */
+const REACHES_MS = 20_000;
 
 /** What an orchestrator was told, by the events' ids, and what is on its way to it. */
 interface Told {
@@ -38,6 +40,8 @@ interface Told {
 export class RunOrchestrator {
   private readonly runner: Runner<void>;
   private readonly offs: (() => void)[];
+  /** When the orchestrator's turn was first seen to be over with a session it was told of still idle. */
+  private readonly endedAt = new Map<string, number>();
 
   constructor(private readonly db: Pick<Persistence, 'getSetting' | 'putSetting'>, private readonly workspace: Workspace, private readonly runtime: SessionRuntime, private readonly lists: FollowupsService, private readonly runs: FollowupRuns) {
     this.runner = new Runner<void>({ name: 'followup orchestrators', failure: 'could not wake the orchestrator of a followup', pass: () => this.pass(), registry: workspace.background });
@@ -66,12 +70,48 @@ export class RunOrchestrator {
     for (const row of rows) {
       if (!(await this.runs.isHere(row.id, row.runSessionId!))) continue;
       try {
-        await this.tellAll(row, runEvents(row.plan!, row, await this.runs.plans.facts(row)));
+        await this.checkIn(row);
+        const now = await this.runs.plans.row(row.id);
+        await this.tellAll(now, runEvents(now.plan!, now, await this.runs.plans.facts(now)));
       } catch (error) {
         console.error('[kestrel] could not wake the orchestrator of a followup', row.id, error instanceof Error ? error.message : error);
         this.runner.later(AGAIN_MS, undefined, { retry: true });
       }
     }
+  }
+
+  /**
+   * Keeps how its check-ins go (@kestrel/factories followup-run-checks.ts): a session whose turn ended with work open is the
+   * orchestrator's first, and the user's once the orchestrator was told and its own turn ended with that session no further.
+   */
+  private async checkIn(row: FollowupRow): Promise<void> {
+    const over = new Set<string>();
+    for (const w of watchedOf(row.plan!, row, await this.runs.plans.facts(row))) {
+      const left = w.idle && row.plan!.checks?.[w.id]?.state === 'asked' ? await this.chanceLeft(row, w.event, w.track, true) : null;
+      if (left === null) { this.endedAt.delete(w.id); continue; }
+      // What it asked of a session on another computer takes a moment to be seen at work here.
+      const since = this.endedAt.get(w.id) ?? Date.now();
+      this.endedAt.set(w.id, since);
+      const wait = Math.max(left, this.isElsewhere(row.plan!, w.id) ? since + REACHES_MS - Date.now() : 0);
+      if (wait > 0) this.runner.later(wait, undefined, { retry: true });
+      else over.add(w.id);
+    }
+    // As the sessions are after its turn was seen to be over: one it sent on is at work by now.
+    const facts = await this.runs.plans.facts(row);
+    const next = (plan: FollowupPlan | null, list: Followup): FollowupPlan | null => {
+      if (plan?.state !== 'ready') return plan;
+      const was = plan.checks ?? {};
+      const checks = Object.fromEntries(watchedOf(plan, list, facts).map((w) => [w.id, nextCheck(was[w.id], w, over.has(w.id))]));
+      const said = (c: Record<string, PlanCheck>): string => JSON.stringify(Object.entries(c).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, x]) => [id, x.n, x.left, x.state]));
+      return said(was) === said(checks) ? plan : { ...plan, checks };
+    };
+    if (next(row.plan!, row) !== row.plan) await this.lists.plan(row.id, next);
+  }
+
+  /** Whether a session of the run is on another computer. */
+  private isElsewhere(plan: FollowupPlan, id: string): boolean {
+    const machine = plan.combines?.[id]?.machine ?? Object.values(plan.work).flat().find((w) => w.id === id)?.machine;
+    return machine !== undefined && machine !== this.runtime.elsewhere?.here()?.id;
   }
 
   /** Whether a track's news goes to an orchestrator of its own, there or still to be started, rather than to the run's session. */
@@ -85,8 +125,9 @@ export class RunOrchestrator {
    * How long whoever orchestrates some finished work still has to bring it together itself, in milliseconds: 0 once its
    * chance is over (it was told, its turn ended, and it waits on no answer of the user's; or it can take no turn), null
    * while only a change can end it. Prose at the end of a turn holds nothing back.
+   * `isCheckIn`: about a session it was to send on. A next step it closed its turn with is no reason to keep that from the user.
    */
-  async chanceLeft(row: FollowupRow, event: string, track: string | null): Promise<number | null> {
+  async chanceLeft(row: FollowupRow, event: string, track: string | null, isCheckIn = false): Promise<number | null> {
     const plan = row.plan!;
     const state = await this.workspace.state();
     const isLed = track !== null && this.isLed(plan, state, track);
@@ -100,7 +141,7 @@ export class RunOrchestrator {
     if (!state.sessions.some((s) => s.id === lead)) return 0;
     if (this.runtime.isRunning(lead)) return null;
     const known = facts.sessionOf(lead);
-    if (known?.has?.asks.length) return null;
+    if (known?.has?.asks.some((a) => !isCheckIn || a.type !== 'next')) return null;
     // Such a session is not woken: it waits for the user to go on with it.
     if (known && ['failed', 'stopped', 'interrupted'].includes(known.status)) return 0;
     const was = await this.told(lead);

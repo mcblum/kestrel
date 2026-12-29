@@ -4,7 +4,8 @@
 // feed adds only the cards a finished session still holds for the user (a decision card, an open next step). Unread parts
 // of one delegation are one post with all of them here, where the Overview lists the session above them alone.
 //
-// Order: what waits on the user, longest waiting first, then results, oldest first. Work still running is a count.
+// Order: what waits on the user, then results. `feedOf` gives each oldest first, and `inFeedOrder` puts them in the order
+// the user chose. Work still running is a count.
 //
 // A post has two names. `key` is what it is about and survives the card being replaced (a design handed over again, a
 // next step asked anew), so the post stays where it is and keeps what was typed in it. `rev` is this one occurrence, so
@@ -210,6 +211,19 @@ export function feedOf<T extends FeedSession>(input: FeedInput<T>): Feed {
   const { hidden = {} } = input;
   const shown = (post: FeedPost) => !isHidden(post, hidden);
   return { waiting: waiting.filter(shown), results: results.filter(shown), hidden: [...waiting, ...results].filter((p) => !shown(p)), running: counts.working };
+}
+
+/** Which end of each part of the feed has the newer posts. What waits on the user stays before the results in both. */
+export type FeedOrder = 'newest' | 'oldest';
+
+/** A stored order, checked: whatever is not one is newest first. */
+export const asFeedOrder = (raw: string): FeedOrder => (raw === 'oldest' ? 'oldest' : 'newest');
+
+export const FEED_ORDER_LABEL: Record<FeedOrder, string> = { newest: 'Newest first', oldest: 'Oldest first' };
+
+/** Posts in the order asked for. The key settles a tie, so the order never flickers. */
+export function inFeedOrder<T extends FeedPost>(posts: readonly T[], order: FeedOrder): T[] {
+  return [...posts].sort(order === 'oldest' ? waitedLongest : (a, b) => waitedLongest(b, a));
 }
 
 /** A post was handled here: this occurrence of it, so a renewed one is live again. */

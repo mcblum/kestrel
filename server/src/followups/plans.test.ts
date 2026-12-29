@@ -15,7 +15,7 @@ it('has an agent review the list and keeps its plan with the followup, starting 
   expect(Object.values(row.plan!.boxes)).toMatchObject([{ name: 'Fix the schema', by: 'session', project: shop.id }, { name: 'Publish the notes', by: 'you', project: null }]);
   expect(Object.values(row.plan!.picks)).toEqual(['on', 'on']);
   expect(d.fake.starts).toHaveLength(1);
-  expect(d.fake.starts[0]!.options.permission).toBe('ask');
+  expect(d.fake.starts[0]!.options.permission).toBe('auto');
   // Asked again, it is the same run; and its session cannot start the work itself.
   expect(await run(d, id)).toEqual({ sessionId: session });
   expect((await d.runtime.delegation.hostFor(session).delegate({ tasks: [{ project: 'Shop', brief: keyOf(row, 'Schema'), title: 'Schema' }] })).text).toBe(PLAN_STARTS_ITS_OWN);

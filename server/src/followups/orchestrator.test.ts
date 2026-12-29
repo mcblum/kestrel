@@ -1,5 +1,6 @@
 // The orchestrator of a run is woken for what it has to judge, once each, whatever stops in between.
 import { afterEach, expect, it, vi } from 'vitest';
+import { boxStand, layoutOf, needsOf } from '@kestrel/factories';
 import { runFromBeforePlans, confirm, keyOf, planDesk, repo, reviewed, rowOf, saved, settle, type PlanDesk } from './plan-test-support.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 
@@ -191,4 +192,69 @@ it.each(['before', 'after'])('starts one orchestrator for a track when Kestrel s
   expect(await leads(again)).toHaveLength(2);
   expect(d.fake.turns.concat(again.fake.turns).some((t) => t.text.includes('You orchestrate the track'))).toBe(true);
   expect(Object.values((await rowOf(again, id)).plan!.orchestrators!).map((o) => o.state)).toEqual(['started', 'started']);
+});
+
+/** Where the first step stands, and what the run needs the user for. */
+const seen = async (d: PlanDesk, id: string) => {
+  const row = await rowOf(d, id);
+  const facts = await d.runs.plans.facts(row);
+  const layout = layoutOf(row.plan!, row, facts);
+  return { stand: boxStand(layout, layout.tracks[0]!.boxes[0]!, facts).stand, needs: needsOf(row.plan!, row, facts).needs.map((n) => n.kind) };
+};
+const oneStep = async (d: PlanDesk) => {
+  const shop = await repo(d, 'Shop');
+  const id = await saved(d, ['Schema'], shop.id);
+  const run = await reviewed(d, id, { tracks: [step('Schema')] });
+  d.fake.hold = true;
+  await confirm(d, id);
+  return { id, run, worker: (await rowOf(d, id)).items[0]!.launchedSessionId! };
+};
+
+it('checks in before the user is asked, and asks them once its turn ended with the step no further', async () => {
+  const d = desk();
+  const { id } = await oneStep(d);
+  expect(await seen(d, id)).toEqual({ stand: 'working', needs: [] });
+  d.fake.turns.at(-1)!.done();
+  await settle(d);
+  expect(news(d)).toEqual([['step-open Schema']]);
+  expect(await seen(d, id)).toEqual({ stand: 'checking', needs: [] });
+  d.fake.turns.at(-1)!.done();
+  await settle(d);
+  expect(await seen(d, id)).toEqual({ stand: 'needs', needs: ['open'] });
+});
+
+it('asks the user about a step the orchestrator left, also when its own turn closed with a next step', async () => {
+  const d = desk();
+  const { id } = await oneStep(d);
+  d.fake.turns.at(-1)!.done();
+  await settle(d);
+  const lead = d.fake.turns.at(-1)!;
+  await lead.options.tools.nextStep({ recap: 'One thing is open.', ask: 'Leave the old table in?', replies: ['Leave it'] });
+  lead.done();
+  await settle(d);
+  const { stand, needs } = await seen(d, id);
+  expect(stand).toBe('needs');
+  expect([...needs].sort()).toEqual(['asks', 'open']);
+});
+
+it('sends a step on without the user, until that came to nothing too often', async () => {
+  const d = desk();
+  const { id, run, worker } = await oneStep(d);
+  for (let i = 0; i < 3; i++) {
+    d.fake.turns.at(-1)!.done();
+    await settle(d);
+    expect(await seen(d, id)).toEqual({ stand: 'checking', needs: [] });
+    const lead = d.fake.turns.at(-1)!;
+    expect((await d.runtime.delegation.hostFor(run).askSession({ session: worker, message: 'Finish it.', completion: 'record' })).isError).not.toBe(true);
+    await settle(d);
+    const again = d.fake.turns.at(-1)!;
+    expect(again).not.toBe(lead);
+    lead.done();
+    await settle(d);
+    expect(await seen(d, id)).toEqual({ stand: 'working', needs: [] });
+  }
+  d.fake.turns.at(-1)!.done();
+  await settle(d);
+  expect(await seen(d, id)).toEqual({ stand: 'needs', needs: ['open'] });
+  expect(d.fake.turns.at(-1)!.text).toContain('"limit":true');
 });

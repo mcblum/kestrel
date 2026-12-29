@@ -155,7 +155,7 @@ export async function renameArtifact(id: string, name: string): Promise<boolean>
 }
 
 /** A file's new name typed in its row: it stays in its folder (a `/` typed puts it in one further down). */
-export async function renameInPlace(row: ArtifactRow, typed: string): Promise<void> {
+export async function renameInPlace(row: Pick<ArtifactRow, 'id' | 'name'>, typed: string): Promise<void> {
   if (typed === artifactBaseName(row.name)) return;
   const name = inFolder(parentFolder(row.name), typed);
   const problem = artifactNameProblem(name);

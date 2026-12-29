@@ -146,7 +146,7 @@ export function menuTargetFor(ws: WorkspaceState, kind: string | undefined, id: 
 }
 
 /** Where a row's menu opens: at a right-click's point, or from its … button. */
-export type RowMenuAt = ({ x: number; y: number } | { from: Element; gap: number; returnFocus?: HTMLElement }) & { open?: OpenDestination };
+export type RowMenuAt = ({ x: number; y: number } | { from: Element; gap: number; returnFocus?: HTMLElement }) & { open?: OpenDestination; /** Renames it where the menu was opened, not in its sidebar row. */ rename?: () => void };
 
 /** Open the menu of a row; `onPage` when opened from that item's own page. */
 export function openRowMenu(kind: string | undefined, id: string, at: RowMenuAt, onPage = false, nestedPin = false): void {
@@ -168,8 +168,8 @@ export function openRowMenu(kind: string | undefined, id: string, at: RowMenuAt,
       items.splice(index + 1, 0, splitItem());
     }
     const onSplit = open && (() => tabActions.openInSplit(open));
-    if ('from' in at) contextMenu.openFrom(at.from, items, { gap: at.gap, returnFocus: at.returnFocus, onSplit });
-    else contextMenu.open(at.x, at.y, items, { onSplit });
+    if ('from' in at) contextMenu.openFrom(at.from, items, { gap: at.gap, returnFocus: at.returnFocus, onSplit, onRename: at.rename });
+    else contextMenu.open(at.x, at.y, items, { onSplit, onRename: at.rename });
   };
   // The first menu asks which apps can open a folder (a local answer, held from then on) so it
   // can offer Open in; if that cannot be had, the menu opens without it.

@@ -27,7 +27,8 @@ import { landingRoute, worktreesRoute } from './landing-api.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { attachBearings, bearingsRoute } from './bearings/routes.ts';
-import { askOfPlan } from './followups/held-ops.ts';
+import { askOfPlan, runList, runListOn } from './followups/held-ops.ts';
+import { staysHere } from './followups/plan-places.ts';
 import { attachFollowups, followupsRoute } from './followups/routes.ts';
 import { attachScopes, scopesRoute } from './scope-of-work/routes.ts';
 import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from '@kestrel/agent-contract/core';
@@ -853,8 +854,16 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
         return send(req, res, 200, { plan: (await options.followups.view()).rows.find((row) => row.id === body.id)?.plan ?? null });
       }
       if (parts[2] === 'run') {
+        const { on } = body;
+        if (on != null && typeof on !== 'string') throw new BadRequest('Choose the computer that runs the list.');
+        // The computer chosen for the orchestrator. A list that has a run is that run's computer's, whatever was chosen.
+        const row = on ? (await options.followups.view()).rows.find((r) => r.id === body.id) : undefined;
+        if (on && row && !row.runSessionId) {
+          const answer = await runListOn({ held: runtime.held, elsewhere: runtime.elsewhere, stays: () => staysHere(runtime, workspace, row) }, row.id, on, typeof body.instructions === 'string' ? body.instructions : undefined);
+          return send(req, res, 200, answer);
+        }
         // Through the funnel: a list another computer is already running is asked of that computer.
-        return send(req, res, 200, await runtime.held.perform('followups.run', { id: body.id, machine: body.machine as string | null | undefined, ...(typeof body.instructions === 'string' ? { instructions: body.instructions } : {}) }));
+        return send(req, res, 200, await runList(runtime.held, { id: body.id, machine: body.machine as string | null | undefined, ...(typeof body.instructions === 'string' ? { instructions: body.instructions } : {}) }));
       }
     }
     const jobs = options.jobs ? await jobsRoute(parts, method, () => readJson(req), options.jobs, options.writers) : null;

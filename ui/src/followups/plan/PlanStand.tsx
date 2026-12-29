@@ -9,7 +9,7 @@ const TONE: Partial<Record<PlanStand, string>> = { needs: 'amber', stopped: 'red
 export function StandDot({ stand, label }: { stand: PlanStand; label?: string }) {
   const words = label ?? PLAN_STAND_LABEL[stand];
   return <span className="inbox-indicator plan-stand" role="img" aria-label={words} title={words} data-stand={stand}>
-    {stand === 'done' ? <CircleCheck aria-hidden /> : stand === 'working' ? <i className="working-pulse" aria-hidden /> : <i className={`status-dot ${TONE[stand] ?? 'idle'}`} aria-hidden />}
+    {stand === 'done' ? <CircleCheck aria-hidden /> : stand === 'working' || stand === 'checking' ? <i className="working-pulse" aria-hidden /> : <i className={`status-dot ${TONE[stand] ?? 'idle'}`} aria-hidden />}
   </span>;
 }
 

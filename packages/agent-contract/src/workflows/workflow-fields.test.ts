@@ -1,7 +1,7 @@
 // Fields, the one vocabulary of a workflow's options and its gates' forms (shared/workflow-fields.ts): every kind read,
 // every refusal naming its place, answers checked and defaults filled.
 import { describe, expect, it } from 'vitest';
-import { answersLines, answerWords, checkAnswers, FIELD_LINE_MAX, FIELD_VALUES_MAX, FORM_FIELDS_MAX, keptAnswers, parseForm, unanswered, type Field } from './workflow-fields.ts';
+import { answersLines, answerWords, checkAnswers, FIELD_LABEL_MAX, FIELD_LINE_MAX, FIELD_VALUES_MAX, FORM_FIELDS_MAX, isAnswersShape, keptAnswers, looseAnswers, parseForm, unanswered, type Field } from './workflow-fields.ts';
 
 const FORM = [
   { id: 'open', label: 'Open as', kind: 'choice', values: [{ id: 'draft', label: 'Draft first' }, { id: 'ready', label: 'Ready for review' }], default: 'draft' },
@@ -33,6 +33,22 @@ describe('a form', () => {
     expect(long.ok ? '' : long.problem).toMatch(/values\[0\]\.help/);
   });
 
+  it('takes any one line of text as a value\'s id, and keeps it through an answer', () => {
+    const long = 'x'.repeat(FIELD_LABEL_MAX);
+    const read = parseForm([
+      { id: 'nfs', label: 'NFS version', kind: 'choice', values: [{ id: '4.0', label: 'NFS 4.0' }, { id: '4.1', label: 'NFS 4.1' }], default: '4.1' },
+      { id: 'mounts', label: 'Mounts', kind: 'choices', values: ['/srv/data', 'Größe: 10 GB', long] },
+    ], 'options');
+    if (!read.ok) throw new Error(read.problem);
+    const given = { nfs: '4.0', mounts: ['/srv/data', long] };
+    expect(checkAnswers(read.fields, given)).toEqual({ ok: true, answers: given });
+    expect(checkAnswers(read.fields, {})).toEqual({ ok: true, answers: { nfs: '4.1' } });
+    expect(isAnswersShape(given)).toBe(true);
+    expect(looseAnswers(given)).toEqual(given);
+    expect(keptAnswers(read.fields, given)).toEqual(given);
+    expect(answerWords(read.fields[0]!, '4.0')).toBe('NFS 4.0');
+  });
+
   it('gives a one-line text field the line bound', () => {
     const read = parseForm([{ id: 'title', label: 'Title', kind: 'text' }], 'options');
     expect(read.ok && read.fields[0]!.max).toBe(FIELD_LINE_MAX);
@@ -46,6 +62,10 @@ describe('a form', () => {
     [[{ id: 'x', label: 'x', kind: 'choice', values: ['a'] }], 'options[0].values: list at least two'],
     [[{ id: 'x', label: 'x', kind: 'choice', values: Array.from({ length: FIELD_VALUES_MAX + 1 }, (_, i) => `v${i}`) }], `at most ${FIELD_VALUES_MAX} values`],
     [[{ id: 'x', label: 'x', kind: 'choice', values: ['a', 'a'] }], 'options[0].values[1].id: "a" is listed twice'],
+    [[{ id: 'x', label: 'x', kind: 'choice', values: ['a', ' '] }], 'options[0].values[1].id: it is missing'],
+    [[{ id: 'x', label: 'x', kind: 'choice', values: ['a', 'b\nc'] }], 'options[0].values[1].id: one line of text'],
+    [[{ id: 'x', label: 'x', kind: 'choice', values: ['a', 'x'.repeat(FIELD_LABEL_MAX + 1)] }], `options[0].values[1].id: at most ${FIELD_LABEL_MAX} characters`],
+    [[{ id: 'x', label: 'x', kind: 'choice', values: [{ id: 4.0, label: '4.0' }, { id: 4.1, label: '4.1' }] }], 'options[0].values[0].id: write it as text, in quotes'],
     [[{ id: 'x', label: 'x', kind: 'number', min: 1 }], 'options[0]: a number field says its bounds'],
     [[{ id: 'x', label: 'x', kind: 'number', min: 5, max: 1 }], 'options[0].min: it is above "max"'],
     [[{ id: 'x', label: 'x', kind: 'toggle', default: 'yes' }], 'options[0].default: answer true or false'],

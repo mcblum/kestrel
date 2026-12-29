@@ -7,7 +7,7 @@ import { requestLabel, type ChatMessage } from '@kestrel/agent-contract/core';
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import type { LastReply } from '@kestrel/agent-contract/sessions';
 import { questionReplies } from '@kestrel/conversation';
-import { RUN_CHANGE_KIND, type RunNeed } from '@kestrel/factories';
+import { canTroubleshoot, RUN_CHANGE_KIND, startedByWork, type LaidBox, type RunNeed } from '@kestrel/factories';
 import { useCardMinimized } from '../../cardMinimized.ts';
 import { NextStepBox } from '../../components/Cards.tsx';
 import { InputCardView } from '../../components/Decisions.tsx';
@@ -23,6 +23,7 @@ import { actions, useApp, useCardSubmission } from '../../store.ts';
 import type { PlanView } from './usePlan.ts';
 import { ReplyField, ReplySent } from './RunReply.tsx';
 import { proposalWords, runChangeOf } from './run-change-card.ts';
+import { StartedLinks, useStartedFrom } from './RunStarted.tsx';
 import { useRunReplies } from './run-replies.ts';
 import { useTermsOf } from './run-terms.ts';
 import { isWorkNeed, type WorkGroup } from './run-work.ts';
@@ -43,6 +44,11 @@ export function SessionLink({ id }: { id: string }) {
   const title = useApp((s) => s.sessionsById.get(id)?.title ?? s.workspace?.archived.sessions.find((x) => x.id === id)?.title);
   if (!title) return null;
   return <button type="button" className="link-button run-link" title={`Open ${title}`} {...actionClick((newTab) => openSession(id, newTab))}><span>{title}</span><ArrowUpRight aria-hidden /></button>;
+}
+
+/** Has an agent find out why a step failed, put it right and finish it. */
+export function TroubleshootButton({ view, box }: { view: PlanView; box: LaidBox }) {
+  return <button type="button" className="secondary-button small" title="Start an agent that finds out why this failed, fixes it and finishes the work" aria-label={`Troubleshoot ${box.name}`} disabled={view.busy} onClick={() => void view.act({ do: 'troubleshoot', box: box.id })}>Troubleshoot</button>;
 }
 
 /** The end of what a session last said, for a question it only wrote. */
@@ -153,13 +159,14 @@ function Need({ need, view, id, sent }: { need: RunNeed; view: PlanView; id: str
   const isRetried = box?.open && (box.open.kind === 'request' || box.open.id === need.session);
   const answered = repliesTo(need, view.facts);
   const again = isRetried ? <button type="button" className={answered ? 'link-button' : 'secondary-button small'} disabled={view.busy} onClick={() => void view.act({ do: 'retry', box: box.id })}>Try again</button> : null;
-  const link = need.session === null ? null : <SessionLink id={need.session} />;
+  const from = useStartedFrom();
+  const link = need.session !== null ? <SessionLink id={need.session} /> : box?.open?.kind === 'request' ? <StartedLinks started={startedByWork(box.open, box.factory, from)} /> : null;
   if (answered !== null && (need.kind === 'open' || need.kind === 'asks')) return <Prose need={need} session={answered} place={place} id={id} again={again} />;
   switch (need.kind) {
     // The user's own work is in its track, and what bringing work together needs is with that work.
     case 'yours': case 'combine': return null;
     case 'request': return <RequestRow view={view} need={need} id={id} place={place} project={need.request.project} />;
-    case 'stopped': return <Row id={id} stand="stopped" icon={<TriangleAlert className="run-stopped" aria-hidden />} title={[at.track ? `${at.track} stopped` : 'Stopped', at.items].filter(Boolean).join(' · ')} actions={<>{link}{again}</>}><p>{need.why}</p></Row>;
+    case 'stopped': return <Row id={id} stand="stopped" icon={<TriangleAlert className="run-stopped" aria-hidden />} title={[at.track ? `${at.track} stopped` : 'Stopped', at.items].filter(Boolean).join(' · ')} actions={<>{link}{isRetried && canTroubleshoot(box.open!, view.facts) && <TroubleshootButton view={view} box={box} />}{again}</>}><p>{need.why}</p></Row>;
     case 'open': return <Row id={id} stand="needs" icon={<i className="status-dot amber" aria-hidden />} title={place} actions={<>{link}{again}</>}>
       <p>{need.session === null ? 'The request came back, and this is still open.' : 'Its session finished its turn, and this is still open.'}</p>
       {need.reply && need.session !== null && <Said reply={need.reply} session={need.session} />}

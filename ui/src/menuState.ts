@@ -10,6 +10,8 @@ export interface MenuOptions {
    * something local, such as the controls under the message box. Gets the picked item.
    */
   onPick?: (item: MenuItem) => void;
+  /** Rename goes here instead of to the item's sidebar row: for a menu opened from a tab, which is renamed where it is. */
+  onRename?: () => void;
   /** Prefer opening upward, above the anchor; submenus then line up by their bottom edge. */
   above?: boolean;
   /** Where focus goes back to when the menu closes (the button that opened it). */

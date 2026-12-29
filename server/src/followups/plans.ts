@@ -142,7 +142,7 @@ export class FollowupPlans {
         await this.runs.revive(row);
         await this.runs.combiner.combine(id, { project: given.project, track: given.track ?? null, ...(given.items ? { items: given.items } : {}) }, 'user');
         return;
-      case 'start': case 'retry':
+      case 'start': case 'retry': case 'troubleshoot':
         await mayStart();
         break;
       case 'restore':
@@ -160,7 +160,7 @@ export class FollowupPlans {
     }
     const change = await this.changeOf(row, given, guard);
     const asked = given;
-    if (asked.do === 'start' || asked.do === 'retry' || ((asked.do === 'add' || asked.do === 'add-track') && asked.start)) {
+    if (asked.do === 'start' || asked.do === 'retry' || asked.do === 'troubleshoot' || ((asked.do === 'add' || asked.do === 'add-track') && asked.start)) {
       // What cannot be confirmed is refused before anything is touched; its session is there before anything is confirmed.
       change(row.plan, row);
       await this.runs.revive(row);

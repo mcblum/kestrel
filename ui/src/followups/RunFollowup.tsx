@@ -3,13 +3,19 @@ import { ArrowUpRight, ListTree, Play } from 'lucide-react';
 import { hasUnassignedWork, isRunning, planWords, type FollowupRow } from '@kestrel/factories';
 import { actionClick, openSession, openView } from '../route.ts';
 import { SplitButton } from '../components/SplitButton.tsx';
+import { useOtherComputers } from '../startComputers.ts';
 import { call, messageFor, reportRefusal, useApp } from '../store.ts';
 
 type Computer = { id: string | null; name: string };
 type Answer = { sessionId: string } | { computers: Computer[] };
 
 /** How the run is to go, in the user's words (null: their default), and what to do once it was taken. */
-interface Asked { instructions: string | null; taken: () => void }
+interface Asked {
+  instructions: string | null;
+  /** The other computer that is to run the list, its orchestrator there; null for this one. */
+  on: string | null;
+  taken: () => void;
+}
 
 /** Has a list reviewed and run; where its workers run is asked first when there is a choice. */
 export interface ListRun {
@@ -43,7 +49,7 @@ export function useListRun(row: FollowupRow): ListRun {
     setPending(true);
     setComputerStatus('');
     try {
-      const answer = await call<Answer>('/api/followups/run', { method: 'POST', body: JSON.stringify({ id: row.id, machine, ...(asked?.instructions ? { instructions: asked.instructions } : {}) }) });
+      const answer = await call<Answer>('/api/followups/run', { method: 'POST', body: JSON.stringify({ id: row.id, machine, ...(asked?.instructions ? { instructions: asked.instructions } : {}), ...(asked?.on ? { on: asked.on } : {}) }) });
       if ('sessionId' in answer) {
         dialog.current?.close();
         asked?.taken();
@@ -83,6 +89,7 @@ export function useListRun(row: FollowupRow): ListRun {
 export function RunFollowup({ row }: { row: FollowupRow }) {
   const existing = useOrchestrator(row);
   const { run, pending, computerStatus, dialog } = useListRun(row);
+  const hasOthers = (useOtherComputers()?.length ?? 0) > 0;
 
   if (row.followupArchived) return null;
   if (row.plan) return <button type="button" className="secondary-button small" title={planWords(row.plan)} {...actionClick(newTab => openView({ kind: 'followup', id: row.id }, newTab))}>
@@ -93,7 +100,7 @@ export function RunFollowup({ row }: { row: FollowupRow }) {
       Open orchestrator <ArrowUpRight aria-hidden />
     </button> : <SplitButton disabled={pending || !hasUnassignedWork(row)}
       title="Have an agent review this list and propose a plan. Nothing starts until you confirm it." onClick={() => void run()}
-      menu={{ label: 'More ways to run this list', disabled: pending || !hasUnassignedWork(row), items: [{ id: 'instructions', label: 'Run with instructions…' }], onPick: () => openView({ kind: 'followup', id: row.id }) }}><Play aria-hidden />{pending ? 'Starting the review…' : 'Run list'}</SplitButton>}
+      menu={{ label: 'More ways to run this list', disabled: pending || !hasUnassignedWork(row), items: [{ id: 'instructions', label: hasOthers ? 'Choose computer and instructions…' : 'Run with instructions…' }], onPick: () => openView({ kind: 'followup', id: row.id }) }}><Play aria-hidden />{pending ? 'Starting the review…' : 'Run list'}</SplitButton>}
     {existing && row.projectId && hasUnassignedWork(row) &&
       <button type="button" className="secondary-button small" disabled={pending} onClick={() => void run()}>
         {pending ? 'Checking computer…' : 'Check worker computer'}

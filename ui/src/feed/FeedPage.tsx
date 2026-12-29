@@ -1,11 +1,11 @@
 // Kestrel Feed: what waits on the user, then what finished, in one list, one post each, answered where it stands. The
 // list is the Overview's own reading of the sessions (useFeed.ts); this page adds the place kept in it, and an end that
 // has the posts answered here, the hidden ones and the state when nothing is left.
-import { ArrowUp, CircleCheck } from 'lucide-react';
+import { ArrowDown, ArrowUp, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { item } from '@kestrel/agent-contract/core';
-import { counted, feedCounts, occurrenceOf, type FeedPost as Post } from '@kestrel/navigation';
+import { counted, FEED_ORDER_LABEL, feedCounts, occurrenceOf, type FeedPost as Post } from '@kestrel/navigation';
 import { ListingMore } from '../components/ListingMore.tsx';
 import { runMenuAction } from '../commands.ts';
 import { EmptyState } from '../pages/EmptyState.tsx';
@@ -14,7 +14,7 @@ import { openCreateProject } from '../projectNav.ts';
 import { FeedPost } from './FeedPost.tsx';
 import { HandledPost } from './HandledPost.tsx';
 import { feedActions } from './feedActions.ts';
-import { feedPlace } from './feedMemory.ts';
+import { feedPlace, saveFeedOrder, useFeedOrder } from './feedMemory.ts';
 import { leaving } from './leaving.ts';
 import { useFeed, type FeedView } from './useFeed.ts';
 import { usePostLeaving } from './usePostLeaving.ts';
@@ -131,6 +131,23 @@ function FeedEnd({ feed, root }: { feed: FeedView; root: RefObject<HTMLElement |
   </>;
 }
 
+/** Turns the order round. It starts again at the top: the post the reader was at is somewhere else now. */
+function OrderButton({ root }: { root: RefObject<HTMLElement | null> }) {
+  const order = useFeedOrder();
+  const other = order === 'newest' ? 'oldest' : 'newest';
+  const turn = () => {
+    const scroller = root.current?.closest<HTMLElement>('.tab-body');
+    if (scroller) scroller.scrollTop = 0;
+    feedPlace.anchor = null;
+    saveFeedOrder(other);
+  };
+  return (
+    <button type="button" className="secondary-button small" title={`Show ${FEED_ORDER_LABEL[other].toLowerCase()}`} aria-label={`Order of the feed: ${FEED_ORDER_LABEL[order].toLowerCase()}`} onClick={turn}>
+      {order === 'newest' ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />}{FEED_ORDER_LABEL[order]}
+    </button>
+  );
+}
+
 /** One list: every post that waits, then the results, a page at a time. */
 function FeedList({ feed }: { feed: FeedView }) {
   const { waiting, results, sending } = feed;
@@ -163,7 +180,7 @@ export function FeedPage({ workspace }: { workspace: WorkspaceState }) {
   const counts = feedCounts({ waiting: waiting.length, results: results.length, running });
   return (
     <div className="page column feed-page" ref={root} onFocus={onFocus}>
-      <PageHeader title="Feed" actions={waiting.length + results.length > 0 && <span className="feed-counts" role="status">{counts.join(' · ')}</span>} />
+      <PageHeader title="Feed" actions={waiting.length + results.length > 0 && <><span className="feed-counts" role="status">{counts.join(' · ')}</span><OrderButton root={root} /></>} />
       {none ? <EmptyState kind="list" onNewSession={(newTab) => void runMenuAction(item.newSession().action!, newTab)} onAddProject={() => openCreateProject()} onClearFilters={() => undefined} />
         : <><FeedList feed={feed} /><FeedEnd feed={feed} root={root} /></>}
     </div>

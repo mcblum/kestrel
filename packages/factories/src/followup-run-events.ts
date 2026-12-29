@@ -3,7 +3,8 @@
 // Each has an id that stands for as long as it is true: whoever tells of them remembers the ids told (server
 // followups/orchestrator.ts), and one that stops being true and comes back is told again. Progress is none of them. Pure.
 import type { Followup, FollowupPlan, PlanWork } from '@kestrel/agent-contract/core';
-import { combineStand, cutText } from './followup-run-combine.ts';
+import { CHECK_INS_MAX, type Watched } from './followup-run-checks.ts';
+import { combineStand, cutText, isCombineIdle } from './followup-run-combine.ts';
 import { boxesOf, heldBy, layoutOf, trackName, workNote, workStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanLayout } from './followup-plan.ts';
 
 export type RunEventKind = 'step-done' | 'step-open' | 'step-stopped' | 'work-complete' | 'combine-started' | 'combine-offered' | 'combine-stopped' | 'combine-blocked' | 'run-complete';
@@ -39,7 +40,7 @@ function sessionFacts(work: PlanWork | undefined, facts: PlanFacts): object {
   return { ...(work?.kind === 'session' ? { session: work.id } : {}), ...(has?.branch ? { branch: has.branch } : {}), ...(has?.reply ? { said: has.reply.text } : {}) };
 }
 
-function stepEvents(track: LaidTrack, box: LaidBox, facts: PlanFacts): RunEvent[] {
+function stepEvents(plan: FollowupPlan, track: LaidTrack, box: LaidBox, facts: PlanFacts): RunEvent[] {
   const at = { track: track.id };
   const where = { track: trackName(track), step: box.name };
   const last = [...box.work].reverse().find((w) => !w.over);
@@ -53,7 +54,7 @@ function stepEvents(track: LaidTrack, box: LaidBox, facts: PlanFacts): RunEvent[
   const left = box.items.filter((i) => !i.checked && box.open!.items.includes(i.key));
   return [{
     ...at, id: `${stand === 'idle' ? 'open' : 'stopped'}:${box.open.id}`, kind: stand === 'idle' ? 'step-open' : 'step-stopped',
-    facts: { ...where, open: itemFacts(left), ...(workNote(box.open, facts) ? { why: workNote(box.open, facts) } : {}), ...sessionFacts(box.open, facts) },
+    facts: { ...where, open: itemFacts(left), ...(stand === 'idle' ? limitOf(plan, box.open.id) : {}), ...(workNote(box.open, facts) ? { why: workNote(box.open, facts) } : {}), ...sessionFacts(box.open, facts) },
   }];
 }
 
@@ -78,6 +79,24 @@ export function scopesOf(layout: PlanLayout, combine: 'repository' | 'track'): W
 /** The id of what is told once a scope's confirmed work is all done. */
 export const completeEvent = (project: string, track: string | null): string => `complete:${project}:${track ?? ''}`;
 
+/** The sessions of a run with work open, for the orchestrator to check in on when their turn ends short of it. */
+export function watchedOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): Watched[] {
+  const steps = boxesOf(layoutOf(plan, list, facts)).flatMap((box): Watched[] => {
+    const { open } = box;
+    if (open?.kind !== 'session' || open.state !== 'started') return [];
+    return [{ id: open.id, track: box.track, event: `open:${open.id}`, left: box.items.filter((i) => !i.checked && open.items.includes(i.key)).length, idle: workStand(open, facts) === 'idle' }];
+  });
+  const combines = Object.values(plan.combines ?? {}).filter((c) => c.state === 'combining' && ['combining', 'stopped'].includes(combineStand(c, facts).stand))
+    .map((c): Watched => ({ id: c.id, track: c.track, event: `combine-stopped:${c.id}`, left: 1, idle: isCombineIdle(c, facts) }));
+  return [...steps, ...combines];
+}
+
+/** Said with an ended turn once the orchestrator may not send the session on any more by itself. */
+const limitOf = (plan: FollowupPlan, id: string): object => {
+  const check = plan.checks?.[id];
+  return check?.state === 'over' && check.n >= CHECK_INS_MAX ? { askedOn: check.n, limit: true } : {};
+};
+
 /** What became of bringing work together. */
 function combineEvents(plan: FollowupPlan, facts: PlanFacts): RunEvent[] {
   return Object.values(plan.combines ?? {}).sort((a, b) => a.at - b.at).flatMap((c): RunEvent[] => {
@@ -87,7 +106,7 @@ function combineEvents(plan: FollowupPlan, facts: PlanFacts): RunEvent[] {
     if (c.state === 'offered') return [...begun, { id: `combine-offered:${c.id}`, kind: 'combine-offered', track: c.track, facts: { ...about, by: c.opened ? 'Kestrel opened it, as the user allowed' : 'a card waits for the user', left: c.left } }];
     const { stand } = combineStand(c, facts);
     if (stand === 'blocked') return [...begun, { id: `combine-blocked:${c.id}`, kind: 'combine-blocked', track: c.track, facts: { ...about, ...(c.why ? { why: c.why } : {}), ...(c.blocked ? { blocked: c.blocked } : {}) } }];
-    return stand === 'stopped' ? [...begun, { id: `combine-stopped:${c.id}`, kind: 'combine-stopped', track: c.track, facts: { ...about, ...(facts.sessionOf(c.id)?.has?.reply ? { said: facts.sessionOf(c.id)!.has!.reply!.text } : {}) } }] : begun;
+    return stand === 'stopped' ? [...begun, { id: `combine-stopped:${c.id}`, kind: 'combine-stopped', track: c.track, facts: { ...about, ...limitOf(plan, c.id), ...(facts.sessionOf(c.id)?.has?.reply ? { said: facts.sessionOf(c.id)!.has!.reply!.text } : {}) } }] : begun;
   });
 }
 
@@ -95,7 +114,7 @@ function combineEvents(plan: FollowupPlan, facts: PlanFacts): RunEvent[] {
 export function runEvents(plan: FollowupPlan, list: Followup, facts: PlanFacts): RunEvent[] {
   if (plan.state !== 'ready') return [];
   const layout = layoutOf(plan, list, facts);
-  const steps = layout.tracks.flatMap((track) => track.boxes.flatMap((box) => stepEvents(track, box, facts)));
+  const steps = layout.tracks.flatMap((track) => track.boxes.flatMap((box) => stepEvents(plan, track, box, facts)));
   const scopes = scopesOf(layout, plan.policy?.combine ?? 'repository').filter((s) => isComplete(s.boxes, facts)).map(({ project, track, boxes }): RunEvent => ({
     id: completeEvent(project, track), kind: 'work-complete', track,
     facts: { project, ...(track ? { track: trackName(layout.tracks.find((t) => t.id === track)!) } : {}), steps: boxes.filter((b) => b.items.every((i) => i.checked)).map((b) => b.name) },

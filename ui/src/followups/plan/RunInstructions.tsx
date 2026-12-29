@@ -1,6 +1,6 @@
 // The words that say how a run is to go: for one run before its list is reviewed (again), and the user's default for
 // every new one. An agent reads them as the list is reviewed; what it made of them is on the plan (RunPolicy.tsx).
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { RUN_INSTRUCTIONS_MAX, type RunInstructions } from '@kestrel/agent-contract/core';
 import { PageSection } from '../../components/PageSection.tsx';
@@ -55,7 +55,7 @@ export function DefaultInstructions({ back }: { back: () => void }) {
 }
 
 /** The instructions of one run, before its list is reviewed. `held`: what its plan was made with, if it has one. */
-export function RunInstructionsPage({ id, title, held, busy, review, back, manage }: {
+export function RunInstructionsPage({ id, title, held, busy, review, back, manage, computer }: {
   id: string;
   title: string;
   held: RunInstructions | undefined;
@@ -64,6 +64,8 @@ export function RunInstructionsPage({ id, title, held, busy, review, back, manag
   review: (text: string | null, taken: () => void) => void;
   back: { label: string; go: () => void };
   manage: () => void;
+  /** Where the run's orchestrator goes, while that can still be chosen. */
+  computer?: ReactNode;
 }) {
   const defaults = useRunDefaults();
   // Kept until it is sent or cancelled.
@@ -80,6 +82,7 @@ export function RunInstructionsPage({ id, title, held, busy, review, back, manag
   return <div className="page column narrow inbox-page plan-page run-text">
     <div className="plan-top"><Back label={back.label} go={back.go} />
       <PageHeader title="Run instructions" line={`${title} · Changes here apply to this run only.`} actions={<button type="button" className="secondary-button small" onClick={manage}>Manage defaults</button>} /></div>
+    {computer}
     <label className="plan-field"><span aria-hidden>Instructions for this run</span>
       <textarea aria-label="Instructions for this run" className="form-control" rows={6} maxLength={RUN_INSTRUCTIONS_MAX} value={value} onChange={(e) => setTyped(e.target.value)} /></label>
     <div className="plan-panel-actions"><button type="button" className="secondary-button small" disabled={known === null || isUsual} onClick={() => setTyped(usual(known!))}>{mine ? 'Use my default' : 'Use Kestrel default'}</button></div>

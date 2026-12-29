@@ -3,14 +3,14 @@ import { PageSection } from '../components/PageSection.tsx';
 // and the session it came from; and under the reply it came from, labelled Followup. Every copy reads the one row in
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Ellipsis, Pin } from 'lucide-react';
+import { ArrowUpRight, Pin } from 'lucide-react';
 import { hasSubsteps, doneCount, itemNote, type FollowupRow } from '@kestrel/factories';
 import type { Followup } from '@kestrel/agent-contract/core';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
 import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
-import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
+import { SplitButton } from '../components/SplitButton.tsx';
 import type { MenuItem } from '@kestrel/agent-contract/core';
 import { contextMenu } from '../menuState.ts';
 import { STATUS_DOT, STATUS_LABEL, statusOf } from '@kestrel/agent-contract/core';
@@ -108,20 +108,13 @@ export function FollowupItems({ followup, where, visible, trailing, menu, editin
     </>} />;
 }
 
+/** Edit, with what else can be done to the list in its menu; an archived one is only restored. */
 export function FollowupActions({ row }: { row: Pick<FollowupRow, 'id' | 'title' | 'followupArchived'> }) {
-  const wasOpen = useRef(false);
   return <div className="fu-actions interaction-card-actions">
-    {!row.followupArchived && <button type="button" className="secondary-button small" aria-label={`Edit ${row.title}`}
-      onClick={() => setEditingFollowup(row.id)}>Edit</button>}
-    <button type="button" className="fu-pin" aria-label={`More actions for ${row.title}`} title="More actions" aria-haspopup="menu"
-      onPointerDown={event => { wasOpen.current = menuOpenFrom(event.currentTarget); }}
-      onClick={event => {
-        if (!wasOpen.current || event.detail === 0) {
-          const action = row.followupArchived ? 'Restore' : 'Archive';
-          openFrom(event.currentTarget, [{ id: action, label: action }], () => void archiveFollowup(row, !row.followupArchived));
-        }
-        wasOpen.current = false;
-      }}><Ellipsis size={16} aria-hidden /></button>
+    {row.followupArchived
+      ? <button type="button" className="secondary-button small" aria-label={`Restore ${row.title}`} onClick={() => void archiveFollowup(row, false)}>Restore</button>
+      : <SplitButton aria-label={`Edit ${row.title}`} onClick={() => setEditingFollowup(row.id)}
+        menu={{ label: `More actions for ${row.title}`, items: [{ id: 'archive', label: 'Archive' }], onPick: () => void archiveFollowup(row, true) }}>Edit</SplitButton>}
   </div>;
 }
 

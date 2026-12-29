@@ -100,7 +100,13 @@
 .kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
 .kestrel .fu-origin { flex: none; }
-/* At the bottom of the window, its Edit and ··· stay clear of a toast (app.css), so several can be archived in a row. */
+/* The column's foot: the project, then the session the list came from, each on one line that ends in an ellipsis. */
+.kestrel .fu-origin-lines { display: grid; justify-items: start; min-width: 0; }
+.kestrel .fu-origin-lines > .fu-source { min-width: 0; max-width: 100%; }
+.kestrel .fu-origin-lines svg { flex: none; }
+.kestrel .fu-origin-project { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--s-ink); }
+.kestrel .fu-edit-footer .fu-origin-project { margin-inline-end: auto; }
+/* At the bottom of the window, its Edit button and menu stay clear of a toast (app.css), so several can be archived in a row. */
 .kestrel .fu-pinned:not(:has(> .fu-split-lower)) > .fu-origin { anchor-name: --followup-foot; }
 .kestrel .fu-edit-footer { display: block; }
 .kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }

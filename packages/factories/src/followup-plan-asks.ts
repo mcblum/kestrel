@@ -156,7 +156,7 @@ export function asPlanChange(raw: unknown): RunChange {
     };
     case 'start': return { do: 'start', items: names(c.items), ...(c.policy !== undefined ? { policy: policyOf(c.policy) } : {}) };
     case 'policy': return { do: 'policy', set: policyPartOf(c.set) };
-    case 'retry': return { do: 'retry', box: name(c.box) };
+    case 'retry': case 'troubleshoot': return { do: c.do, box: name(c.box) };
     case 'track': return { do: 'track', track: name(c.track), name: textOrNull(c.name) };
     case 'remove': return { do: 'remove', item: name(c.item), ...(c.delete === true ? { delete: true } : {}) };
     case 'add-track': return { do: 'add-track', name: name(c.name), items: several(c.items, newItem), ...addedWork(c), ...(c.each === true ? { each: true } : {}) };

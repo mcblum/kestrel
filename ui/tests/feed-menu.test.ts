@@ -302,10 +302,17 @@ function withFocus(): void {
   Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (on?.isConnected ? on : document.body) });
 }
 
+/** The order these tests name the next post by. */
+const oldestFirst = async (feed: Feed) => {
+  const { saveFeedOrder } = await feed.load('/src/feed/feedMemory.ts');
+  await act(async () => saveFeedOrder('oldest'));
+};
+
 test('the focus goes to the next post when one leaves, to the one before from the last, and to the end from the only one', async () => {
   await withFeed(async (feed) => {
     withFocus();
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], thin: [asked, thinSaid] });
+    await oldestFirst(feed);
     await feed.push([waiting('c1'), next, thin]);
     feed.server.answer = taking;
     const at = () => document.activeElement!.closest('[data-post]')?.textContent ?? document.activeElement!.className;
@@ -329,6 +336,7 @@ test('Hide and Mark as read can be pressed again on the next post, never a decis
   await withFeed(async (feed) => {
     withFocus();
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], thin: [asked, thinSaid], second: [asked, said('s', { text: 'Sorted.' })] });
+    await oldestFirst(feed);
     await feed.push([waiting('c1'), next, thin, second]);
     feed.server.answer = taking;
     const command = (title: string, name: string) => feed.post(title)!.querySelector<HTMLElement>(`[data-feed-command="${name}"]`)!;

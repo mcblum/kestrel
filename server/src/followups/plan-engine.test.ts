@@ -1,4 +1,5 @@
 // The work of a confirmed plan: what starts, when, and that it starts once.
+import { execFileSync } from 'node:child_process';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Refused } from '@kestrel/agent-contract/core';
 import { BY_HAND_MS, boxesOf, dayOf, layoutOf } from '@kestrel/factories';
@@ -19,6 +20,7 @@ const desk = () => {
 };
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   for (const d of open.splice(0)) d.service.close();
 });
 
@@ -62,7 +64,7 @@ it('gives a box one session, which checks its items one by one, and asks for no 
   const worker = work[0]!;
   expect((await d.workspace.state()).links).toContainEqual(expect.objectContaining({ parentId: run, childId: worker.id }));
   expect((await rowOf(d, id)).items.slice(0, 2).map((i) => i.launchedSessionId)).toEqual([worker.id, worker.id]);
-  // The review ran in Ask; the work the user confirmed does not stop at its first command.
+  // The work the user confirmed does not stop at its first command.
   expect(d.fake.starts.at(-1)!.options.permission).toBe('auto');
   const tools = d.fake.starts.at(-1)!.options.tools;
   const key = async (text: string) => keyOf(await rowOf(d, id), text);
@@ -260,7 +262,8 @@ it('starts a box on the Build choice, unless the box names its own', async () =>
 async function asked() {
   const d = desk();
   await turnFactoriesOn(d.runtime);
-  const config = await d.runtime.registerProject(makeRepoWithOrigin('config'), 'Config');
+  const folder = makeRepoWithOrigin('config');
+  const config = await d.runtime.registerProject(folder, 'Config');
   const factory = await d.runtime.factories.create({ name: 'Infrastructure', projects: ['example.org/team/config'] });
   const id = await saved(d, ['Runner', 'Screen']);
   const session = await reviewed(d, id, { tracks: [{ steps: [step('Runner'), step('Screen')] }] });
@@ -271,7 +274,7 @@ async function asked() {
     await d.runtime.factoryRequests.received({ arrival: (await sent())[0]!.arrival, factoryName: 'Infrastructure', run: sessionOriginRun(session), stage: null, outcome, ...(gen ? { gen } : {}) }, true);
     await settle(d);
   };
-  return { d, id, session, sent, back };
+  return { d, id, session, sent, back, folder };
 }
 
 it('asks a factory for a box, says when it waits on the user, and checks its items when it comes back done', async () => {
@@ -319,6 +322,45 @@ it('sends a request again for another try, once, and not again after a restart',
   await settle(again);
   expect(await again.runtime.factoryRequests.sentBySession(session)).toHaveLength(2);
   expect((await box(again, id, 'Runner')).work[1]).toMatchObject({ state: 'started' });
+});
+
+it('has a session troubleshoot a request that failed, told why and where, which finishes its items', async () => {
+  const { d, id, sent, back, folder } = await asked();
+  // A session of a run starts from what origin has.
+  execFileSync('git', ['-C', folder, 'update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  // Its origin is only a name: a fetch fails at once instead of waiting for the network.
+  vi.stubEnv('GIT_SSH_COMMAND', 'false');
+  await back({ result: 'failed', summary: 'No room for it.', runs: ['r1'] });
+  await ask(d, id, { do: 'troubleshoot', box: (await box(d, id, 'Runner')).id });
+  await settle(d);
+  const { by, work } = await box(d, id, 'Runner');
+  expect([by, work]).toMatchObject(['session', [{ kind: 'request', over: true, troubleshoot: true }, { kind: 'session', state: 'started' }]]);
+  expect(await started(d)).toEqual(['Troubleshoot: Runner']);
+  expect(await sent()).toHaveLength(1);
+  const told = d.fake.turns.findLast((t) => t.text.includes('Item key:'))!.text;
+  expect(told).toContain('First find out why it failed');
+  expect(told).toContain('No room for it.');
+  expect(told).toContain((await sent())[0]!.arrival);
+  await check(d, id, 'Runner');
+  expect(await started(d)).toContain('Screen');
+});
+
+it.each([['failed', 'The disk is full.'], ['stopped', 'Its session was stopped.']])('tells who troubleshoots a session that started and then %s why', async (how, why) => {
+  const d = desk();
+  const id = await saved(d, ['Runner']);
+  await reviewed(d, id, { tracks: [{ steps: [step('Runner')] }] });
+  d.fake.hold = true;
+  await confirm(d, id);
+  const first = (await box(d, id, 'Runner')).work[0]!;
+  expect(first).toMatchObject({ state: 'started' });
+  if (how === 'failed') d.fake.turns.at(-1)!.emit({ type: 'failed', reason: why, kind: 'other' });
+  else await d.runtime.stop(first.id);
+  await settle(d);
+  await ask(d, id, { do: 'troubleshoot', box: (await box(d, id, 'Runner')).id });
+  await settle(d);
+  const told = d.fake.turns.findLast((t) => t.text.includes('The failed try, as data:'))!.text;
+  expect(told).toContain(why);
+  expect(told).toContain(first.id);
 });
 
 it('keeps a try nobody answered as it is, and asks again under the same id only after a while', async () => {

@@ -337,6 +337,8 @@ export interface ConnectOpArgs {
    * orchestrator). `phone`: asked from a phone; set by the dispatcher of the computer the phone asked, never trusted from it.
    */
   'followups.run': { id: string; machine?: string | null; phone?: boolean; /** How this run is to go; absent: by the user's default. */ instructions?: string };
+  /** `followups.run` asked of the computer the user chose for the orchestrator, for a list nobody runs yet. */
+  'followups.runOn': { id: string; instructions?: string };
   /**
    * Desk only: one thing asked of the plan a followup's list is worked through by (review again, cancel the review, move,
    * choose, settings, start, retry), on the computer that runs the list. Its meaning is checked there (server followups/plans.ts).
@@ -1268,6 +1270,13 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/followups/run (FollowupRuns.start; a new start from another device by that computer\'s switch, never Bypass)',
     fields: ['id', 'machine', 'phone', 'instructions'],
     check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), machine: a.machine === null ? { ok: true, value: null } : optional(a, 'machine', id), phone: optional(a, 'phone', flag), instructions: optional(a, 'instructions', text(RUN_INSTRUCTIONS_MAX)) }),
+  },
+  'followups.runOn': {
+    held: COMPUTER,
+    mapsTo: 'POST /api/followups/run { on } (FollowupRuns.start on the computer chosen for the orchestrator, by its switch, never Bypass)',
+    who: 'desk',
+    fields: ['id', 'instructions'],
+    check: (a) => all({ id: text(FOLLOWUP_ID_MAX)(a, 'id'), instructions: optional(a, 'instructions', text(RUN_INSTRUCTIONS_MAX)) }),
   },
   'followups.plan': {
     held: { kind: 'followup', by: 'id' },

@@ -64,6 +64,8 @@ export interface PlanWork {
   arrival?: string;
   /** The user asked for another try: what it did not finish is free to start again. */
   over?: true;
+  /** With `over`: the next try is an agent that first finds out why this one failed. */
+  troubleshoot?: true;
 }
 
 /**
@@ -169,6 +171,18 @@ export interface TrackOrchestrator {
   why?: string;
 }
 
+/**
+ * How the orchestrator's check-ins on one session of the run go, while its work is open. `watched`: it works, or its turn
+ * just ended. `asked`: its turn ended with work open and the orchestrator has it. `over`: that came to nothing, so the user is asked.
+ */
+export interface PlanCheck {
+  /** Check-ins since the last item was done. */
+  n: number;
+  /** Items that were open then. */
+  left: number;
+  state: 'watched' | 'asked' | 'over';
+}
+
 export type PlanState = 'reviewing' | 'failed' | 'cancelled' | 'ready';
 
 export interface FollowupPlan {
@@ -204,6 +218,8 @@ export interface FollowupPlan {
   combines?: Record<string, PlanCombine>;
   /** With one orchestrator for each track, theirs, by the track's id. */
   orchestrators?: Record<string, TrackOrchestrator>;
+  /** The orchestrator's check-ins, by the id of the session they are about. Written by the computer that runs the list. */
+  checks?: Record<string, PlanCheck>;
 }
 
 export const EMPTY_PLAN: FollowupPlan = { state: 'reviewing', at: 0, tracks: {}, boxes: {}, places: {}, picks: {}, needs: {}, dates: {}, work: {} };

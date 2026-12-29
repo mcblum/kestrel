@@ -320,6 +320,25 @@ test('the plan’s computers are chosen in place; a step follows them until it h
   await own.waitFor({ state: 'detached' });
 }));
 
+test('the computer of the orchestrator is chosen before the review, and those of the tasks above the tracks', { skip }, async () => {
+  await withPlan('new', async (tab) => {
+    const asked: string[] = [];
+    tab.on('console', (line: any) => { if (line.text().startsWith('fixture run|')) asked.push(line.text().slice(12)); });
+    await tab.getByRole('button', { name: /^Runs on This/ }).click();
+    assert.match(await tab.locator('[role^="menuitem"]', { hasText: 'Willow' }).innerText(), /asleep/);
+    await tab.locator('[role^="menuitem"]', { hasText: 'Orion' }).click();
+    await tab.getByRole('button', { name: 'Runs on Orion' }).waitFor();
+    await tab.getByRole('button', { name: 'Review plan' }).click();
+    await tab.getByText(/^Reviewing \d+ items/).waitFor();
+    assert.deepEqual(asked, ['orion']);
+  });
+  await withPlan('ready', async (tab) => {
+    const top = (selector: string) => tab.locator(selector).first().evaluate((e: Element) => e.getBoundingClientRect().top);
+    assert.ok((await top('.plan-uses')) < (await top('.plan-track')));
+    await tab.getByText(/^Orchestrator on This/).waitFor();
+  });
+});
+
 test('work none of its computers could ever do is said before Start, and choosing another settles it', { skip }, () => withPlan('nowhere', async (tab) => {
   const start = tab.getByRole('button', { name: 'Start selected' });
   await tab.locator('.plan-conflicts').getByText('None of the computers chosen for “Clear old reports” can work on its project.').waitFor();
@@ -413,6 +432,16 @@ test('a finished step’s last words can be answered in its item, and a stopped 
     const stopped = tab.getByRole('region', { name: /^Track 4 stopped/ });
     assert.equal(await stopped.getByRole('textbox').count(), 0);
     assert.equal(await stopped.locator('button.secondary-button', { hasText: 'Try again' }).count(), 1);
+  });
+});
+
+test('a step the orchestrator checks in on says so and asks nothing of the user', { skip }, async () => {
+  await withPlan('checking', async (tab) => {
+    const step = tab.locator('.plan-box[data-stand=checking]');
+    await step.getByText('The orchestrator is checking in.', { exact: false }).waitFor();
+    assert.equal(await step.count(), 1);
+    assert.equal(await step.getByRole('button', { name: 'Try again' }).count(), 0);
+    assert.equal(await tab.locator('.run-need').count(), 0);
   });
 });
 
@@ -615,4 +644,30 @@ test('a track is one card in every state: its header, its steps and Add work are
 test('while running, the mark beside a track’s count says what its steps need', { skip }, () => withPlan('running', async (tab) => {
   const marks: string[] = await tab.locator('.plan-track-count .plan-stand').evaluateAll((all: HTMLElement[]) => all.map((e) => e.dataset.stand!));
   assert.deepEqual(marks, ['needs', 'needs', 'working', 'stopped']);
+}));
+
+test('a started item links to what it started by its kind, and a working step opens the workflow under way', { skip }, () => withPlan('workflows&shell=240', async (tab) => {
+  const kinds: string[] = await tab.locator('.plan-item [data-started]').evaluateAll((all: HTMLElement[]) => all.map((e) => `${e.closest('.plan-item')!.querySelector('.plan-number')!.textContent} ${e.dataset.started}`));
+  assert.deepEqual(kinds, ['#1 session', '#4 session', '#7 session', '#3 workflow', '#6 session', '#13 session', '#17 workflow']);
+  // The opened item names all of them.
+  await tab.locator('[data-plan-item="item-1"]').click();
+  await tab.getByRole('button', { name: 'Verify missed backups, workflow run' }).waitFor();
+  await tab.getByRole('button', { name: 'Fix receipt emails, session' }).waitFor();
+  // What stopped is reached from its panel too.
+  await tab.getByRole('region', { name: /^Track 4 stopped/ }).getByRole('button', { name: 'Restore volume access, workflow run' }).waitFor();
+  await tab.getByRole('region', { name: 'Diagnose export stalls' }).getByRole('button', { name: 'Working. Open its workflow run' }).click();
+  await tab.locator('[data-page$="wf-diagnose/runs/diagnose"]').waitFor();
+}));
+
+test('a failed step can be handed to an agent to troubleshoot, from its panel or the step, beside Try again', { skip }, () => withPlan('workflows', async (tab) => {
+  const step = tab.getByRole('region', { name: 'Clear old reports' });
+  const panel = tab.getByRole('region', { name: /^Track 4 stopped/ });
+  await panel.getByRole('button', { name: 'Troubleshoot Clear old reports' }).waitFor();
+  await step.getByRole('button', { name: 'Try again' }).waitFor();
+  const asked = tab.waitForEvent('console', (m: any) => m.text().startsWith('fixture plan|'));
+  await step.getByRole('button', { name: 'Troubleshoot Clear old reports' }).click();
+  assert.equal((await asked).text(), 'fixture plan|{"do":"troubleshoot","box":"box-3-0"}');
+  await panel.waitFor({ state: 'detached' });
+  // A session does it from here on.
+  await step.getByRole('img', { name: /^Session/ }).waitFor();
 }));

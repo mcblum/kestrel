@@ -34,13 +34,14 @@ export function eventsText(events: readonly RunEvent[]): string {
 }
 
 const WHAT_NOW = [
-  'step-open: its turn ended with items open. Read what it said, and tell the user in a sentence what it needs. If it only stopped short, ask it to go on with ask_session.',
-  'step-stopped: say why, and that Try again is on the plan’s page.',
+  'step-open: its turn ended with items open. The user is not asked yet: you check in first, in this turn. Read what it said. If it stopped short, left the work uncommitted, only reported, or asked something the list, the plan or the user’s instructions answer, tell it with ask_session to finish and check its items off. Do not do so only when it is blocked on something only the user can give: a decision, an access, an approval. Then say in a sentence what it is blocked on. Once your turn is over and it is not back at work, Kestrel shows the user that it needs them.',
+  'A step-open or combine-stopped with limit: it was sent on that many times and finished nothing more, so the user is asked now. Do not send it on again. Tell them what it is stuck on.',
+  'step-stopped: say why, and that Try again and Troubleshoot are on the plan’s page.',
   'step-done: nothing to do unless what it said shows a problem.',
   'work-complete: look at what its steps said. If nothing is missing, call followup_combine with the project, and the track when one is named, in this turn: once your turn is over without it, Kestrel brings the work together itself. If something is missing, have its session finish it with ask_session, or put a question to the user: Kestrel waits while either is open.',
   'combine-started: Kestrel is bringing that work together itself, for your turn ended without it. Do not ask for it again.',
   'combine-blocked: nothing was brought together, or it could not be finished. Tell the user what is in the way and what they can do. Once it is settled, call followup_combine again.',
-  'combine-stopped: its session ended its turn without handing the branch in. Read what it said, and ask it to go on with ask_session, or tell the user what it needs.',
+  'combine-stopped: its session ended its turn without handing the branch in. Check in as for step-open: ask it to go on with ask_session, unless only the user can settle what is in the way. Then tell them what that is.',
   'combine-offered: tell the user in a sentence what the pull request holds, what was left out and whether it waits for them.',
   'run-complete: give the user a short account of the whole run.',
 ].join('\n');

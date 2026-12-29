@@ -7,12 +7,12 @@ import { inView } from '@kestrel/agent-contract/core';
 import { rowDot, type SessionView } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
 import { attentionBySession, FOREMAN_KIND } from '@kestrel/agent-contract/sessions';
-import { feedOf, occurrenceOf, type Feed, type FeedPost, type HiddenPosts, type ResultPost } from '@kestrel/navigation';
+import { feedOf, inFeedOrder, occurrenceOf, type Feed, type FeedPost, type HiddenPosts, type ResultPost } from '@kestrel/navigation';
 import { useAttentionPrefs } from '../attentionPrefs.ts';
 import { useApp, appStore } from '../store.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { useHiddenPosts } from './hiddenPosts.ts';
-import { isAnswer, RECEIPT_AGE_MS, RECEIPT_TRUST_MS, useReadPressed, useReceipts, type Receipt } from './feedMemory.ts';
+import { isAnswer, RECEIPT_AGE_MS, RECEIPT_TRUST_MS, useFeedOrder, useReadPressed, useReceipts, type Receipt } from './feedMemory.ts';
 import { useLeaving, type Leaving } from './leaving.ts';
 
 type State = ReturnType<typeof appStore.get>;
@@ -83,10 +83,16 @@ export function useFeed(): FeedView {
   const hidden = useHiddenPosts();
   const now = useMinuteNow();
   const feed = feedFrom(workspace, seen, pullRequests, prefs, hidden);
-  return useMemo(() => ({
-    ...pressedOver(feed, left, receipts, now), running: feed.running,
-    listed: new Set([...feed.waiting, ...feed.results, ...feed.hidden].map(occurrenceOf)),
-  }), [feed, left, receipts, now]);
+  const order = useFeedOrder();
+  return useMemo(() => {
+    const pressed = pressedOver(feed, left, receipts, now);
+    return {
+      ...pressed, running: feed.running,
+      waiting: inFeedOrder(pressed.waiting, order), results: inFeedOrder(pressed.results, order), hidden: inFeedOrder(pressed.hidden, order),
+      sending: { feed: inFeedOrder(pressed.sending.feed, order), hidden: inFeedOrder(pressed.sending.hidden, order) },
+      listed: new Set([...feed.waiting, ...feed.results, ...feed.hidden].map(occurrenceOf)),
+    };
+  }, [feed, left, receipts, now, order]);
 }
 
 /** What the feed holds, as the sidebar's row and the rail count it: the posts that wait on the user, and the results not read. */

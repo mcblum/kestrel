@@ -13,7 +13,7 @@ import { holdsKey } from '../projects/project-material-record.ts';
 export const FORM_FIELDS_MAX = 12;
 /** Named values of one `choice` or `choices` field. */
 export const FIELD_VALUES_MAX = 10;
-/** A field's label and a value's label. */
+/** A field's label, a value's label and a value's id. */
 export const FIELD_LABEL_MAX = 80;
 export const FIELD_HELP_MAX = 300;
 /** A `text` answer of several lines, at most (a field may set less with `max`). */
@@ -27,6 +27,7 @@ export const FIELD_KINDS = ['choice', 'choices', 'toggle', 'text', 'number'] as 
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export interface FieldValue {
+  /** What the answer is kept as: any one line of text ("4.1"), only ever compared whole and never named in a reference. */
   id: string;
   label: string;
   /** One line under the value on a card (design/workflow-inputs): what choosing it does. */
@@ -56,7 +57,6 @@ export interface Field {
 }
 
 const FIELD_ID = /^[A-Za-z][\w-]{0,39}$/;
-const VALUE_ID = /^[A-Za-z0-9][\w-]{0,39}$/;
 const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export type FormRead = { ok: true; fields: Field[] } | { ok: false; problem: string };
@@ -81,8 +81,10 @@ function readValues(raw: unknown, where: string): FieldValue[] {
   const seen = new Set<string>();
   return raw.map((v, i) => {
     const at = `${where}[${i}]`;
-    const id = typeof v === 'string' ? v : obj(v) ? v.id : undefined;
-    if (typeof id !== 'string' || !VALUE_ID.test(id)) return fail(`${at}.id`, 'a value\'s id is a letter or digit then up to 39 letters, digits, - or _.');
+    const given = obj(v) ? v.id : v;
+    if (typeof given === 'number') return fail(`${at}.id`, 'write it as text, in quotes ("4.0"): a number loses its zeros.');
+    const id = words(given, `${at}.id`, FIELD_LABEL_MAX, true);
+    if (/\p{Cc}/u.test(id)) fail(`${at}.id`, 'one line of text.');
     if (seen.has(id)) fail(`${at}.id`, `"${id}" is listed twice.`);
     seen.add(id);
     const help = obj(v) ? words(v.help, `${at}.help`, FIELD_HELP_MAX, false) : '';
@@ -288,7 +290,7 @@ export function looseAnswers(raw: unknown): Answers {
     if (!FIELD_ID.test(id)) continue;
     if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) out[id] = v;
     else if (typeof v === 'string' && !holdsKey(v)) out[id] = v.slice(0, FIELD_TEXT_MAX);
-    else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) out[id] = (v as string[]).slice(0, FIELD_VALUES_MAX).map((x) => x.slice(0, 40));
+    else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) out[id] = (v as string[]).slice(0, FIELD_VALUES_MAX).map((x) => x.slice(0, FIELD_LABEL_MAX));
   }
   return out;
 }

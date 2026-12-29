@@ -86,7 +86,7 @@ function TagBlock({ entry, present, active, sessions, renderSession }: TagProps)
   const drop = useTagDrop(tag, sessions);
   const tint = useTagTint(tag);
   const renaming = useApp((s) => s.renaming === tagRenameKey(tag));
-  const rename = (name: string) => void actions.renameTagEverywhere(tag, name).then((done) => done && tabActions.renameTagFold(tag, name));
+  const rename = (name: string) => void actions.renameTagEverywhere(tag, name).then((done) => done && tabActions.tagRenamed(tag, name));
   return (
     <div className={`tag-block${reorder.edge ? ` drop-${reorder.edge}` : ''}${tint.className}`} style={tint.style} {...reorder.props}>
       <div className="fold-row">

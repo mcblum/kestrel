@@ -3,21 +3,22 @@
 // columns, and what stands in a checkbox's place while work runs moves nothing.
 import { useEffect, useRef } from 'react';
 import { ArrowDown, ArrowUpRight, CalendarDays, ChevronRight, Factory, GripVertical, MessagesSquare, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
-import { ANOTHER_TRACK, boxStand, NEW_TRACK, dayOf, itemStand, itemsToStart, ownItem, trackName, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanStand } from '@kestrel/factories';
+import { ANOTHER_TRACK, boxStand, canTroubleshoot, NEW_TRACK, dayOf, itemStand, itemsToStart, mainStarted, ownItem, startedByItem, startedBySession, startedByWork, trackName, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanStand, type StartedWork } from '@kestrel/factories';
 import { InboxPick } from '../../components/InboxList.tsx';
 import { Listing } from '../../components/Listing.tsx';
 import { ListingCheckbox, type RowSelection } from '../../components/ListingSelection.tsx';
 import { SelectAll } from '../../components/SelectAll.tsx';
 import { useFactories } from '../../factories/factoryData.ts';
-import { actionClick, openSession, openView } from '../../route.ts';
+import { actionClick, openSession } from '../../route.ts';
 import { useApp } from '../../store.ts';
 import { BoxSettings } from './BoxSettings.tsx';
 import { bridgesOf, itemPlaces, moveInto, moveToTrack, waitsOf, type Moving } from './moves.ts';
 import { StandChip, StandDot } from './PlanStand.tsx';
-import { needsId, Said, SessionLink } from './RunNeeds.tsx';
+import { needsId, Said, TroubleshootButton } from './RunNeeds.tsx';
 import { ItemRequest } from './RunResults.tsx';
 import type { TermsOf } from './run-terms.ts';
 import { ReplyField, ReplySent } from './RunReply.tsx';
+import { openStarted, openStartedLabel, StartedIcon, StartedLinks, useStartedFrom } from './RunStarted.tsx';
 import { useRunReplies } from './run-replies.ts';
 import { isWithoutChanges } from './run-work.ts';
 import { canReply, repliesTo } from './run-words.ts';
@@ -85,21 +86,21 @@ function Doer({ box, computers }: { box: LaidBox; computers: PlanComputers }) {
   return <span className="plan-doer" role="img" aria-label={words} title={words}><Icon aria-hidden /></span>;
 }
 
-/** Where the work of a box is: its session, the request at its factory, or the user's own item. */
-function useWorkPlace(box: LaidBox, focusYours: (item: string) => void): { open: (newTab: boolean) => void; label: string } | null {
+/**
+ * Where the work of a box is: what it started (a workflow that goes on before the session that started it), or the user's
+ * own item. A step that needs the user or stopped leads to the session itself, which says why.
+ */
+function useWorkPlace(box: LaidBox, stand: PlanStand, focusYours: (item: string) => void): { open: (newTab: boolean) => void; label: string } | null {
+  const from = useStartedFrom();
   if (box.by === 'you') {
     const first = box.items.find((i) => !i.checked && i.pick === 'go');
     return first ? { open: () => focusYours(first.key), label: `Go to #${first.number}` } : null;
   }
   const own = box.open ? undefined : ownItem(box);
-  if (own) {
-    const { session } = own.own;
-    return session === null ? null : { open: (newTab) => openSession(session, newTab), label: `Open the session of #${own.number}` };
-  }
   const work = box.open ?? box.work.at(-1);
-  if (!work || work.state === 'refused') return null;
-  if (work.kind === 'session') return { open: (newTab) => openSession(work.id, newTab), label: 'Open its session' };
-  return box.factory ? { open: (newTab) => openView({ kind: 'factories', factory: box.factory!, ...(work.arrival ? { section: 'arrival' as const, item: work.arrival } : {}) }, newTab), label: 'Open the request' } : null;
+  const started = own ? (own.own.session === null ? [] : startedBySession(own.own.session, from)) : work ? startedByWork(work, box.factory, from) : [];
+  const to: StartedWork | null = stand === 'working' ? mainStarted(started) : started[0] ?? null;
+  return to && { open: (newTab) => openStarted(to, newTab), label: openStartedLabel(to) };
 }
 
 function Grip({ moving, of, name }: { moving: MovingWork; of: Moving; name: string }) {
@@ -115,6 +116,7 @@ function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: Laid
   // The first of the user's own has the button in its step's last row.
   const isFirst = box.by === 'you' && isYours(p, box) && itemsToStart(box)[0] === item;
   const mine = !isFirst && !item.checked && (p.running ? item.pick === 'go' : false) && (box.by === 'you' || item.own?.stand === 'needs' || (box.open !== null && workStand(box.open, p.view.facts) === 'idle'));
+  const started = startedByItem(box, item, p.view.needs.items[item.key]?.session ?? null, useStartedFrom());
   const last = p.view.needs.steps[box.id]?.reply;
   // The end of what its session said: a question it only wrote is found here.
   const said = last && (item.own ? item.own.session === last.session : box.work.some((w) => w.id === last.session && w.items.includes(item.key))) ? last : null;
@@ -132,7 +134,7 @@ function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: Laid
     {said && <Said reply={said.said} session={said.session} />}
     {said && !hasPanel && canReply(said.session, p.view.facts) && <ReplyField session={said.session} from="item" />}
     {replied && <ReplySent session={session!} reply={replied} />}
-    {session && <div className="plan-detail-actions"><SessionLink id={session} />{item.checked && <ItemRequest view={p.view} box={box} item={item} termsOf={p.termsOf} />}</div>}
+    {started.length > 0 && <div className="plan-detail-actions"><StartedLinks started={started} />{item.checked && <ItemRequest view={p.view} box={box} item={item} termsOf={p.termsOf} />}</div>}
     {(places.length > 0 || mine) && <div className="plan-detail-actions">
       {places.length > 0 && <InboxPick label={`Move ${item.text}`} any="Move to…" value="" choices={places} onChange={(value) => p.moving.move({ item: item.key }, places.find((c) => c.value === value)?.move ?? null)} />}
       {mine && <button type="button" className="secondary-button small" data-plan-done={item.key} onClick={() => void p.markDone(item)}>Mark done</button>}
@@ -142,6 +144,7 @@ function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: Laid
 
 function Item({ p, track, box, item, stand }: { p: TracksProps; track: LaidTrack; box: LaidBox; item: LaidItem; stand: BoxStand }) {
   const { layout } = p.view;
+  const started = mainStarted(startedByItem(box, item, p.view.needs.items[item.key]?.session ?? null, useStartedFrom()));
   const expanded = p.opened.has(item.key);
   const at = itemStand(box, item, stand.stand);
   const checkbox = p.editing && !item.locked;
@@ -165,6 +168,7 @@ function Item({ p, track, box, item, stand }: { p: TracksProps; track: LaidTrack
       </button>
       {p.editing && <Grip moving={p.moving} of={{ item: item.key }} name={`#${item.number} ${item.text}`} />}
       {isGoing(p) && !item.locked && <button type="button" className="icon-button inbox-row-menu" title="Remove from this run…" aria-label={`Remove #${item.number} ${item.text} from this run`} onClick={() => p.remove(item, `${trackName(track)} · ${box.name}`)}><Trash2 aria-hidden /></button>}
+      {!p.editing && started && <StartedIcon started={started} item={`#${item.number} ${item.text}`} />}
     </li>
     {expanded && <ItemDetail p={p} box={box} item={item} />}
   </>;
@@ -182,10 +186,10 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
   const nothing = box.by === 'session' && stand.stand === 'done' && isWithoutChanges(p.view.plan, box);
   const items = free(box.items);
   const settings = p.editing && p.settings === box.id;
-  const place = useWorkPlace(box, p.focusYours);
+  const place = useWorkPlace(box, stand.stand, p.focusYours);
   const gear = useRef<HTMLButtonElement>(null);
   const chip = box.started || (p.running && !p.editing);
-  const failed = box.open !== null && ['stopped', 'idle'].includes(workStand(box.open, facts));
+  const failed = box.open !== null && !box.checking && ['stopped', 'idle'].includes(workStand(box.open, facts));
   const next = track.boxes[track.boxes.indexOf(box) + 1];
   const mark = p.moving.mark?.on === `box:${box.id}` ? p.moving.mark.side : undefined;
   const drop = p.moving.drop((moving, e) => {
@@ -214,7 +218,9 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
       {settings && <li className="plan-detail"><BoxSettings view={p.view} box={box} computers={p.computers} move={(to) => p.moving.move({ box: box.id }, to)} done={close} /></li>}
       {chip && (stand.note || failed || stand.stand === 'room') && <li className="plan-detail plan-note" role={failed ? 'status' : undefined}>
         <small>{stand.note ?? (stand.stand === 'room' ? 'It starts by itself when a session is free.' : null)}</small>
-        {answers ? <button type="button" className="secondary-button small" onClick={() => showNeeds(box.id)}>Reply</button> : failed && <button type="button" className="secondary-button small" disabled={p.view.busy} onClick={() => void act({ do: 'retry', box: box.id })}>Try again</button>}
+        {answers ? <button type="button" className="secondary-button small" onClick={() => showNeeds(box.id)}>Reply</button> : failed && <span className="plan-panel-actions">
+          {canTroubleshoot(box.open!, facts) && <TroubleshootButton view={p.view} box={box} />}
+          <button type="button" className="secondary-button small" disabled={p.view.busy} onClick={() => void act({ do: 'retry', box: box.id })}>Try again</button></span>}
       </li>}
       {box.items.map((item) => <Item key={item.key} p={p} track={track} box={box} item={item} stand={own} />)}
       {isGoing(p) && nothing && <li className="plan-detail plan-note"><small>No code changes · No {p.termsOf(box.project).short} needed</small></li>}

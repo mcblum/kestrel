@@ -12,12 +12,17 @@ const next = session('next', 'Signs', { openCards: { next: 'n1' }, updatedAt: no
 const nextSaid = said('n1', { next: { recap: 'Contrast is up. Two displays were not tried.', ask: 'Release tonight?', replies: ['Release', 'Wait'] } });
 const failed = session('fail', 'Reconcile', { state: 'attention', note: 'Failed · No export found', updatedAt: now - 25 * MIN });
 
-test('what waits comes first, longest waiting first, then results; running work is a count', async () => {
+test('what waits comes first, then results, the newest of each on top until the order is turned; running work is a count', async () => {
   await withFeed(async (feed) => {
     Object.assign(feed.conversations, { ask: [asked, permission('c1')], next: [asked, nextSaid], fail: [asked, said('e', { notice: 'error', text: 'No export found' })], thin: [asked, said('t', { text: 'Done.' })] });
     await feed.push([thin, next, failed, waiting('c1'), session('busy', 'Index', { state: 'running' })]);
-    const kinds = [...document.querySelectorAll('.feed-post .feed-meta')].map((el) => el.lastElementChild!.textContent);
-    assert.deepEqual(kinds, ['Permission', 'Failed', 'Next step', 'Result']);
+    const kinds = () => [...document.querySelectorAll('.feed-post .feed-meta')].map((el) => el.lastElementChild!.textContent);
+    const order = () => document.querySelector<HTMLElement>('.page-head-actions button')!;
+    assert.deepEqual([kinds(), order().textContent], [['Next step', 'Failed', 'Permission', 'Result'], 'Newest first']);
+    await act(async () => { order().click(); });
+    assert.deepEqual([kinds(), order().textContent], [['Permission', 'Failed', 'Next step', 'Result'], 'Oldest first']);
+    await feed.remount();
+    assert.deepEqual([kinds(), order().textContent], [['Permission', 'Failed', 'Next step', 'Result'], 'Oldest first'], 'the choice is kept');
     assert.equal(document.querySelector('.feed-counts')!.textContent, '3 waiting for you · 1 new result · 1 running');
     assert.ok(!feed.text().includes('Index'), 'running work has no post');
     // The command is there before anything is opened, and a thin result says only what its agent said.
@@ -322,7 +327,7 @@ test('a run of 21 results read leaves no receipts, and does not push out the one
     feed.server.answer = ({ path }) => (path === '/api/seen' ? { body: { ok: true } } : { status: 204 });
     await feed.press('Clear the staging table?', 'Allow once');
     const read: string[] = [];
-    for (const s of many) {
+    for (const s of [...many].reverse()) { // As the page has them: ten are drawn, the newest first.
       await feed.press(s.title, 'Mark as read');
       read.push(s.id);
       await feed.seen(read);

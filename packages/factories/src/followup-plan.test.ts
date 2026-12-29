@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Followup, FollowupPlan, PlanWork, StatusKey } from '@kestrel/agent-contract/core';
 import { asPlanChange } from './followup-plan-asks.ts';
 import { changePlan, undoOf, type PlanChange } from './followup-plan-changes.ts';
-import { blockersOf, boxesOf, boxesToStart, boxStand, conflictsOf, dayOf, itemStand, layoutOf, NEW_BOX, planItems, trackStand, type PlanFacts } from './followup-plan.ts';
+import { blockersOf, boxesOf, boxesToStart, boxStand, conflictsOf, dayOf, itemStand, layoutOf, NEW_BOX, planItems, trackStand, troubleshoots, type PlanFacts } from './followup-plan.ts';
 import { planFromProposal, reviewContext, type PlanProposal } from './followup-plan-proposal.ts';
 import { runInstructions } from './followup-run-instructions.ts';
 
@@ -122,6 +122,36 @@ describe('order', () => {
     expect(ready(again, followup, failed)).toEqual(['a', 'c']);
     expect(boxOf(again, followup, 'a').work).toHaveLength(1);
     expect(() => change(run, followup, { do: 'retry', box: boxOf(run, followup, 'a').id }, sessions({ 's-a': 'working' }))).toThrow(/still under way/);
+  });
+
+  it('has an agent look into what failed: a session, also where a factory was asked, until one did', () => {
+    const { followup, plan } = small();
+    const base = started(plan, followup);
+    const { id } = boxOf(base, followup, 'a');
+    const asFactory = { ...base, boxes: { ...base.boxes, [id]: { ...base.boxes[id]!, by: 'factory' as const, factory: 'f1' } } };
+    const run = working(asFactory, followup, 'a', { kind: 'request', state: 'failed', why: 'No volume.' });
+    const next = change(run, followup, { do: 'troubleshoot', box: id });
+    expect(next.boxes[id]).toMatchObject({ by: 'session' });
+    expect(next.work[id]).toMatchObject([{ over: true, troubleshoot: true }]);
+    expect(ready(next, followup)).toContain('a');
+    const [failed] = next.work[id]!;
+    const attempt = (key: string, more: Partial<PlanWork> = {}): PlanWork => ({ id: key, kind: 'session', items: ['a'], at: 1, state: 'started', ...more });
+    expect(troubleshoots([failed!])).toBe(failed);
+    // A start refused in between looked into nothing; one that ran did.
+    expect(troubleshoots([failed!, attempt('x', { state: 'refused' }), attempt('y')], 'y')).toBe(failed);
+    expect(troubleshoots([failed!, attempt('x'), attempt('y')], 'y')).toBeNull();
+    const looking = { ...next, work: { ...next.work, [id]: [failed!, attempt('s-fix')] } };
+    const at = sessions({ 's-fix': 'working' });
+    expect(boxStand(layoutOf(looking, followup, at), boxOf(looking, followup, 'a'), at)).toEqual({ stand: 'working', note: 'An agent is troubleshooting what failed.' });
+  });
+
+  it('has nothing to look into in a step that never ran or still goes on', () => {
+    const { followup, plan } = small();
+    const { id } = boxOf(plan, followup, 'a');
+    const ask = (more: Partial<PlanWork>, at = facts) => () => change(working(started(plan, followup), followup, 'a', more), followup, { do: 'troubleshoot', box: id }, at);
+    expect(ask({ state: 'refused' })).toThrow(/Nothing ran/);
+    expect(ask({}, sessions({ 's-a': 'working' }))).toThrow(/still under way/);
+    expect(ask({}, sessions({ 's-a': 'done' }))).toThrow(/Nothing ran/);
   });
 
   it('shows one item of a box at a time as the one under way', () => {

@@ -6,7 +6,7 @@ import { statusOf, type CombineAside, type Followup, type FollowupPlan, type Pla
 import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { sessionWorkflows, workflowFinished, type PRWorkflowProgress } from '@kestrel/agent-contract/reviews';
 import { asksOf, type LastReply, type SessionAsk } from '@kestrel/agent-contract/sessions';
-import { combineStand } from './followup-run-combine.ts';
+import { combineStand, isCombineChecked } from './followup-run-combine.ts';
 import { RUN_CHANGE_KIND } from './followup-run-changes.ts';
 import { hasStepsToStart } from './followup-run-unasked.ts';
 import { itemsWork, runWork, type ItemWork, type RunWork } from './followup-run-work.ts';
@@ -170,14 +170,16 @@ function heldOpen(part: Part, done: boolean, facts: PlanFacts): Found {
 }
 
 /** What a session at work on open items needs: what it asks, or that it stopped or ended its turn with them open. */
-function atWork(work: PlanWork, part: Part, facts: PlanFacts): Found {
-  const held = heldOpen(part, false, facts);
+function atWork(work: PlanWork, part: Part, facts: PlanFacts, checking = false): Found {
+  const all = heldOpen(part, false, facts);
+  // A question it only left as its turn ended is the orchestrator's first; a request it waits on is the user's at once.
+  const held = checking ? { ...all, needs: all.needs.filter((n) => n.kind !== 'asks' || n.ask.type !== 'next') } : all;
   const asks = held.needs.some((n) => n.kind === 'asks');
   const at = workStand(work, facts);
   const reply = facts.sessionOf(part.session)?.has?.reply ?? null;
   const own: RunNeed[] = at === 'stopped' ? [{ ...part, kind: 'stopped', why: workNote(work, facts) ?? 'Its session was stopped.' }]
     // What it asks says why its turn ended with them open.
-    : asks ? [] : at === 'idle' ? [{ ...part, kind: 'open', reply }]
+    : asks || (checking && at === 'idle') ? [] : at === 'idle' ? [{ ...part, kind: 'open', reply }]
       : at === 'needs' ? [{ ...part, kind: 'asks', ask: { type: 'waiting' }, done: false, reply }] : [];
   return { needs: [...own, ...held.needs], requests: held.requests };
 }
@@ -213,7 +215,7 @@ function stepFound(box: LaidBox, isYours: boolean, facts: PlanFacts): Found {
     const holds = open.length > 0;
     if (work.kind === 'request') return { needs: holds || workStand(work, facts) === 'needs' ? asked(work, { ...here, session: null }, facts) : [], requests: [] };
     const part = { ...here, session: work.id };
-    return holds ? atWork(work, part, facts) : heldOpen(part, open.length === 0, facts);
+    return holds ? atWork(work, part, facts, box.checking === true && work === box.open) : heldOpen(part, open.length === 0, facts);
   });
   const own = byOwn(box.items.flatMap((i) => (i.own?.session ? [{ key: i.key, session: i.own.session }] : [])), at, facts);
   const yours: RunNeed[] = isYours ? [{ ...at, items: itemsToStart(box).map((i) => i.key), session: null, kind: 'yours' }] : [];
@@ -228,11 +230,12 @@ function replyOf(box: LaidBox, facts: PlanFacts): StepNeeds['reply'] {
 }
 
 /** What bringing work together needs: what its session asks, its pull request, and what stopped it. */
-function combineFound(combine: PlanCombine, facts: PlanFacts): Found {
+function combineFound(plan: FollowupPlan, list: Followup, combine: PlanCombine, facts: PlanFacts): Found {
   const { stand } = combineStand(combine, facts);
   if (stand === 'gone' || stand === 'nothing') return { needs: [], requests: [] };
   const part = { track: combine.track, step: null, items: [...new Set((combine.parts.length ? combine.parts : combine.blocked ?? []).flatMap((p) => p.items))], session: combine.id };
   const held = heldOpen(part, false, facts);
+  if (isCombineChecked(plan, list, combine, facts)) return { ...held, needs: held.needs.filter((n) => n.kind !== 'asks' || n.ask.type !== 'next') };
   if (stand !== 'blocked' && stand !== 'stopped') return held;
   // One blocked before it began has no session to open.
   const session = combine.parts.length ? combine.id : null;
@@ -259,7 +262,7 @@ export function needsOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): R
   // A track's own orchestrator asks for its track.
   const leads = Object.entries(plan.orchestrators ?? {}).filter(([track, o]) => o.state === 'started' && layout.tracks.some((t) => t.id === track))
     .map(([track, o]) => ({ track, ...heldOpen({ track, step: null, items: [], session: o.id }, false, facts) }));
-  const together = Object.values(plan.combines ?? {}).sort((a, b) => a.at - b.at).map((c) => ({ track: layout.tracks.some((t) => t.id === c.track) ? c.track : null, ...combineFound(c, facts) }));
+  const together = Object.values(plan.combines ?? {}).sort((a, b) => a.at - b.at).map((c) => ({ track: layout.tracks.some((t) => t.id === c.track) ? c.track : null, ...combineFound(plan, list, c, facts) }));
   const run = joined([{ needs: failed, requests: [] }, own, ...together.filter((c) => c.track === null), ...outside]);
   const ofTrack = (id: string): Found => joined([...leads, ...together].filter((c) => c.track === id));
   const found = layout.tracks.map((track) => ({ track, steps: track.boxes.map((box) => {

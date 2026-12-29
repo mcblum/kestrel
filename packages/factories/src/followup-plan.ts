@@ -8,6 +8,7 @@
 // took it out of the run, listed beside it (`outside`).
 import type { ByHand, Followup, FollowupPlan, PlanBox, PlanNeed, PlanPick, PlanWork, StatusKey } from '@kestrel/agent-contract/core';
 import type { SessionHas } from './followup-plan-needs.ts';
+import { isCheckingIn } from './followup-run-checks.ts';
 import { hasSubsteps } from './followups.ts';
 
 /** The box and track that hold the items added since the plan was made. They exist only until one of them is changed. */
@@ -47,12 +48,13 @@ export interface PlanFacts {
 }
 
 /**
- * Where a box or an item stands. `room`: ready, waiting for a free session. `computer`: ready, and none of its computers
+ * Where a box or an item stands. `checking`: its turn ended with work open, and the orchestrator looks at it before the
+ * user is asked. `room`: ready, waiting for a free session. `computer`: ready, and none of its computers
  * takes it now. `later`: not confirmed.
  */
-export type PlanStand = 'done' | 'working' | 'needs' | 'stopped' | 'room' | 'computer' | 'date' | 'waiting' | 'later';
+export type PlanStand = 'done' | 'working' | 'checking' | 'needs' | 'stopped' | 'room' | 'computer' | 'date' | 'waiting' | 'later';
 export const PLAN_STAND_LABEL: Record<PlanStand, string> = {
-  done: 'Complete', working: 'Working', needs: 'Needs you', stopped: 'Stopped', room: 'Waiting for a free session', computer: 'Waiting for a computer', date: 'Scheduled', waiting: 'Waiting', later: 'For later',
+  done: 'Complete', working: 'Working', checking: 'Checking in', needs: 'Needs you', stopped: 'Stopped', room: 'Waiting for a free session', computer: 'Waiting for a computer', date: 'Scheduled', waiting: 'Waiting', later: 'For later',
 };
 
 export interface LaidItem {
@@ -79,6 +81,8 @@ export interface LaidBox extends PlanBox {
   work: PlanWork[];
   /** The try that holds its unfinished items; null when they are free to start. */
   open: PlanWork | null;
+  /** Its session ended its turn with items open, and the orchestrator has not had its chance yet. */
+  checking?: true;
   /** Some of it started: nothing is put before it or into it. */
   started: boolean;
   /** Its settings may not change now. */
@@ -157,6 +161,18 @@ export function workStand(work: PlanWork, facts: PlanFacts): 'working' | 'needs'
   }
 }
 
+/** Whether an agent can look into why a try failed. A session that never started left nothing to look into, and another would be refused as it was. */
+export const canTroubleshoot = (work: PlanWork, facts: PlanFacts): boolean => workStand(work, facts) === 'stopped' && !(work.kind === 'session' && work.state === 'refused');
+
+/** The failed try that `work` (its own latest, or the one about to start) is to look into; null when it is none of that. */
+export function troubleshoots(work: readonly PlanWork[], current?: string): PlanWork | null {
+  const here = work.findIndex((w) => w.id === current);
+  const before = here < 0 ? work : work.slice(0, here);
+  const at = before.findLastIndex((w) => w.troubleshoot);
+  // A start that was refused in between looked into nothing yet.
+  return at >= 0 && before.slice(at + 1).every((w) => w.state === 'refused') ? before[at]! : null;
+}
+
 /** Where an item stands that a session of its own does: one whose turn ended with the item open is the user's to look at. */
 function ownStand(session: string, facts: PlanFacts): PlanStand {
   const at = workStand({ id: session, kind: 'session', items: [], at: 0, state: 'started' }, facts);
@@ -211,7 +227,8 @@ export function layoutOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): 
     const open = [...work].reverse().find((w) => !w.over && items.some((i) => !i.checked && w.items.includes(i.key))) ?? null;
     const started = work.some((w) => w.state !== 'refused' && !w.over) || items.every((i) => i.checked);
     const stand = open && workStand(open, facts);
-    return [{ ...box, items, work, open, started, locked: stand === 'working' || stand === 'needs' || items.every((i) => i.checked), ...(plan.holds?.[box.id] ? { hold: plan.holds[box.id]! } : {}) }];
+    const checking = stand === 'idle' && open!.kind === 'session' && isCheckingIn(plan, list, facts, open!.id, box.track);
+    return [{ ...box, items, work, open, started, locked: stand === 'working' || stand === 'needs' || items.every((i) => i.checked), ...(checking ? { checking: true as const } : {}), ...(plan.holds?.[box.id] ? { hold: plan.holds[box.id]! } : {}) }];
   });
   if (loose.length) {
     boxes.push({ id: NEW_BOX, track: NEW_TRACK, at: 0, name: 'Added since the plan', by: 'session', project: facts.project ?? null, items: loose, work: [], open: null, started: false, locked: false });
@@ -389,12 +406,15 @@ export function workNote(work: PlanWork, facts: PlanFacts): string | null {
   return session.status === 'failed' ? 'Its session failed.' : session.status === 'interrupted' ? 'Its session was interrupted.' : 'Its session was stopped.';
 }
 
+const CHECKING_NOTE = 'Its session ended its turn with items open. The orchestrator is checking in.';
+
 /** Where a box stands. */
 export function boxStand(layout: PlanLayout, box: LaidBox, facts: PlanFacts): BoxStand {
   if (box.items.every((i) => i.checked)) return { stand: 'done', note: null };
   if (box.open) {
     const at = workStand(box.open, facts);
-    return { stand: at === 'idle' ? 'needs' : at, note: workNote(box.open, facts) };
+    if (box.checking) return { stand: 'checking', note: CHECKING_NOTE };
+    return { stand: at === 'idle' ? 'needs' : at, note: workNote(box.open, facts) ?? (at === 'working' && troubleshoots(box.work, box.open.id) ? 'An agent is troubleshooting what failed.' : null) };
   }
   const own = ownItem(box);
   if (own) return { stand: own.own.stand, note: own.own.session === null ? `A session of its own is being started for #${own.number}.` : `#${own.number} is done by a session of its own.` };
@@ -423,13 +443,13 @@ export function itemStand(box: LaidBox, item: LaidItem, stand: PlanStand): PlanS
   if (item.own) return item.own.stand;
   if (item.pick !== 'go' && !box.open?.items.includes(item.key)) return 'later';
   if (!box.open && ownItem(box)) return 'waiting';
-  if (stand !== 'working' && stand !== 'needs') return stand === 'done' ? 'waiting' : stand;
+  if (stand !== 'working' && stand !== 'checking' && stand !== 'needs') return stand === 'done' ? 'waiting' : stand;
   // One at a time, in order: the first open one of what is under way.
   const under = box.items.filter((i) => !i.checked && (box.open ? box.open.items.includes(i.key) : i.pick === 'go'));
   return under[0] === item ? stand : 'waiting';
 }
 
-const TRACK_ORDER: readonly PlanStand[] = ['needs', 'stopped', 'working', 'computer', 'room', 'date', 'waiting', 'later', 'done'];
+const TRACK_ORDER: readonly PlanStand[] = ['needs', 'stopped', 'checking', 'working', 'computer', 'room', 'date', 'waiting', 'later', 'done'];
 
 /** Where a track stands: what most needs looking at in it. */
 export function trackStand(layout: PlanLayout, track: LaidTrack, facts: PlanFacts): PlanStand {

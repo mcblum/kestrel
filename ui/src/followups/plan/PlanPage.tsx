@@ -3,17 +3,19 @@
 // stands. Reached from the followup, and kept with it.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ChevronRight, GitFork, LoaderCircle, MessagesSquare, Plus, Undo2 } from 'lucide-react';
+import type { Machine } from '@kestrel/agent-contract/computers';
 import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import type { DelegationLimitsView } from '@kestrel/settings';
-import { ANOTHER_TRACK, boxesNowhere, boxesOf, conflictsOf, conflictText, hasUnassignedWork, isRunning, itemsToPlan, nowhereText, trackName, type FollowupRow, type LaidBox, type LaidItem, type OutsideItem, type PlanConflict, type PlanStand } from '@kestrel/factories';
+import { ANOTHER_TRACK, boxesNowhere, boxesOf, conflictsOf, conflictText, hasUnassignedWork, isRunning, itemsToPlan, nowhereText, startedBySession, trackName, type FollowupRow, type LaidBox, type LaidItem, type OutsideItem, type PlanConflict, type PlanStand } from '@kestrel/factories';
 import { DELEGATION_LIMITS_PATH } from '../../components/DelegationLimitsSetting.tsx';
 import { ListingActionButton } from '../../components/ListingActionButton.tsx';
 import { ListingControls } from '../../components/ListingSelection.tsx';
 import { PageSection } from '../../components/PageSection.tsx';
-import { ComputersControl } from '../../components/controls/ComputerControl.tsx';
+import { ComputerControl, ComputersControl } from '../../components/controls/ComputerControl.tsx';
 import { useResource } from '../../data/resources.ts';
 import { PageHeader, PageHeaderTab } from '../../pages/PageHeader.tsx';
 import { actionClick, openSession, openView } from '../../route.ts';
+import { useOtherComputers } from '../../startComputers.ts';
 import { useApp } from '../../store.ts';
 import { checkItem } from '../actions.ts';
 import { useRemembered } from '../../factories/remembered.ts';
@@ -26,6 +28,7 @@ import { onStepWanted, takeStep } from './run-focus.ts';
 import { useListRun } from '../RunFollowup.tsx';
 import { DefaultInstructions, RunInstructionsPage } from './RunInstructions.tsx';
 import { RunNeeds, SessionLink } from './RunNeeds.tsx';
+import { StartedLinks, useStartedFrom } from './RunStarted.tsx';
 import { PolicyPanel } from './RunPolicy.tsx';
 import { RunResults } from './RunResults.tsx';
 import { RunWork, useProjectName } from './RunWork.tsx';
@@ -137,14 +140,15 @@ function Summary({ view, stands, groups, termsOf, opened, open }: { view: PlanVi
   </section>;
 }
 
-/** Where the plan's work runs, under its tracks. */
+/** Where the plan's work and its orchestrator run: above the tracks while they are being decided, under them after. */
 function RunsOn({ view, here, computers }: { view: PlanView; here: boolean; computers: PlanComputers }) {
   const loaded = useResource(here ? DELEGATION_LIMITS_PATH : null, asLimits).value;
   const limit = here && loaded.state === 'ready' ? loaded.value.limits.maxLiveSessionsPerTree : null;
   const tracks = view.layout.tracks.length;
+  const orchestrator = computers.all.find((c) => c.id === computers.runner[0])?.name ?? 'a computer that is gone';
   return <div className="plan-uses">
-    {computers.several && <span><small>Runs on</small><ComputersControl value={view.plan.computers ?? computers.runner} choices={computers.all} onChange={(ids) => view.act({ do: 'computers', computers: ids })} /></span>}
-    <small>{tracks} {tracks === 1 ? 'track' : 'parallel tracks'}{limit !== null && ` · Up to ${limit} sessions at once`}</small>
+    {computers.several && <span><small>Tasks run on</small><ComputersControl value={view.plan.computers ?? computers.runner} choices={computers.all} onChange={(ids) => view.act({ do: 'computers', computers: ids })} /></span>}
+    <small>{computers.several && `Orchestrator on ${orchestrator} · `}{tracks} {tracks === 1 ? 'track' : 'parallel tracks'}{limit !== null && ` · Up to ${limit} sessions at once`}</small>
   </div>;
 }
 
@@ -152,9 +156,11 @@ const OUTSIDE: Record<OutsideItem['why'], string> = { done: 'Complete', later: '
 
 function Outside({ view, addBack }: { view: PlanView; /** Puts an item left for later in the run again, where its work can be added to. */ addBack: ((item: OutsideItem) => void) | null }) {
   const { outside } = view.layout;
+  const from = useStartedFrom();
   if (!outside.length) return null;
   return <footer className="plan-outside"><strong>Outside this run</strong>
-    {outside.map((o) => <span key={o.key} className="plan-todo"><span className="plan-number">#{o.number}</span>{o.text} · {OUTSIDE[o.why]}
+    {outside.map((o) => <span key={o.key} className="plan-todo"><span className="plan-number">#{o.number}</span>{o.text} · {OUTSIDE[o.why]}{' '}
+      {o.session !== undefined && <StartedLinks started={startedBySession(o.session, from)} />}
       {addBack && o.why === 'later' && <button type="button" className="link-button" disabled={view.busy} aria-label={`Add #${o.number} ${o.text} to this run`} onClick={() => addBack(o)}>Add to run</button>}</span>)}
   </footer>;
 }
@@ -269,6 +275,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
   const panel = policy && <PolicyPanel policy={policy} instructions={view.plan.instructions} tracks={tracksChosen} terms={terms} set={view.setPolicy}
     actions={running ? <button type="button" className="secondary-button small" onClick={() => edit('defaults')}>Manage defaults</button> : <button type="button" className="secondary-button small" onClick={() => edit('run')}>Edit instructions</button>} />;
   const summary = <Summary view={view} stands={stands} groups={groups} termsOf={termsOf} opened={opened.has('activity')} open={(on) => open('activity', on)} />;
+  const runs = <RunsOn view={view} here={runsOn === null} computers={computers} />;
   const frame = (children: ReactNode) => <Frame title={row.title} line={running ? runLine(layout, stands, view.needs.needs.length) : 'Run plan · No work has started'} actions={actions}
     views={running && !changing && <RunViews shown={shown} show={setShown} done={progressOf(layout).done} />}>{children}</Frame>;
 
@@ -285,6 +292,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     {running && !changing && <RunWork view={view} groups={groups} computers={computers} termsOf={termsOf} stands={stands} opened={opened} open={open} />}
     {!editing && draft && <AddWork draft={draft} set={setDraft} tracks={layout.tracks} computers={computers} talk={talk}
       addStep={(step) => { setDraft(null); void view.addStep(step).then(settle(draft)); }} addTrack={(track) => { setDraft(null); void view.addTrack(track).then(settle(draft)); }} />}
+    {editing && runs}
     {editing && <Conflicts conflicts={conflicts} nowhere={nowhere} view={view} settle={setSettings} />}
     {editing && visible.length > 0 && <ListingControls label="Select all items" selection={{ visible, picked: new Set(selected), selected, toggle, selectShown: pick }}>
       <span className="plan-hint" title="Drag a grip to move work, or use the arrow keys on it.">{running ? 'Drag a grip to move work, or use the arrow keys on it.' : planCounts(layout, policy)}</span>
@@ -293,7 +301,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     <PlanTracks view={view} moving={moving} editing={editing} running={running} computers={computers} toggle={toggle} opened={opened} open={open} settings={settings} setSettings={setSettings}
       focusYours={focusYours} markDone={markDone} adding={adding} stopAdding={() => setAdding(false)} termsOf={termsOf}
       stands={stands} addTo={(track) => setDraft(draftFor(track))} remove={(item, place) => setRemoving({ item, place })} />
-    <RunsOn view={view} here={runsOn === null} computers={computers} />
+    {!editing && runs}
     <Outside view={view} addBack={running ? addBack : null} />
     {removing && <RemoveItem item={removing.item} place={removing.place} close={() => setRemoving(null)} remove={(deletes) => view.remove(removing.item, deletes)} />}
   </>);
@@ -310,13 +318,28 @@ function Planned({ row }: { row: FollowupRow }) {
   return <Frame title={row.title} line="Run plan · Saved with this followup"><Review row={row} view={view} edit={() => setWords('run')} /></Frame>;
 }
 
-/** A list that was not run yet: how its run is to go is written here, before it is reviewed. */
+/** The computer whose session will review the list and orchestrate its run. Nothing on an account of one computer. */
+function OrchestratorOn({ value, others, onChange }: { value: string | null; others: readonly Machine[]; onChange: (machine: string | null) => void }) {
+  if (!others.length) return null;
+  return <div className="plan-field run-on">
+    <span aria-hidden>Orchestrator runs on</span>
+    <ComputerControl value={value} others={others} onChange={onChange} field />
+    <small>You choose the computers for its tasks on the plan, before any of them start.</small>
+  </div>;
+}
+
+/** A list that was not run yet: how its run is to go, and where its orchestrator runs, is said here, before it is reviewed. */
 function NotRun({ row }: { row: FollowupRow }) {
   const { run, pending, dialog } = useListRun(row);
   const [isManaging, setManaging] = useState(false);
+  const others = useOtherComputers() ?? [];
+  const [kept, keep] = useRemembered(`run.${row.id}.on`, '');
+  // One that left the account since is no choice any more.
+  const on = others.some((m) => m.id === kept) ? kept : null;
   if (isManaging) return <DefaultInstructions back={() => setManaging(false)} />;
   return <><RunInstructionsPage id={row.id} title={row.title} held={undefined} busy={pending} manage={() => setManaging(true)} back={{ label: 'Followups', go: () => openView({ kind: 'bearings', tab: 'followups' }) }}
-    review={(text, taken) => void run(undefined, { instructions: text, taken })} />{dialog}</>;
+    computer={<OrchestratorOn value={on} others={others} onChange={(machine) => keep(machine ?? '')} />}
+    review={(text, taken) => void run(undefined, { instructions: text, on, taken: () => { taken(); keep(''); } })} />{dialog}</>;
 }
 
 export function PlanPage({ id }: { id: string }) {

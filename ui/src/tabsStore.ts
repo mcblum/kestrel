@@ -504,8 +504,11 @@ export const tabActions = {
   },
   /** Collapse or expand a sidebar section or group. */
   toggleCollapsed: (key: string) => update({ sidebar: toggleCollapsed(tabsView().sidebar, key) }),
-  /** A tag renamed (store.ts `renameTagEverywhere`): this window's fold of its list follows it. */
-  renameTagFold: (from: string, to: string) => {
+  /** A tag renamed (store.ts `renameTagEverywhere`): the tabs on its page and this window's fold of its list follow it. */
+  tagRenamed: (from: string, to: string) => {
+    const [old, path] = [viewPath({ kind: 'tag', id: from }), viewPath({ kind: 'tag', id: to })];
+    const { state } = tabsView();
+    if (state.tabs.some((t) => t.kind === 'page' && t.path === old)) update({ state: { ...state, tabs: state.tabs.map((t) => (t.kind === 'page' && t.path === old ? { ...t, path } : t)) } });
     const [before, after] = [`open:tag:${tagKey(from)}`, `open:tag:${tagKey(to)}`];
     const sidebar = tabsView().sidebar;
     if (before === after || !sidebar.collapsed.includes(before)) return;

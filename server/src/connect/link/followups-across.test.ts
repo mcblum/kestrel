@@ -8,6 +8,8 @@ import { createKestrelServer } from '../../http.ts';
 import { MAX_FIELDS, MAX_VALUE, mergeFields } from '@kestrel/agent-contract/sidebar';
 import { bookWithNew, keptFollowupId, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
 import { HOLD_NOT_RECORDED, RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
+import { runList, runListOn } from '../../followups/held-ops.ts';
+import { FOLLOWUP_STAYS_HERE } from '../../followups/plan-places.ts';
 import { FollowupRuns, RUN_GONE } from '../../followups/runs.ts';
 import { FollowupsService, PLAN_HAS_ITEM } from '../../followups/service.ts';
 import { HELD_BY_HAND } from '../../followups/words.ts';
@@ -208,6 +210,46 @@ describe('followups, on two desks of one account', () => {
     expect(await runOn(loser)).toBe((value as { sessionId: string }).sessionId);
     expect(await run(loser)).toEqual(value);
     expect(laptop.fake.starts.length + mini.fake.starts.length).toBe(1);
+  });
+
+  it('a list is run by the computer chosen for its orchestrator, as it is on the one that asked, which has the run at once', async () => {
+    const { laptop, mini, id, runOn } = await shared();
+    deaf(laptop, mini);
+    const items = (await laptop.runtime.followups!.view()).rows.find((r) => r.id === id)!.items;
+    await laptop.runtime.followups!.saveManual(id, { original: { title: 'Release', items }, edit: { title: 'Release', items: [{ text: 'Merge the schema', checked: false }, { text: 'Write the notes', checked: false }] }, itemOrigins: [0, null] });
+    const ask = () => runListOn({ held: laptop.runtime.held, elsewhere: laptop.runtime.elsewhere, stays: async () => false }, id, mini.id(), 'One orchestrator.');
+    const { sessionId } = (await ask()) as { sessionId: string };
+    await mini.settle();
+    expect([laptop.fake.starts.length, mini.fake.starts.length]).toEqual([0, 1]);
+    expect(mini.fake.turns[0]!.text + JSON.stringify(mini.fake.starts[0])).toContain('Write the notes');
+    expect(await runOn(laptop)).toBe(sessionId);
+    expect((await laptop.runtime.followups!.view()).rows.find((r) => r.id === id)!.plan?.instructions).toEqual({ text: 'One orchestrator.', from: 'run' });
+    // Asked again, it is that run; and another computer does not start one of its own.
+    expect(await ask()).toEqual({ sessionId });
+    expect(mini.fake.starts).toHaveLength(1);
+  });
+
+  it('instructions that hold a key never leave this computer, whichever way the run is asked for', async () => {
+    const perform = vi.fn(async () => ({}));
+    const syncRuns = vi.fn(async () => []);
+    const words = `Use ghp_${'a1B2'.repeat(9)}`;
+    await expect(runListOn({ held: { perform } as never, elsewhere: { syncRuns }, stays: async () => false }, 'list', 'mini', words)).rejects.toThrow(/key/);
+    await expect(runList({ perform } as never, { id: 'list', instructions: words })).rejects.toThrow(/key/);
+    expect(perform).not.toHaveBeenCalled();
+    expect(syncRuns).not.toHaveBeenCalled();
+  });
+
+  it('a list goes to no other computer that takes no starts, that would run it twice, or when it stays on this one', async () => {
+    const { laptop, mini, id, run } = await shared();
+    const ask = (stays = false) => runListOn({ held: laptop.runtime.held, elsewhere: laptop.runtime.elsewhere, stays: async () => stays }, id, mini.id());
+    await expect(ask(true)).rejects.toThrow(FOLLOWUP_STAYS_HERE);
+    await mini.runtime.remoteStarts.setAllowed(false);
+    await expect(ask()).rejects.toThrow(/start/i);
+    await mini.runtime.remoteStarts.setAllowed(true);
+    deaf(laptop, mini);
+    await run(laptop);
+    await expect(ask()).rejects.toThrow(RUN_CLAIMED_ELSEWHERE);
+    expect(mini.fake.starts).toHaveLength(0);
   });
 
   it('a plan is changed and confirmed from either computer, two changes at once both stand, and only the one that runs the list starts its work', async () => {

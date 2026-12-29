@@ -2,7 +2,7 @@
    one card of the conversation with room around its words and no rule above its commands. */
 .kestrel .page.column.feed-page { max-width: calc(710px + 2 * var(--pad)); gap: 16px; }
 .kestrel .feed-page > .page-head { margin-bottom: 4px; }
-.kestrel .feed-counts { font-size: 12px; color: var(--s-muted); }
+.kestrel .feed-counts { margin-inline-end: 6px; font-size: 12px; color: var(--s-muted); }
 .kestrel .feed-post { min-width: 0; }
 .kestrel .feed-post .feed-card { max-width: none; margin-block: 0; }
 .kestrel .feed-post .feed-card > .interaction-card-header { padding: 16px 20px 0; }

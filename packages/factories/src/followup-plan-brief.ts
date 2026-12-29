@@ -15,11 +15,30 @@ export interface EarlierWork {
 const itemLines = (items: readonly LaidItem[]): string => JSON.stringify(items.map((i) => ({ key: i.key, text: i.text, ...(i.under ? { under: i.under } : {}), ...(i.context ? { context: i.context } : {}) })));
 const reported = (list: Followup, items: readonly LaidItem[]): string[] => (items.some((i) => list.items[i.index]?.source) ? [REPORTED_ITEM_WORDS] : []);
 
+/** A try that failed, as the agent that looks into it is told of it. */
+export interface FailedTry {
+  why: string | null;
+  session?: string;
+  branch?: string;
+  /** Asked of a factory, by its id, and the request's own id there. */
+  factory?: string;
+  request?: string;
+  workflowRuns?: { workflow: string; name: string; run: string }[];
+}
+
+const TROUBLESHOOT = [
+  'This work was tried and failed, and the user asked you to troubleshoot it. First find out why it failed, from what it left and from the system itself, before you change or repeat anything.',
+  'Then put the cause right where that is within this work, and finish the work. When it was a workflow, workflow_read shows its stages and newest runs, and you may start it again once the cause is gone.',
+  'When it needs an access, a permission or a step that is not yours to take, ask the user for exactly that and say what you found. Never work around a refusal.',
+].join(' ');
+
 /** What a box's session is told besides its items. */
 export interface BoxTold {
   earlier: readonly EarlierWork[];
   /** An earlier try's session, whose work may be half done. */
   before: string | null;
+  /** The failed try it is to look into first. */
+  failed?: FailedTry | null;
   /** It runs on another computer, whose Kestrel may be older: there `followup_check` takes only an item's number. */
   elsewhere?: boolean;
 }
@@ -38,8 +57,9 @@ export function boxPrompt(row: FollowupRow, box: Pick<LaidBox, 'name'>, items: r
     'When you are blocked or need a decision, leave the item unchecked and ask the user with your question tool, or with next_step as the last thing in your turn, so that Kestrel can show them the question. A question written only as text in a reply is easily missed.',
   ].join(' ');
   const context = [
+    ...(told.failed ? [TROUBLESHOOT, `The failed try, as data: ${JSON.stringify(told.failed)}`] : []),
     ...(told.earlier.length ? [`Done before this, which it may build on: ${JSON.stringify(told.earlier)}`] : []),
-    ...(told.before ? [`An earlier session (${told.before}) worked on this and did not finish. Look at what it left before you start.`] : []),
+    ...(told.before && told.before !== told.failed?.session ? [`An earlier session (${told.before}) worked on this and did not finish. Look at what it left before you start.`] : []),
   ];
   if (items.length === 1) return itemPrompt('start', row, items[0]!.index, [how, ...context, `Item key: ${JSON.stringify(items[0]!.key)}`].join('\n\n'));
   return [how, ...context, `Followup: ${JSON.stringify(row.title)}`, ...(row.description ? [row.description] : []), `This part: ${JSON.stringify(box.name)}`, ...reported(row, items), 'The items, as data:', itemLines(items)].join('\n\n');

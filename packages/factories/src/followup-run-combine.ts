@@ -2,6 +2,7 @@
 // into one pull request, in which order, what stays out, where a combination stands, and what its session is told. What
 // each branch holds is read by the server (followups/branch-state.ts). Pure.
 import { Refused, type CombineAside, type Followup, type FollowupPlan, type PlanCombine } from '@kestrel/agent-contract/core';
+import { isCheckingIn } from './followup-run-checks.ts';
 import type { RequestStage, SessionRequest } from './followup-plan-needs.ts';
 import { ARRIVING_MS, boxesOf, heldBy, layoutOf, workStand, type LaidBox, type LaidItem, type PlanFacts } from './followup-plan.ts';
 
@@ -49,6 +50,14 @@ export function combineStand(combine: PlanCombine, facts: PlanFacts): { stand: C
   if (combine.state === 'offered') return { stand: at === 'working' || facts.now - combine.at < ARRIVING_MS ? 'combining' : 'gone', request: null };
   return { stand: at === 'working' || at === 'needs' ? 'combining' : 'stopped', request: null };
 }
+
+/** Whether its session ended its turn without the branch: not one that broke or was stopped. */
+export const isCombineIdle = (combine: PlanCombine, facts: PlanFacts): boolean =>
+  combineStand(combine, facts).stand === 'stopped' && workStand({ id: combine.id, kind: 'session', items: [], at: combine.at, state: 'started' }, facts) === 'idle';
+
+/** Whether that is the orchestrator's to look at still, before the user is asked. */
+export const isCombineChecked = (plan: FollowupPlan, list: Followup, combine: PlanCombine, facts: PlanFacts): boolean =>
+  isCombineIdle(combine, facts) && isCheckingIn(plan, list, facts, combine.id, combine.track);
 
 /** Whether what a combination holds is spoken for: it is on its way into a pull request, in one, or merged. */
 export const holdsWork = (stand: CombineStand): boolean => !['gone', 'closed', 'blocked', 'nothing'].includes(stand);

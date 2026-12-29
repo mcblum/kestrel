@@ -3,7 +3,7 @@
 // reason it may not; the server writes what differs, field by field. Started work is never moved or changed.
 import { PLAN_DOERS, Refused, type Agent, type Followup, type FollowupPlan, type PlanBox, type PlanDoer, type RunPolicy } from '@kestrel/agent-contract/core';
 import { changedPolicy } from './followup-run-policy.ts';
-import { boxesNowhere, boxesOf, conflictsOf, heldBy, layoutOf, NEW_BOX, NEW_TRACK, nowhereText, planItems, wanted, workStand, type CanTake, type LaidBox, type LaidItem, type PlanConflict, type PlanFacts, type PlanLayout } from './followup-plan.ts';
+import { boxesNowhere, boxesOf, canTroubleshoot, conflictsOf, heldBy, layoutOf, NEW_BOX, NEW_TRACK, nowhereText, planItems, wanted, workStand, type CanTake, type LaidBox, type LaidItem, type PlanConflict, type PlanFacts, type PlanLayout } from './followup-plan.ts';
 
 /** Names a track that does not exist yet. */
 export const ANOTHER_TRACK = '+';
@@ -45,6 +45,8 @@ export type PlanChange =
   /** What the run's orchestrator may do. Before Start it is only proposed; after, the user's own change of it is the grant. */
   | { do: 'policy'; set: PolicyChange }
   | { do: 'retry'; box: string }
+  /** An agent looks into why the box's last try failed, puts it right and finishes its items. */
+  | { do: 'troubleshoot'; box: string }
   /** A track's name; null: its number again. */
   | { do: 'track'; track: string; name: string | null };
 
@@ -61,6 +63,7 @@ export const TRACK_NAME_MAX = 80;
 const STARTED_BOX = 'That box has started. Put this in a box of its own, after it.';
 const STARTED = 'That work has started, so it stays where it is.';
 export const NO_COMPUTER = 'Choose at least one computer.';
+export const NOTHING_FAILED = 'Nothing ran in that box that failed, so there is nothing to troubleshoot. Try it again instead.';
 export const PLAN_CHANGED = 'The plan changed. Look at it again and try once more.';
 
 const patch = <T>(record: Record<string, T>, key: string, value: T): Record<string, T> => ({ ...record, [key]: value });
@@ -315,16 +318,20 @@ export function changePlan(given: FollowupPlan, list: Followup, asked: PlanChang
       if (nowhere) throw new Refused(`${nowhereText(nowhere)} Choose its computers before you start.`);
       return { ...plan, picks: { ...plan.picks, ...Object.fromEntries(chosen.map((key) => [key, 'go' as const])) } };
     }
-    case 'retry': {
+    case 'retry': case 'troubleshoot': {
       const box = boxAt(asked.box);
       if (!box.open) throw new Refused('There is nothing to try again in that box.');
       const stand = workStand(box.open, ctx);
       if (stand === 'working' || stand === 'needs') throw new Refused('That box is still under way. Open its session, or stop it first.');
+      const isLookedInto = asked.do === 'troubleshoot';
+      if (isLookedInto && !canTroubleshoot(box.open, ctx)) throw new Refused(NOTHING_FAILED);
       // The items it had were confirmed, so they start again without another confirmation.
       const again = box.items.filter((i) => !i.checked && wanted(i) && heldBy(box.work, i.key));
       return {
-        ...plan, picks: { ...plan.picks, ...Object.fromEntries(again.map((i) => [i.key, 'go' as const])) },
-        work: patch(plan.work, box.id, plan.work[box.id]!.map((w) => (w.id === box.open!.id ? { ...w, over: true as const } : w))),
+        // A session looks into it, also where a factory was asked: from then on the box is that session's.
+        ...plan, ...(isLookedInto && box.by !== 'session' ? { boxes: patch(plan.boxes, box.id, { ...plan.boxes[box.id]!, by: 'session' as const }) } : {}),
+        picks: { ...plan.picks, ...Object.fromEntries(again.map((i) => [i.key, 'go' as const])) },
+        work: patch(plan.work, box.id, plan.work[box.id]!.map((w) => (w.id === box.open!.id ? { ...w, over: true as const, ...(isLookedInto ? { troubleshoot: true as const } : {}) } : w))),
       };
     }
   }

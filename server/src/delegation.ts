@@ -95,6 +95,7 @@ const STEP_CALLS: Record<StepTool, (tools: DelegationTools, args: any) => Promis
 const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was done on the old answer.';
 
 import { COMPLETE_ITEM } from './followups/words.ts';
+import { PLAN_PERMISSION } from './followups/plan-permission.ts';
 import { PLAN_STARTS_ITS_OWN } from './followups/plans.ts';
 import { recordScopeChanges } from './scope-of-work/recorded.ts';
 
@@ -212,8 +213,6 @@ function startProblem(answer: string): string {
   return answer;
 }
 /** The effort and fast mode a role's preset names; nothing without one. */
-/** The mode of a session a followup's plan starts. */
-const PLAN_PERMISSION: PermissionLevel = 'auto';
 const speedOf = (r: Runner): { effort?: string; fast?: boolean } => (r.picked ? { ...(r.picked.effort ? { effort: r.picked.effort } : {}), ...(r.picked.fast ? { fast: true } : {}) } : r.preset ? { effort: r.preset.effort, fast: r.preset.fast } : {});
 
 /** A queued part asked to start that still waits: not a refusal (`queuePlan`). */

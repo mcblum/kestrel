@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestAttention } from '@kestrel/agent-contract/sessions';
 import { keepMark, withMarks } from './feed-hidden.ts';
-import { feedCounts, feedOf, occurrenceOf, type FeedInput, type FeedSession } from './feed.ts';
+import { asFeedOrder, feedCounts, feedOf, inFeedOrder, occurrenceOf, type FeedInput, type FeedSession } from './feed.ts';
 import { overviewSections } from './overview.ts';
 import type { SessionView } from '@kestrel/agent-contract/core';
 
@@ -169,6 +169,16 @@ describe('a card about another session', () => {
     const seen = { lead: 1, other: 1 };
     expect(ids(feed(rows, { seen }))).toEqual([]);
     expect(overviewSections(rows as SessionView[], seen).rows.unread.map((s) => s.id)).toEqual(['one']);
+  });
+});
+
+describe('the order the user chose', () => {
+  it('has the newer posts first or last, and is newest first until one is chosen', () => {
+    const { results } = feed([row('b', { updatedAt: 5 }), row('c', { updatedAt: 9 }), row('a', { updatedAt: 5 })]);
+    const ids = (order: 'newest' | 'oldest') => inFeedOrder(results, order).map((p) => p.sessionId);
+    expect(ids('oldest')).toEqual(['a', 'b', 'c']);
+    expect(ids('newest')).toEqual(['c', 'b', 'a']);
+    expect([asFeedOrder(''), asFeedOrder('oldest'), asFeedOrder('sideways')]).toEqual(['newest', 'oldest', 'newest']);
   });
 });
 
