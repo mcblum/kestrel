@@ -29,8 +29,6 @@ test('the browser image has the Chromium that playwright-core looks for', () => 
   const version = JSON.parse(read('server/package.json')).dependencies['playwright-core'];
   assert.match(version, /^\d+\.\d+\.\d+$/, 'an exact version');
   assert.equal(from('browser'), `mcr.microsoft.com/playwright:v${version}-noble`);
-  // The jobs that still name Playwright's own image.
-  for (const [, used] of read('.gitlab-ci.yml').matchAll(/mcr\.microsoft\.com\/playwright:v([\d.]+)/g)) assert.equal(used, version);
 });
 
 test('the base images are exact versions, so a tag says what is inside', () => {
@@ -99,25 +97,25 @@ function build(t, { alive = "echo '{}'", registry = 'exit 0', push = `echo "x: d
   const { status, stdout, stderr } = spawnSync('sh', ['scripts/ci/images/image.sh', 'build', 'node', ...args], { cwd: dir, encoding: 'utf8',
     env: { PATH: `${bin}:${process.env.PATH}`, CI_IMAGE_REPOSITORY: 'registry.invalid/kestrel', TMPDIR: dir, TAG: run(['tag', 'node']) } });
   const lines = file => existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8').trim().split('\n') : [];
-  return { status, output: stdout + stderr, calls: lines('calls'), report: lines('dist/ci-image.env'), tag: run(['tag', 'node']) };
+  return { status, output: stdout + stderr, calls: lines('calls'), tag: run(['tag', 'node']) };
 }
 const NO_IMAGE = 'echo "server returned error: HTTP/1.1 404 Not Found" >&2; exit 1';
 const OTHER_TAGS = `echo '{"name":"kestrel/ci-node","tags":["0123456789abcdef"]}'`;
 
 test('a new image is built, tried, pushed and named by the digest of that push', t => {
   for (const registry of [NO_IMAGE, OTHER_TAGS, `echo '{"name":"kestrel/ci-node","tags":null}'`]) {
-    const { status, calls, report, tag, output } = build(t, { registry });
+    const { status, calls, tag, output } = build(t, { registry });
     assert.equal(status, 0, output);
     assert.deepEqual(calls, ['build', 'run', 'push']);
-    assert.deepEqual(report, [`CI_IMAGE_TAG=${tag}`, `CI_IMAGE_REF=registry.invalid/kestrel/ci-node:${tag}@${DIGEST}`]);
+    assert.ok(output.trim().endsWith(`to: registry.invalid/kestrel/ci-node:${tag}@${DIGEST}`), output);
   }
 });
 
 test('an image already in the registry is neither used nor replaced', t => {
-  const { status, calls, report, output } = build(t, { registry: `echo "{\\"name\\":\\"kestrel/ci-node\\",\\"tags\\":[\\"0123456789abcdef\\",\\"$TAG\\"]}"` });
+  const { status, calls, output } = build(t, { registry: `echo "{\\"name\\":\\"kestrel/ci-node\\",\\"tags\\":[\\"0123456789abcdef\\",\\"$TAG\\"]}"` });
   assert.equal(status, 1);
   assert.match(output, /Already in the registry/);
-  assert.deepEqual([calls, report], [[], []]);
+  assert.deepEqual(calls, []);
 });
 
 test('without a clear answer from the registry nothing is built or pushed', t => {
@@ -126,10 +124,10 @@ test('without a clear answer from the registry nothing is built or pushed', t =>
     // Cut off, another image's, an error, and a list with something after it.
     ...['{"name":"kestrel/ci-node","tags":[', '{"name":"kestrel/ci-node","tags":["0123456789abcdef"', '{"name":"kestrel/ci-browser","tags":["0123456789abcdef"]}',
       '{"error":"tags"}', '{"name":"kestrel/ci-node","tags":[]}\n<html>'].map(body => `printf '%s\n' '${body}'`)]) {
-    const { status, calls, report, output } = build(t, { registry });
+    const { status, calls, output } = build(t, { registry });
     assert.equal(status, 1, registry);
     assert.match(output, /did not say whether .* nothing is built/, registry);
-    assert.deepEqual([calls, report], [[], []], registry);
+    assert.deepEqual(calls, [], registry);
   }
 });
 
@@ -143,17 +141,25 @@ test('a server that is not a registry stops the build', t => {
 });
 
 test('a push that fails or names no digest gives no image to run', t => {
-  for (const push of ['exit 1', 'echo pushed']) {
-    const { status, calls, report } = build(t, { registry: NO_IMAGE, push });
+  for (const push of ['echo "abc: Retrying in 5 seconds"; echo "500 Internal Server Error" >&2; exit 1', 'echo "abc: Retrying in 5 seconds"']) {
+    const { status, calls, output } = build(t, { registry: NO_IMAGE, push });
     assert.equal(status, 1, push);
     assert.equal(calls.at(-1), 'push', push);
-    assert.ok(!report.some(line => line.startsWith('CI_IMAGE_REF')), push);
+    assert.match(output, /abc: Retrying in 5 seconds/, 'what Docker said');
+    assert.match(output, /failed while pushing registry\.invalid\/kestrel\/ci-node:/);
+    assert.doesNotMatch(output, /To use it/, push);
   }
 });
 
-test('a merge request builds and tries the image, pushes nothing and still has its report', t => {
-  const { status, calls, report, tag } = build(t, { args: [], registry: 'exit 1' });
+test('a push that names its digest and then fails still gives no image to run', t => {
+  const { status, output } = build(t, { registry: NO_IMAGE, push: `echo "x: digest: ${DIGEST} size: 1"; exit 1` });
+  assert.equal(status, 1);
+  assert.match(output, /failed while pushing/);
+  assert.doesNotMatch(output, /To use it/);
+});
+
+test('a merge request builds and tries the image and pushes nothing', t => {
+  const { status, calls } = build(t, { args: [], registry: 'exit 1' });
   assert.equal(status, 0);
   assert.deepEqual(calls, ['build', 'run']);
-  assert.deepEqual(report, [`CI_IMAGE_TAG=${tag}`]);
 });

@@ -389,6 +389,12 @@ test('only the jobs that run Nx are given the shared cache, and never the one th
   for (const name of given) assert.equal(runs(rulesOf(name), imported), false, name);
 });
 
+test('the jobs that share results run one image, or runners with different ones never reuse each other\'s', () => {
+  const images = new Set(['typecheck-server', 'typecheck-ui', 'test-server', 'build-ui'].map(name => resolved(name, 'image')));
+  assert.equal(images.size, 1);
+  assert.match([...images][0], /\/ci-node:[0-9a-f]{16}@sha256:[0-9a-f]{64}$/);
+});
+
 test('a job uses the write token, the read token or no cache, as scripts/ci/nx-cache.mjs decides', () => {
   const step = config['.pnpm'].before_script.find(line => line.includes('nx-cache.mjs'));
   const left = says => execFileSync('sh', ['-c', `node() { echo ${says}; }\n${step}\n` +
@@ -445,14 +451,61 @@ test('the CI images are built by hand only, and pushed by a job on main only', (
     assert.equal(push({ CI_COMMIT_BRANCH: 'main' }), '--push');
     assert.equal(push({}), '', 'a merge request');
   }
-  for (const name of ['ci-image-node-pull', 'ci-image-browser-pull']) {
-    for (const vars of pipelines) {
-      assert.equal(runs(rulesOf(name), vars), vars.CI_COMMIT_BRANCH === 'main' && vars.CI_PIPELINE_SOURCE === 'push', `${name}: ${describe(vars)}`);
-    }
+});
+
+const OURS = image => new RegExp(`/ci-${image}:[0-9a-f]{16}@sha256:[0-9a-f]{64}$`);
+const GET_PNPM = `npm install --global "$(node -p 'require("./package.json").packageManager')"`;
+
+/** Fails unless a job runs in our image and installs from the store inside it. */
+function inOurImage(name, image, before) {
+  assert.match(image, OURS(name === 'test-browser' ? 'browser' : 'node'), name);
+  assert.ok(before.some(line => line.startsWith('pnpm install --frozen-lockfile')), name);
+  assert.doesNotMatch(before.join('\n'), /store-dir|corepack|npm install --global/, name);
+}
+
+/** test-browser may also run in Playwright's own image, for a playwright-core whose Chromium needs a library that our
+ *  image does not have yet (DEVELOPMENT.md, "CI images"): of exactly that version, and with the pinned pnpm. */
+function browserJob(image, before) {
+  if (OURS('browser').test(image)) return inOurImage('test-browser', image, before);
+  const version = JSON.parse(readFileSync(join(root, 'server/package.json'), 'utf8')).dependencies['playwright-core'];
+  assert.equal(image, `mcr.microsoft.com/playwright:v${version}-noble`);
+  const install = before.findIndex(line => line.startsWith('pnpm install --frozen-lockfile'));
+  const pnpm = before.indexOf(GET_PNPM);
+  assert.ok(pnpm >= 0 && install > pnpm, 'the pinned pnpm is installed before it is used');
+}
+
+test('every check runs in one of our images, named by content tag and digest, and installs from the store inside it', () => {
+  for (const name of [...VERIFICATION, 'package-linux', 'package-windows', 'package-node-x64', 'package-node-arm64']) {
+    const [image, before] = [resolved(name, 'image'), resolved(name, 'before_script')];
+    if (name === 'test-browser') browserJob(image, before);
+    else inOurImage(name, image, before);
+    assert.equal(resolved(name, 'cache'), undefined, name);
   }
 });
 
-test('a job that uses one of our CI images names it by its content tag and digest', () => {
-  const used = Object.keys(config).filter(name => !reserved.has(name)).map(name => config[name]?.image?.name ?? config[name]?.image);
-  for (const image of used.filter(image => /\/ci-(node|browser)\b/.test(image ?? ''))) assert.match(image, /:[0-9a-f]{16}@sha256:[0-9a-f]{64}$/);
+test('the browser tests may fall back to Playwright\'s own image, of the checked-out version and with the pinned pnpm', () => {
+  const version = JSON.parse(readFileSync(join(root, 'server/package.json'), 'utf8')).dependencies['playwright-core'];
+  const image = `mcr.microsoft.com/playwright:v${version}-noble`;
+  const install = 'pnpm install --frozen-lockfile --ignore-scripts';
+  browserJob(image, [GET_PNPM, install]);
+  for (const [other, before] of [
+    ['mcr.microsoft.com/playwright:v1.0.0-noble', [GET_PNPM, install]], ['mcr.microsoft.com/playwright:latest', [GET_PNPM, install]],
+    [image, [install]], [image, [install, GET_PNPM]], [image, ['npm install --global pnpm', install]],
+  ]) assert.throws(() => browserJob(other, before), assert.AssertionError, `${other} ${before}`);
+});
+
+test('the browser tests get the Chromium of the checked-out playwright-core, even from an older image', () => {
+  const before = resolved('test-browser', 'before_script');
+  const install = before.findIndex(line => line.startsWith('pnpm install'));
+  assert.ok(before.indexOf('pnpm --filter @kestrel/server exec playwright-core install chromium') > install);
+});
+
+test('imported code runs in a public image with no cache and nothing from the private registry', () => {
+  const name = 'pr-bridge-import-checks';
+  // The isolated runner allows only the images on its own list.
+  assert.equal(resolved(name, 'image'), 'node:24-bookworm');
+  assert.deepEqual(resolved(name, 'cache'), []);
+  assert.deepEqual(resolved(name, 'tags'), ['pr-bridge-isolated']);
+  assert.deepEqual(resolved(name, 'before_script'),
+    ['corepack enable', 'pnpm config set store-dir "$CI_PROJECT_DIR/.pnpm-store"', 'pnpm install --frozen-lockfile']);
 });

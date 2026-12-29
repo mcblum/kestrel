@@ -72,29 +72,33 @@ build() {
   tag=$(tag "$name")
   ref="$CI_IMAGE_REPOSITORY/ci-$name:$tag"
   work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  trap 'status=$?; rm -rf "$work"; [ "$status" = 0 ] || echo "image.sh: failed while $step" >&2' EXIT
+  step="asking the registry about $ref"
   # An image already there is neither used nor replaced: anyone who can reach the registry may have pushed it.
   if [ "${2:-}" = --push ] && published "$name" "$tag"; then
     echo "Already in the registry: $ref" >&2
     echo "The log of the job that pushed it has its digest. If no job did, change $file (a comment will do) for a new tag." >&2
     exit 1
   fi
+  step="building $ref"
+  echo "==> $step"
   # Only the pnpm files are given to the build, so no source code can end up in the image.
   mkdir "$work/context"
   cp pnpm-lock.yaml pnpm-workspace.yaml "$work/context/"
   docker build --pull -f "$file" --build-arg "PNPM_VERSION=$(pnpm_version)" \
     --build-arg "LOCKFILE_HASH=$(lockfile_hash)" -t "$ref" "$work/context"
+  step="trying $ref without a network"
+  echo "==> $step"
   smoke "$name" "$ref"
-  # The job's report, which it has on a merge request too.
-  mkdir -p dist
-  echo "CI_IMAGE_TAG=$tag" > dist/ci-image.env
   if [ "${2:-}" != --push ]; then echo "Built and tried, not pushed: $ref"; return 0; fi
-  pushed=$(docker push "$ref")
-  echo "$pushed"
-  digest=$(echo "$pushed" | sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\).*/\1/p' | tail -n 1)
+  step="pushing $ref"
+  echo "==> $step"
+  # Shown as it goes: Docker names each layer it sends and retries. A pipe hides its exit status, so that goes in a file.
+  { docker push "$ref" 2>&1 || : > "$work/push-failed"; } | tee "$work/push"
+  [ ! -e "$work/push-failed" ] || exit 1
+  digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\).*/\1/p' "$work/push" | tail -n 1)
   [ -n "$digest" ] || { echo "docker push named no digest for $ref" >&2; exit 1; }
   # By digest, so what runs is what was tried here even if the tag is moved.
-  echo "CI_IMAGE_REF=$ref@$digest" >> dist/ci-image.env
   echo "To use it, set the jobs' image in .gitlab-ci.yml to: $ref@$digest"
 }
 

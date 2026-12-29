@@ -305,7 +305,7 @@ Run `node --test scripts/ci/checks.test.mjs` when changing the selector.
 
 ### CI images
 
-`scripts/ci/images/` has a Dockerfile for each of the two images made for CI jobs. `node.Dockerfile` is Node 24 with
+`scripts/ci/images/` has a Dockerfile for each of the two images CI jobs run in. `node.Dockerfile` is Node 24 with
 the compiler node-pty needs. `browser.Dockerfile` is Playwright's image, whose version has to be `playwright-core`'s in
 `server/package.json` (`images.test.mjs` checks it). Both add the pinned pnpm and a pnpm store, `/opt/pnpm-store`,
 holding every package of `pnpm-lock.yaml`. Neither holds source code or secrets.
@@ -320,13 +320,31 @@ Nothing rebuilds them automatically. After one of those files changed on `main`,
 1. In a pipeline of `main`, play `ci-image-node` and `ci-image-browser`. Each builds its image, installs the workspace in it
    with no network, loads node-pty or opens a page in Chromium, and pushes it. A merge request that changes those
    files has the same two jobs, which push nothing.
-2. Play `ci-image-node-pull` and `ci-image-browser-pull`. They run in the new image, which shows that the Kubernetes
-   runner can pull it. If the Docker runner takes one, it fails and says so: retry it.
-3. Put the reference the build job printed where the jobs name their image in `.gitlab-ci.yml`, in a merge request.
+2. Put the reference the build job printed where the jobs name their image in `.gitlab-ci.yml`, in a merge request. Its own
+   jobs run in the new image, so its pipeline shows that the runners can pull it and that the checks pass in it.
+3. Put the same references in the list of images the runner's nodes pull ahead of time, kept with the runner's
+   configuration. Until then the first job on each node waits for the pull.
 
 An image that is behind is slower, never wrong: each job still runs `pnpm install --frozen-lockfile`, which downloads
-what the store lacks, and its log starts with a note that the image was built for another lockfile. When `playwright-core`
-moves, the browser image has to be rebuilt before the browser tests can use it.
+what the store lacks, and its log starts with a note that the image was built for another lockfile. 
+A merge request that raises `playwright-core` also raises the version in `browser.Dockerfile`. It keeps naming the old
+browser image, because only `main` pushes a new one, and `test-browser` downloads the matching Chromium
+itself (about 20 seconds). After the merge, follow the steps above.
+
+If that Chromium needs a system library the old image lacks, `test-browser` fails. Run it in Playwright's own image in
+that merge request, with these two changes to the job. `pipeline-rules.test.mjs` accepts exactly this:
+
+- `image: mcr.microsoft.com/playwright:v<version>-noble`, with `playwright-core`'s version from `server/package.json`.
+- As a line of `before_script` ahead of `pnpm install`, because that image has no pnpm:
+
+  ```yaml
+  - npm install --global "$(node -p 'require("./package.json").packageManager')"
+  ```
+
+Take both out again when you name the new browser image.
+
+The image's store takes the place of a pnpm cache in CI, so no job restores or saves one. The checks of an imported
+GitHub request (`pr-bridge-import-checks`) use neither: they run in the public Node image and download their packages.
 
 ### Nx workspace checks
 
