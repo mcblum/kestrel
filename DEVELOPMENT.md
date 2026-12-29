@@ -301,8 +301,32 @@ before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 - Code changes on main and beta release pipelines run everything. Imported GitHub requests keep their
   isolated checks without the trusted cache or browser.
 
-Run `node --test scripts/ci/checks.test.mjs` when changing the selector. Keep the browser image
-in `.gitlab-ci.yml` aligned with `playwright-core` in `server/package.json`.
+Run `node --test scripts/ci/checks.test.mjs` when changing the selector.
+
+### CI images
+
+`scripts/ci/images/` has a Dockerfile for each of the two images made for CI jobs. `node.Dockerfile` is Node 24 with
+the compiler node-pty needs. `browser.Dockerfile` is Playwright's image, whose version has to be `playwright-core`'s in
+`server/package.json` (`images.test.mjs` checks it). Both add the pinned pnpm and a pnpm store, `/opt/pnpm-store`,
+holding every package of `pnpm-lock.yaml`. Neither holds source code or secrets.
+
+An image's tag is a hash of its Dockerfile, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and the pnpm version
+(`scripts/ci/images/image.sh tag node`). There is no `latest`. Jobs name an image by tag and by
+the digest of the push that made it, so they run what was tried even if the tag is moved. A build job refuses a tag that is
+already in the registry: it neither uses nor replaces it. It also stops when the registry gives no clear answer.
+
+Nothing rebuilds them automatically. After one of those files changed on `main`, when you want the speed back:
+
+1. In a pipeline of `main`, play `ci-image-node` and `ci-image-browser`. Each builds its image, installs the workspace in it
+   with no network, loads node-pty or opens a page in Chromium, and pushes it. A merge request that changes those
+   files has the same two jobs, which push nothing.
+2. Play `ci-image-node-pull` and `ci-image-browser-pull`. They run in the new image, which shows that the Kubernetes
+   runner can pull it. If the Docker runner takes one, it fails and says so: retry it.
+3. Put the reference the build job printed where the jobs name their image in `.gitlab-ci.yml`, in a merge request.
+
+An image that is behind is slower, never wrong: each job still runs `pnpm install --frozen-lockfile`, which downloads
+what the store lacks, and its log starts with a note that the image was built for another lockfile. When `playwright-core`
+moves, the browser image has to be rebuilt before the browser tests can use it.
 
 ### Nx workspace checks
 
@@ -323,16 +347,55 @@ selector still runs the server and browser integration checks when their inputs
 can change. Release branches select the full check set. Tests involving Electron,
 Chromium, Git subprocesses or external state run through the existing jobs.
 
-Nx stores task results locally under `.nx/`. Shared caching can be enabled
-without changing repository code. For a repo on this GitLab instance, provision
-an [Nx-compatible HTTP endpoint](https://nx.dev/docs/kb/self-hosted-caching)
-on the internal network, backed by the existing S3-compatible storage. Use a
-separate project namespace and credential for each repository and enforce
-first-write-wins on the server. Configure protected GitLab variables
-`NX_SELF_HOSTED_REMOTE_CACHE_SERVER` and `NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN`.
-The pipeline only enables remote reads and writes on protected branch pipelines.
-Keep MR credentials and protected cache namespaces separate. The Nx integration
-works without an endpoint.
+Nx stores task results locally under `.nx/`. A result is replayed only while everything the
+check reads is unchanged. `nx.json` lists that, and `ui/package.json` and `server/package.json`
+narrow or widen their typechecks:
+
+- Every check depends on the lockfile, the pnpm and Nx configuration, the root `package.json`
+  without its `scripts` and `version`, and what `scripts/ci/nx-environment.mjs` prints: the Node
+  version, the system, the job's image and a few settings.
+- `production` leaves out tests. The UI build and a package's dependencies use it, so a changed
+  test reruns that package's tests and the server typecheck, which covers every package's tests.
+- `.gitlab-ci.yml` is not an input. If a job starts passing something new to a cached check, such
+  as an environment variable or a file outside the project, add it as an input in the same change.
+
+A missing input replays an old pass over a broken change, so prefer one too many.
+`scripts/ci/nx-inputs.test.mjs` holds files that must and must not count for each kind of check. To ask about a file:
+
+```bash
+pnpm exec nx show target inputs @kestrel/ui:build-ci --check ui/src/main.tsx
+```
+
+#### The shared Nx cache
+
+CI can share results between jobs and pipelines through a server that speaks Nx's
+[self-hosted cache protocol](https://nx.dev/docs/kb/self-hosted-caching) on the internal network.
+Without one, everything still runs, only slower. Three CI variables turn it on, each limited to the
+environment `ci/nx-cache`, which only the jobs that run Nx name:
+
+| Variable | Protected | Holds |
+| --- | --- | --- |
+| `NX_SELF_HOSTED_REMOTE_CACHE_SERVER` | no | The server's address |
+| `NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN` | yes, and masked | The token that reads and writes |
+| `NX_CACHE_READ_TOKEN` | no, but masked | The token that only reads |
+
+Only pipelines of protected branches write. A merge request could otherwise store a doctored result
+that main replays ([CVE-2025-36852](https://nx.dev/blog/cve-2025-36852-critical-cache-poisoning-vulnerability-creep)).
+The server enforces this: it refuses writes from the read token and never replaces a stored result.
+
+**Before adding the write token**, clear **Settings > CI/CD > Variables > Allow merge request pipelines to
+access protected variables and runners**. While it is on, GitLab gives a merge request between two protected
+branches, such as a release line into `main`, the protected variables, and its own code runs with the write token in
+reach. No script here can prevent that. Then open such a merge request and read its `typecheck-ui` log: it must say
+`Shared Nx cache: read (ready)`. If a job warns that a merge request was given the write token, clear the
+setting, replace the token and empty the cache.
+
+Imported GitHub requests get neither address nor token. Never use a bucket plugin such as
+`@nx/s3-cache`, which hands jobs the storage credentials, and never build a release from the cache.
+
+`scripts/ci/nx-cache.mjs` picks the token and tries it once, because Nx stops a run whose token is refused.
+It also checks that the server refuses a request without a token, as a proxy with no cache behind it does not.
+A server that is down or misconfigured turns the cache off for that job, and the job log says why.
 
 ### Where code goes
 

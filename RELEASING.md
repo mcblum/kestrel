@@ -568,6 +568,8 @@ runs each new Claude Code against Kestrel's suite before the pin is moved to it.
 - Code signing for Windows.
 - Opening the version-bump merge request (Shrike's `release:cut`), and a release with no new commit.
 - A CI image with wine already in it, so `package-windows` does not install it on every run.
+- Rebuilding the [CI images](DEVELOPMENT.md#ci-images) when the lockfile changes. It is done by hand, a release never waits
+  for it, and an image that is behind only makes jobs slower.
 - Tagging the source repo, and the edge outage-cache group for the releases project.
 
 ## Provider compatibility results

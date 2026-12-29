@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -376,4 +376,83 @@ test('large build files go after days, and what a retry needs beside them stays 
   // A failed Mac job's signed build is what `publish.sh --mac-only` finishes a half-uploaded version with, without build-ui.
   assert.equal(resolved('release', 'artifacts').when, 'on_failure');
   assert.equal(days('release'), 14);
+});
+
+// ---- the shared Nx cache --------------------------------------------------------------------------------------------
+
+test('only the jobs that run Nx are given the shared cache, and never the one that runs imported code', () => {
+  const given = jobs.filter(name => resolved(name, 'environment')?.name === 'ci/nx-cache');
+  assert.deepEqual(new Set(given), new Set(['typecheck-server', 'typecheck-ui', 'test-server', 'build-ui']));
+  for (const name of given) assert.equal(resolved(name, 'environment').action, 'access', `${name} must not count as a deployment`);
+  assert.equal(resolved('pr-bridge-import-checks', 'environment'), undefined);
+  const imported = mergeRequests.find(vars => vars.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME === 'github-pr/7');
+  for (const name of given) assert.equal(runs(rulesOf(name), imported), false, name);
+});
+
+test('a job uses the write token, the read token or no cache, as scripts/ci/nx-cache.mjs decides', () => {
+  const step = config['.pnpm'].before_script.find(line => line.includes('nx-cache.mjs'));
+  const left = says => execFileSync('sh', ['-c', `node() { echo ${says}; }\n${step}\n` +
+    'echo "${NX_SELF_HOSTED_REMOTE_CACHE_SERVER-none} ${NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN-none} ${NX_CACHE_READ_TOKEN-none}"'], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, NX_SELF_HOSTED_REMOTE_CACHE_SERVER: 'url',
+      NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: 'write', NX_CACHE_READ_TOKEN: 'read' },
+  }).trim();
+  assert.equal(left('write'), 'url write none');
+  assert.equal(left('read'), 'url read none');
+  for (const says of ['off', '']) assert.equal(left(says), 'none none none');
+});
+
+test('a change to any root file the cached checks depend on is a code change', () => {
+  // GitLab's regular expressions are Ruby's: \A and \z are the ends of the text, and (?m) lets a dot match a newline.
+  const { regexp } = config['.when-code-changed'].rules.find(rule => rule.changes).changes;
+  const code = new RegExp(regexp.replace('(?m)\\A', '^').replace(/\\z/g, '$'), 's');
+  const files = ['package.json', 'nx.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'tsconfig.base.json',
+    '.npmrc', '.pnpmfile.cjs', '.pnpmfile.mjs', '.postcssrc', '.postcssrc.json', 'postcss.config.js', 'postcss.config.mjs'];
+  for (const file of [...files, '.gitlab-ci.yml', 'ui/src/main.tsx']) assert.ok(code.test(file), file);
+  for (const file of ['README.md', 'docs/tsconfig.json', 'docs/.npmrc', 'server/README.md', 'LICENSE', 'tsconfig.json.md']) {
+    assert.ok(!code.test(file), file);
+  }
+  // A root file added to nx.json needs an example above, and so a place in the expression.
+  const inputs = JSON.parse(readFileSync(join(root, 'nx.json'), 'utf8')).namedInputs.workspaceConfig
+    .map(input => input.json ?? input).filter(input => typeof input === 'string');
+  for (const input of inputs) {
+    const glob = input.replace('{workspaceRoot}/', '');
+    assert.ok(files.some(file => matchesGlob(file, glob)), input);
+  }
+});
+
+test('no changes: expression is longer than GitLab accepts, which would refuse every pipeline', () => {
+  for (const name of Object.keys(config).filter(name => !reserved.has(name))) {
+    for (const { changes } of config[name].rules ?? []) {
+      if (changes?.regexp) assert.ok(changes.regexp.length <= 255, `${name}: ${changes.regexp.length} characters`);
+    }
+  }
+});
+
+// ---- the images CI jobs run in ---------------------------------------------------------------------------------------
+
+test('the CI images are built by hand only, and pushed by a job on main only', () => {
+  for (const name of ['ci-image-node', 'ci-image-browser']) {
+    for (const vars of pipelines) {
+      const rule = firstMatch(rulesOf(name), vars);
+      const main = vars.CI_COMMIT_BRANCH === 'main' && vars.CI_PIPELINE_SOURCE === 'push';
+      const ours = vars.CI_PIPELINE_SOURCE === 'merge_request_event' && vars.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME === 'topic';
+      assert.equal(rule !== null && rule.when !== 'never', main || ours, `${name}: ${describe(vars)}`);
+      if (main || ours) assert.deepEqual([rule.when, rule.allow_failure], ['manual', true], `${name}: ${describe(vars)}`);
+    }
+    // The script itself decides whether to push.
+    const [choose] = resolved(name, 'script');
+    const push = env => execFileSync('sh', ['-c', `${choose}; echo "$push"`], { encoding: 'utf8', env: { PATH: process.env.PATH, CI_DEFAULT_BRANCH: 'main', ...env } }).trim();
+    assert.equal(push({ CI_COMMIT_BRANCH: 'main' }), '--push');
+    assert.equal(push({}), '', 'a merge request');
+  }
+  for (const name of ['ci-image-node-pull', 'ci-image-browser-pull']) {
+    for (const vars of pipelines) {
+      assert.equal(runs(rulesOf(name), vars), vars.CI_COMMIT_BRANCH === 'main' && vars.CI_PIPELINE_SOURCE === 'push', `${name}: ${describe(vars)}`);
+    }
+  }
+});
+
+test('a job that uses one of our CI images names it by its content tag and digest', () => {
+  const used = Object.keys(config).filter(name => !reserved.has(name)).map(name => config[name]?.image?.name ?? config[name]?.image);
+  for (const image of used.filter(image => /\/ci-(node|browser)\b/.test(image ?? ''))) assert.match(image, /:[0-9a-f]{16}@sha256:[0-9a-f]{64}$/);
 });

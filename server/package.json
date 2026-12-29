@@ -71,6 +71,16 @@
   "nx": {
     "tags": [
       "type:app"
-    ]
+    ],
+    "targets": {
+      "typecheck": {
+        "inputs": [
+          "default",
+          "!{projectRoot}/**/*.{css,html,md,png,svg}",
+          "^default",
+          "{workspaceRoot}/packages/*/src/**/*"
+        ]
+      }
+    }
   }
 }

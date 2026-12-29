@@ -6,14 +6,24 @@
       "{projectRoot}/**/*",
       "workspaceConfig"
     ],
+    "production": [
+      "default",
+      "!{projectRoot}/tests/**/*",
+      "!{projectRoot}/**/*.test.{ts,tsx,mjs}"
+    ],
     "workspaceConfig": [
-      "{workspaceRoot}/package.json",
+      {
+        "json": "{workspaceRoot}/package.json",
+        "excludeFields": ["scripts", "version"]
+      },
+      "{workspaceRoot}/tsconfig*.json",
+      "{workspaceRoot}/{.npmrc,.pnpmfile.cjs,.pnpmfile.mjs}",
+      "{workspaceRoot}/{.postcssrc,.postcssrc.*,postcss.config.*}",
       "{workspaceRoot}/pnpm-lock.yaml",
       "{workspaceRoot}/pnpm-workspace.yaml",
       "{workspaceRoot}/nx.json",
-      "{workspaceRoot}/.gitlab-ci.yml",
       {
-        "runtime": "node -p 'JSON.stringify([process.version, process.platform, process.arch])'"
+        "runtime": "node scripts/ci/nx-environment.mjs"
       }
     ]
   },
@@ -22,14 +32,15 @@
       "cache": true,
       "inputs": [
         "default",
-        "^default"
+        "!{projectRoot}/**/*.{css,html,md,png,svg}",
+        "^production"
       ]
     },
     "build-ci": {
       "cache": true,
       "inputs": [
-        "default",
-        "^default",
+        "production",
+        "^production",
         {
           "runtime": "node -p 'JSON.stringify(Object.entries(process.env).filter(([key]) => /^(VITE_|NODE_ENV$)/.test(key)).sort())'"
         }
@@ -42,7 +53,7 @@
       "cache": true,
       "inputs": [
         "default",
-        "^default"
+        "^production"
       ]
     }
   }
