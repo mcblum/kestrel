@@ -4,7 +4,7 @@
 //
 // The part that needs no browser runs everywhere. The part that drives a real page needs a headless Chromium: the
 // pinned one (`kestrel node browser`'s, or Playwright's installer run by hand), or KESTREL_TEST_CHROMIUM naming one. With
-// none it is skipped and says why. The window's side has no Electron here, so its stand-in answers each request the way
+// none it is skipped and says why, except where KESTREL_REQUIRE_BROWSER_TESTS is set (CI's test-browser), where it fails. The window's side has no Electron here, so its stand-in answers each request the way
 // the pane does, with the one shared performer (shared/browser-perform.ts) over a real page: what is held equal is
 // everything from the tool call to the answer, through the bridge's messages.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -119,6 +119,7 @@ describe.each(['pane', 'node'] as const)('the browser tools, %s', (kind) => {
 
 const chromium = testChromium();
 const skip = 'skip' in chromium ? chromium.skip : null;
+if (skip && process.env.KESTREL_REQUIRE_BROWSER_TESTS) throw new Error(skip);
 if (skip) console.info(`[browser-contract] the real-page part is skipped: ${skip}`);
 
 const PAGE = `<!doctype html><title>Contract</title><h1>Hello</h1>

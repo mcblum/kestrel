@@ -7,8 +7,10 @@ const options = { skip, timeout: 60_000 };
 const WIDE = { width: 1440, height: 940 };
 
 type Page = any;
-async function open(query: string, viewport: object = WIDE): Promise<Page> {
-  const page = await browser!.newPage({ viewport });
+// Reduced motion: the launch screen takes no time, which every test here would wait out.
+async function open(query: string, viewport: object = WIDE, at?: Date): Promise<Page> {
+  const page = await browser!.newPage({ viewport, reducedMotion: 'reduce' });
+  if (at) await page.clock.install({ time: at });
   await page.goto(`${url}overview.html?theme=light&${query}`);
   await page.locator('.overview-activity').waitFor();
   return page;
@@ -61,6 +63,48 @@ for (const [name, query, viewport] of [
     }
   });
 }
+
+for (const [how, skipIt] of [['a key', (page: Page) => page.keyboard.press('Space')], ['a click', (page: Page) => page.mouse.click(400, 300)]] as const) {
+  test(`${how} skips the launch screen`, options, async () => {
+    const page = await browser!.newPage({ viewport: WIDE });
+    try {
+      // Its own time never ends here, so only the skip can.
+      await page.addInitScript(() => {
+        const later = window.setTimeout;
+        window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => (ms === 2600 ? 0 : later(run, ms, ...args))) as typeof window.setTimeout;
+      });
+      await page.goto(`${url}overview.html?theme=light&day=quiet`);
+      await page.locator('.launch-screen').waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.overview-activity').count(), 0, 'it stays until skipped');
+      // Electron keeps a click inside a drag region from the page, which Chromium does not: the click must be outside every one.
+      const dragged = await page.evaluate(() => [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region') === 'drag')
+        .map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.height).map((box) => box.bottom));
+      assert.deepEqual(dragged, [40], 'the window is dragged by its top edge alone');
+      await skipIt(page);
+      await page.locator('.overview-activity').waitFor();
+      await page.locator('.launch-screen').waitFor({ state: 'detached' });
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('with reduced motion the launch screen is gone the moment the workspace is there', options, async () => {
+  const page = await browser!.newPage({ viewport: WIDE, reducedMotion: 'reduce' });
+  try {
+    // A fade would never end here, so its veil would stay.
+    await page.addInitScript(() => {
+      const later = window.setTimeout;
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => (ms === 400 ? 0 : later(run, ms, ...args))) as typeof window.setTimeout;
+    });
+    await page.goto(`${url}overview.html?theme=light&day=quiet`);
+    await page.locator('.overview-activity').waitFor();
+    assert.equal(await page.locator('.launch-veil').count(), 0);
+  } finally {
+    await page.close();
+  }
+});
 
 test('a heading opens the whole list, and either Back returns to the page and place left', options, async () => {
   const page = await open('day=busy', { width: 1440, height: 700 });
@@ -238,7 +282,8 @@ test('the keyboard holds a section as the pointer does', options, async () => {
 });
 
 test('the foot follows the work, then keeps to the window’s edge while the work scrolls above it', options, async () => {
-  const page = await open('day=quiet', { width: 1440, height: 900 });
+  // At midday: the sample's sessions finished so many hours ago, and just after midnight yesterday holds more of them than fit.
+  const page = await open('day=quiet', { width: 1440, height: 900 }, new Date(new Date().setHours(12, 0, 0, 0)));
   try {
     const foot = () => page.locator('.overview-activity').evaluate((e: HTMLElement) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, over: e.scrollHeight - e.clientHeight }; });
     const before = await foot();

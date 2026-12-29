@@ -3,6 +3,7 @@
 // findings in a read-only round keeps its chevrons and its shortened paths.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { freshModules } from './vite-modules.ts';
 
 // The card reads the store, which wants a page: the least of one, with nothing ever answering.
 const g = globalThis as Record<string, unknown>;
@@ -17,17 +18,9 @@ const finding = {
 };
 
 async function render(props: Record<string, unknown>): Promise<string> {
-  const { createServer } = await import('vite');
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { fileURLToPath } = await import('node:url');
-  const vite = await createServer({
-    configFile: false,
-    esbuild: { jsx: 'automatic' },
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-  });
+  const vite = await freshModules();
   try {
     const { FindingCard } = await vite.ssrLoadModule('/src/components/FindingCard.tsx');
     return renderToStaticMarkup(createElement(FindingCard, { finding, number: 1, sessionId: 's1', cardId: 'c1', ...props }));

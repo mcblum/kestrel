@@ -2,6 +2,7 @@
 // another session's (a session under the lead, in the lead's PR workflows card): it opens in the finding's own session.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { freshModules } from './vite-modules.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.window ??= { __KESTREL__: { port: 1, token: 't' }, location: { hash: '' }, addEventListener() {}, removeEventListener() {} };
@@ -11,12 +12,7 @@ g.fetch = () => new Promise(() => {});
 const finding = { id: 'f1', brief: 'The header width differs between views.', priority: 'medium', blocking: false, refs: [] };
 
 async function withVite<T>(work: (load: (path: string) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
-  const { createServer } = await import('vite');
-  const { fileURLToPath } = await import('node:url');
-  const vite = await createServer({
-    configFile: false, esbuild: { jsx: 'automatic' }, root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true },
-  });
+  const vite = await freshModules();
   try { return await work(path => vite.ssrLoadModule(path)); } finally { await vite.close(); }
 }
 

@@ -3,6 +3,7 @@
 // cancelled, unanswered and other resolved cards left as they were.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { freshModules } from './vite-modules.ts';
 
 // Decisions.tsx reads the store, which wants a page: a quiet one is enough to draw markup.
 const g = globalThis as Record<string, unknown>;
@@ -11,18 +12,9 @@ g.WebSocket = class { close() {} send() {} };
 g.fetch = () => new Promise(() => {});
 
 async function render(card: Record<string, unknown>, inline = true): Promise<string> {
-  const { createServer } = await import('vite');
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { fileURLToPath } = await import('node:url');
-  const vite = await createServer({
-    configFile: false,
-    esbuild: { jsx: 'automatic' },
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-    css: { postcss: { plugins: [] } },
-  });
+  const vite = await freshModules();
   try {
     const { InputCardView } = await vite.ssrLoadModule('/src/components/Decisions.tsx');
     const { TranscriptCards } = await vite.ssrLoadModule('/src/components/InlineCard.tsx');

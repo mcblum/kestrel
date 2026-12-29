@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { freshModules } from './vite-modules.ts';
 import { unanswered, type Field } from '@kestrel/agent-contract/workflows';
 import type { Run } from '@kestrel/agent-contract/workflows';
 // The card reads the store, which wants a page: a quiet one is enough to draw markup.
@@ -104,18 +105,9 @@ test('the gate kind is drawn by the drawn card, which keeps its draft through th
 // ---- each drawn state, rendered --------------------------------------------------------------------------------------
 
 async function renderCard(name: string, props: Record<string, unknown>): Promise<string> {
-  const { createServer } = await import('vite');
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { fileURLToPath } = await import('node:url');
-  const vite = await createServer({
-    configFile: false,
-    esbuild: { jsx: 'automatic' },
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-    css: { postcss: { plugins: [] } },
-  });
+  const vite = await freshModules();
   try {
     const mod = await vite.ssrLoadModule('/src/components/WorkflowAskCard.tsx');
     return renderToStaticMarkup(createElement(mod[name], props));

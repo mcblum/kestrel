@@ -1,5 +1,7 @@
 /* Over the whole window, so the app can be ready underneath and the screen fades off it. */
 .kestrel.launch-veil { position: fixed; inset: 0; z-index: 1000; }
+/* A drag region hides its clicks from the page, so it is a title bar's height and no more. */
+.kestrel .launch-drag { position: absolute; inset: 0 0 auto; height: 40px; -webkit-app-region: drag; }
 /* The fading copy is a new element: it starts fully drawn (no replay of the drawing) and goes. */
 .kestrel.launch-veil.leaving { pointer-events: none; animation: launch-leave .4s ease-out forwards; }
 .kestrel.launch-veil.leaving .launch-bird * { animation: none; }
@@ -10,7 +12,6 @@
   height: 100%;
   background: var(--s-bg);
   color: var(--s-ink);
-  -webkit-app-region: drag;
   user-select: none;
 }
 .kestrel .launch-lockup { display: flex; flex-direction: column; align-items: center; padding: 24px; }

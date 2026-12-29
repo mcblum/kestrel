@@ -8,13 +8,13 @@
 .kestrel .suggestion-icon { flex: none; width: 13px; height: 13px; color: var(--s-muted); }
 .kestrel .suggestion-title { flex: 1; min-width: 0; color: var(--s-ink); font-weight: 500; overflow-wrap: anywhere; }
 .kestrel .suggestion-more { flex: none; font-size: 10.5px; color: var(--s-muted); }
-.kestrel .suggestion-reason { margin: 0 0 0 21px; font-size: 11px; line-height: 1.5; color: var(--s-muted); }
+.kestrel .suggestion-reason { margin: 0; font-size: 11px; line-height: 1.5; color: var(--s-muted); }
 /* Why a card is open again: the work behind its answer failed. */
-.kestrel .suggestion-failed { margin: 0 0 0 21px; font-size: 12px; line-height: 1.5; color: var(--s-ink); overflow-wrap: anywhere; }
-.kestrel .suggested-followup { margin-inline: 21px 2px; }
+.kestrel .suggestion-failed { margin: 0; font-size: 12px; line-height: 1.5; color: var(--s-ink); overflow-wrap: anywhere; }
+.kestrel .suggested-followup { margin-inline: 0; }
 .kestrel .suggested-followup-items { max-height: 45dvh; overflow: auto; }
 /* The text an action would send (a ticket comment), whole: a quoted block that scrolls when long. */
-.kestrel .suggestion-detail { margin: 4px 0 2px 21px; padding: 6px 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--s-line); border-left: 2px solid var(--s-muted); border-radius: 6px; background: var(--s-bg); color: var(--s-ink); font-size: 12px; line-height: 1.5; }
+.kestrel .suggestion-detail { margin: 4px 0 2px; padding: 6px 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--s-line); border-left: 2px solid var(--s-muted); border-radius: 6px; background: var(--s-bg); color: var(--s-ink); font-size: 12px; line-height: 1.5; }
 .kestrel .suggestion-detail > :first-child { margin-top: 0; }
 .kestrel .suggestion-detail > :last-child { margin-bottom: 0; }
 .kestrel .suggestion-button-group { display: inline-flex; align-items: center; gap: 8px; }
@@ -132,7 +132,7 @@
 .kestrel .tag-rule-values button[aria-pressed='true'] { background: var(--s-soft); color: var(--s-ink); font-weight: 500; }
 
 /* ---- names to choose on a card (SuggestionPicks.tsx): existing tags to click, and a field of chips ---- */
-.kestrel .suggestion-picks { display: grid; gap: 6px; margin: 4px 0 0 21px; }
+.kestrel .suggestion-picks { display: grid; gap: 6px; margin: 4px 0 0; }
 .kestrel .suggestion-offered { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 /* A tag to add (not yet chosen): quiet text, "+ TAG"; once chosen it is a chip in the field above. */
 .kestrel .suggestion-pick { display: inline-flex; align-items: center; gap: 3px; padding: 0; background: transparent; border: 0; font: inherit; font-size: 11px; color: var(--s-muted); cursor: pointer; }

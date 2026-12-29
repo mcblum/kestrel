@@ -97,7 +97,7 @@ describe('a delegate with a role', () => {
     await until(() => codex.starts.length === 1, 'the design session');
     expect(results[0]!.isError).toBeFalsy();
     expect(codex.starts[0]!.options).toMatchObject({ model: 'gpt-6.2-astra', effort: 'high' });
-    // In the caller's own project the part is done in the caller's worktree, and is told so before its brief (worktree-guests.test.ts).
+    // In the caller's own project the part is done in the caller's worktree, and is told so before its brief (worktree-guests/guests.test.ts).
     expect(codex.starts[0]!.prompt).toMatch(/Restyle the inputs$/);
     expect(codex.starts[0]!.prompt.split(designerText()).length - 1).toBe(1);
     const child = (await workspace.state()).sessions.find((s) => s.id !== parent.id)!;

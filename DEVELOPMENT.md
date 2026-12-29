@@ -254,6 +254,10 @@ features. A faster launch that misses a required action is a regression.
 
 ## Test
 
+A merge request's pipeline runs the [affected checks](#merge-request-checks), so there is no need to run whole suites
+before opening one. Run a single file while you work on it, for example
+`pnpm --filter @kestrel/server exec vitest run src/roles.test.ts`. Everything at once:
+
 ```bash
 pnpm test
 ```
@@ -269,6 +273,15 @@ pnpm --filter @kestrel/ui build
 The server's tests run in as many Vitest workers as the CPUs and memory the process may really use: one per CPU less
 one on a laptop, and in a CI pod the cgroup's CPU quota and memory limit rather than the node's CPU count
 (`server/src/test-workers.ts`; on CI the count is printed as `Test workers: …`).
+
+Vitest runs the tests of one file one after another, so the slowest file is the least time the suite can take, on
+any number of CPUs or runners. Split a file of integration tests before it takes a minute or two on CI, and put what the
+parts share in a `*-test-support.ts` beside them (`server/src/delegate-elsewhere/across-test-support.ts`). A UI test that
+draws components takes its modules from `freshModules()` (`ui/tests/vite-modules.ts`) rather than starting a Vite server
+for each render: what Vite compiled is shared by the file's tests, and each test still evaluates the modules anew. A test in a browser
+opens pages built once by `servePages()` (`ui/tests/built-pages.ts`), not Vite's development server, and is named
+`*-browser.test.ts`: CI's `test-browser` runs every file with that name. `pnpm --filter @kestrel/ui test` (`ui/tests/run.ts`)
+builds those pages once for all the files it runs, when there is a browser to open them, and takes file names to run only those.
 
 ### Merge request checks
 

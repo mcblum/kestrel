@@ -3,21 +3,14 @@
 import { parseHTML } from 'linkedom';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { freshModules } from './vite-modules.ts';
 
 async function withModules<T>(work: (mod: (path: string) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
-  const { createServer } = await import('vite');
-  const { fileURLToPath } = await import('node:url');
   const store = new Map<string, string>();
   Object.assign(globalThis, {
     window: { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) }, addEventListener() {}, removeEventListener() {}, location: { hash: '' } },
   });
-  const vite = await createServer({
-    configFile: false,
-    esbuild: { jsx: 'automatic' },
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-  });
+  const vite = await freshModules();
   try {
     return await work((path) => vite.ssrLoadModule(path));
   } finally {

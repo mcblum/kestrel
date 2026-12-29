@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { freshModules } from './vite-modules.ts';
 
 async function render(share: unknown): Promise<string> {
   // The store the actions come from reads the window when it loads.
@@ -11,17 +12,9 @@ async function render(share: unknown): Promise<string> {
   const { window, document } = parseHTML('<html><body><main></main></body></html>');
   const values = new Map<string, string>();
   Object.assign(globalThis, { window, document, localStorage: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) } });
-  const { createServer } = await import('vite');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { createElement } = await import('react');
-  const { fileURLToPath } = await import('node:url');
-  const vite = await createServer({
-    configFile: false,
-    esbuild: { jsx: 'automatic' },
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-  });
+  const vite = await freshModules();
   try {
     const mod = await vite.ssrLoadModule('/src/components/ArtifactShare.tsx');
     return renderToStaticMarkup(createElement(mod.ArtifactShare as never, { artifactId: 'a1', share, onChanged: () => undefined } as never));

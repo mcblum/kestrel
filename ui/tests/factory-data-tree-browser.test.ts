@@ -56,7 +56,7 @@ test('Records and what is nested in them open and fold by keyboard, and stay so'
   await tab.getByText('"0.94.0"').waitFor();
   // A record with nothing in it still closes.
   await button(tab, 'Expand result-236').press('Enter');
-  assert.match(await records(tab).nth(4).innerText(), /\}\s*$/);
+  await tab.waitForFunction((record: HTMLElement) => /\}\s*$/.test(record.innerText), await records(tab).nth(4).elementHandle());
   await tab.reload();
   await tab.getByText('"0.94.0"').waitFor();
   await button(tab, 'Collapse result-240').press('Enter');

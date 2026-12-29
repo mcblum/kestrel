@@ -1,10 +1,9 @@
 import { act } from 'react';
-import { fileURLToPath } from 'node:url';
 import { parseHTML } from 'linkedom';
-import { createServer, type ViteDevServer } from 'vite';
 import type { Root } from 'react-dom/client';
+import { freshModules, type Modules } from './vite-modules.ts';
 
-export async function withDesktopDOM(work: (vite: ViteDevServer, root: Root) => Promise<void>) {
+export async function withDesktopDOM(work: (vite: Modules, root: Root) => Promise<void>) {
   const { window, document } = parseHTML('<html><body><main></main></body></html>');
   const storage = () => {
     const values = new Map<string, string>();
@@ -17,8 +16,7 @@ export async function withDesktopDOM(work: (vite: ViteDevServer, root: Root) => 
   window.HTMLElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(document.querySelector('main')!);
-  const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const vite = await freshModules();
   try {
     await work(vite, root);
   } finally {

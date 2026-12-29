@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { plan, select } from './checks.mjs';
+import { plan, select, serverPart } from './checks.mjs';
 
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
 const server = ['typecheck-server', 'test-server'];
@@ -29,6 +29,8 @@ test('UI sources include the server tests that read UI files directly', () => {
 test('changed server tests run directly, provider edits include local and related tests', () => {
   const changed = 'server/src/jobs/service.test.ts';
   assert.deepEqual(select([changed]).vitest, ['run', 'src/jobs/service.test.ts']);
+  assert.deepEqual(select([changed]).jobs, server);
+  assert.deepEqual(select(['server/src/browser-contract.test.ts']).jobs, [...server, 'test-browser']);
   for (const provider of ['claude', 'codex', 'opencode']) {
     const dir = 'src/agents/' + provider;
     const { jobs, vitest } = select(['server/' + dir + '/index.ts', changed]);
@@ -116,6 +118,17 @@ test('a merge request into a release line always runs all checks, and only a rel
   }
 });
 
+test('two server parts share the whole suite; a narrowed selection stays in the first', () => {
+  const part = (chosen, index, total = 2) => serverPart(chosen, { CI_NODE_INDEX: String(index), CI_NODE_TOTAL: String(total) });
+  const whole = plan({ CI_PIPELINE_SOURCE: 'push' });
+  assert.deepEqual(part(whole, 1), { vitest: ['run', '--shard=1/2'], libraries: 'all' });
+  assert.deepEqual(part(whole, 2), { vitest: ['run', '--shard=2/2'], libraries: 'none' });
+  assert.deepEqual(serverPart(whole, {}), { vitest: ['run'], libraries: 'all' });
+  const narrow = { vitest: ['run', 'src/a.test.ts'], libraries: 'affected' };
+  assert.deepEqual(part(narrow, 1), narrow);
+  assert.deepEqual(part(narrow, 2), { vitest: [], libraries: 'none' });
+});
+
 test('compare the complete MR, including version edits, moves and unavailable history', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ci-checks-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -133,7 +146,8 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   const base = commit();
   const script = fileURLToPath(new URL('./checks.mjs', import.meta.url));
   function decision(head, job, from = base, target = 'main') {
-    const env = { ...process.env, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
+    const [, CI_NODE_INDEX = '1', CI_NODE_TOTAL = '1'] = job.match(/ (\d+)\/(\d+)$/) ?? [];
+    const env = { ...process.env, CI_NODE_INDEX, CI_NODE_TOTAL, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
       CI_MERGE_REQUEST_DIFF_BASE_SHA: from, CI_COMMIT_SHA: head, CI_JOB_MANUAL: 'false',
       CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'example', KESTREL_FULL_CI: '', CI_MERGE_REQUEST_LABELS: '',
       CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target };
@@ -142,15 +156,21 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   manifest({ version: '1.0.1-beta.1' });
   const bump = commit();
   assert.equal(decision(bump, 'test-ui'), 'skip');
+  assert.equal(decision(bump, 'test-browser 2/3'), 'skip');
   // A version bump into a release line is the stable release itself: everything runs.
   assert.equal(decision(bump, 'test-ui', base, 'release/1.0'), 'run');
   writeFileSync(join(cwd, 'ui/src/a.ts'), '');
   const mixed = commit();
   assert.equal(decision(mixed, 'test-ui'), 'run');
+  assert.equal(decision(mixed, 'test-browser 2/3'), 'run');
   assert.equal(decision(mixed, 'test-server'), 'run');
   assert.equal(decision(mixed, 'typecheck-server'), 'skip');
   assert.equal(decision(mixed, 'typecheck-server', base, 'release/1.0'), 'run');
   assert.equal(decision(mixed, 'typecheck-server', '1'.repeat(40)), 'run');
+  // Every part of the server's tests runs when all of them do, and only the first when a few were chosen.
+  assert.equal(decision(mixed, 'test-server 2/2', base, 'release/1.0'), 'run');
+  assert.equal(decision(mixed, 'test-server 1/2'), 'run');
+  assert.equal(decision(mixed, 'test-server 2/2'), 'skip');
   renameSync(join(cwd, 'ui/src/a.ts'), join(cwd, 'ui/src/b.ts'));
   assert.equal(decision(commit(), 'typecheck-server', mixed), 'run');
   manifest({ version: '1.0.1', dependencies: {} });

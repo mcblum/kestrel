@@ -48,6 +48,8 @@ export function select(paths) {
     } else if (/^server\/src\/[\w./-]+\.test\.ts$/.test(path)) {
       for (const job of server) jobs.add(job);
       sources.add(path.slice('server/'.length));
+      // Its part on a real page runs where there is a browser.
+      if (path === 'server/src/browser-contract.test.ts') jobs.add('test-browser');
     } else {
       // Only these private adapters are scoped. Shared exports, routes, persistence,
       // setup files, fixtures, build inputs and new areas all take the full path.
@@ -112,9 +114,25 @@ export function plan(env) {
   }
 }
 
+/** What one part of a `parallel` test-server job runs. The whole suite is split by test file, and the first part also runs
+ *  the libraries' tests. A narrowed selection stays in the first part: Vitest refuses more parts than it has files. */
+export function serverPart({ vitest, libraries }, env) {
+  const total = Number(env.CI_NODE_TOTAL ?? 1);
+  const index = Number(env.CI_NODE_INDEX ?? 1);
+  if (!(total > 1)) return { vitest, libraries };
+  const whole = vitest.length === 1 && vitest[0] === 'run';
+  return {
+    vitest: whole ? ['run', `--shard=${index}/${total}`] : index === 1 ? vitest : [],
+    libraries: index === 1 ? libraries : 'none',
+  };
+}
+
 if (import.meta.main) {
-  const { jobs, vitest, libraries, reason } = plan(process.env);
-  const job = process.env.CI_JOB_NAME;
+  const { jobs, reason, ...chosen } = plan(process.env);
+  // GitLab names the parts of a `parallel` job "test-browser 1/3": they are chosen as the one job they are.
+  const job = process.env.CI_JOB_NAME?.replace(/ \d+\/\d+$/, '');
+  const { vitest, libraries = 'none' } = job === 'test-server' ? serverPart(chosen, process.env) : chosen;
+  const idle = job === 'test-server' && !vitest.length && libraries === 'none';
   console.error(reason, jobs.join(', '));
   if (process.argv[2] === '--server') {
     if (!jobs.includes('test-server')) throw new Error('Unexpected server test invocation');
@@ -131,6 +149,6 @@ if (import.meta.main) {
   } else {
     // Manual package jobs use the same setup but are independent of test selection.
     if (!all.includes(job) && !job?.startsWith('package-')) throw new Error('Unknown CI job: ' + job);
-    console.log(jobs.includes(job) || (jobs.length && job.startsWith('package-')) ? 'run' : 'skip');
+    console.log((jobs.includes(job) && !idle) || (jobs.length && job.startsWith('package-')) ? 'run' : 'skip');
   }
 }

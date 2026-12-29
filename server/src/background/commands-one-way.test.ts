@@ -33,6 +33,7 @@ const DIRECT: Record<string, string> = {
   // Sample data and tests.
   'server/src/seed-demo.ts': 'makes the demo repositories',
   'server/src/test-repo.ts': 'tests',
+  'server/src/delegate-elsewhere/across-test-support.ts': 'tests',
   'server/src/followups/combine-test-support.ts': 'tests',
 };
 

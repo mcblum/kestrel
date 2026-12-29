@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { servePages } from './built-pages.ts';
 
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const HARNESS = fileURLToPath(new URL('../../design/listings/vite.config.mjs', import.meta.url));
@@ -25,25 +25,18 @@ async function launch(): Promise<{ browser: any } | { missing: string }> {
 const found = await launch();
 const browser = 'browser' in found ? found.browser : undefined;
 const skip = 'missing' in found && !required ? found.missing : false;
-let vite: { close(): Promise<void> } | undefined;
+let pages: Awaited<ReturnType<typeof servePages>> | undefined;
 let url = '';
 
 before(async () => {
   if (skip) return;
   if ('missing' in found) throw new Error(found.missing);
-  const { createServer } = await import('vite');
-  const server = await createServer({ configFile: HARNESS, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
-  await server.listen();
-  vite = server;
-  url = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}/design/listings/?page=plan`;
-  const tab = await browser.newPage();
-  await tab.goto(url, { timeout: 120_000 });
-  await tab.locator('.plan-box').first().waitFor({ timeout: 120_000 });
-  await tab.close();
+  pages = await servePages();
+  url = `${pages.origin}/design/listings/?page=plan`;
 });
 after(async () => {
   await browser?.close();
-  await vite?.close();
+  await pages?.close();
 });
 
 async function withPlan(which: string, run: (tab: any) => Promise<void>, width = 1480): Promise<void> {

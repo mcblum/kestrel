@@ -170,7 +170,7 @@
 /* One cancel, same place, on every card that stands for work (design/card-cancel/, Matt 2026-12-18): a quiet underlined
    text button (`link-button`) at the footer's bottom left, the card's other actions on the right of the same row, at
    every width. It sits on the actions' last line and is as tall as a button there, so the two read as one row. */
-.kestrel .card-cancel-row { display: flex; align-items: flex-end; gap: 8px 16px; min-width: 0; flex: 1 1 100%; width: 100%; }
+.kestrel .card-cancel-row { display: flex; align-items: flex-end; gap: 8px; min-width: 0; flex: 1 1 100%; width: 100%; }
 .kestrel .card-cancel-row > .card-cancel {
   flex: none; display: inline-flex; align-items: center; min-height: 30px; padding: 0;
   font-size: 12px; line-height: 1.3; white-space: nowrap;

@@ -10,26 +10,37 @@ export type LaunchPhase = 'showing' | 'leaving' | 'done';
 /**
  * Bellbird/Wren's arrival; the workspace loads in parallel. 'showing' until the animation has had
  * its time AND there is something to show behind it (`ready`), then 'leaving' while it fades, then 'done'.
+ * A click or a key skips it. Where the system asks for reduced motion it is still, and gone without a fade once there is something to show.
  */
 export function useLaunchPhase(ready: boolean): LaunchPhase {
-  const [shown, setShown] = useState(false);
+  const [still] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+  const [shown, setShown] = useState(still);
   const [faded, setFaded] = useState(false);
   useEffect(() => {
-    const timer = window.setTimeout(() => setShown(true), LAUNCH_SHOWN_MS);
-    return () => window.clearTimeout(timer);
+    const show = () => setShown(true);
+    const timer = window.setTimeout(show, LAUNCH_SHOWN_MS);
+    window.addEventListener('pointerdown', show);
+    window.addEventListener('keydown', show);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', show);
+      window.removeEventListener('keydown', show);
+    };
   }, []);
   const leaving = shown && ready;
   useEffect(() => {
     if (!leaving) return;
-    const timer = window.setTimeout(() => setFaded(true), LAUNCH_FADE_MS);
+    const timer = window.setTimeout(() => setFaded(true), still ? 0 : LAUNCH_FADE_MS);
     return () => window.clearTimeout(timer);
-  }, [leaving]);
-  return faded ? 'done' : leaving ? 'leaving' : 'showing';
+  }, [leaving, still]);
+  return faded || (still && leaving) ? 'done' : leaving ? 'leaving' : 'showing';
 }
 
 export function LaunchScreen({ leaving = false }: { leaving?: boolean }) {
   return (
     <div className={`kestrel launch-veil${leaving ? ' leaving' : ''}`}>
+      {/* The window is moved by its top edge only: a drag region takes the click that skips the screen. */}
+      <div className="launch-drag" />
       <main className="launch-screen" role="status" aria-label="Kestrel by Matt Blum. Loading workspace." aria-busy="true">
         <div className="launch-lockup" aria-hidden="true">
           <div className="launch-bird">

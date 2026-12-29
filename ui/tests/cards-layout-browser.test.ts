@@ -10,9 +10,9 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { servePages } from './built-pages.ts';
 
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const required = !!process.env.KESTREL_REQUIRE_BROWSER_TESTS;
@@ -105,6 +105,14 @@ function cardProblems(expected: { name: string; card: boolean }[]): string[] {
     const name = `${card.closest('.spec')?.querySelector('h2')?.textContent ?? '?'} card`;
     const bounds = card.getBoundingClientRect();
 
+    // A suggestion's lines start at the title's left edge: nothing stands in front of the title to indent them past.
+    const title = [...card.querySelectorAll('.interaction-card-title')].find(shown);
+    const start = title && title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft);
+    for (const el of start === undefined ? [] : card.querySelectorAll('.suggestion-reason, .suggestion-failed, .suggestion-detail, .suggestion-picks, .suggested-followup')) {
+      const off = el.getBoundingClientRect().left - start!;
+      if (shown(el) && Math.abs(off) > 1) problems.push(`${name}: .${el.classList[0]} starts ${Math.round(off)}px from where the title does`);
+    }
+
     // Text broken a letter or two to a line: its box has no width.
     const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -149,36 +157,19 @@ function cardProblems(expected: { name: string; card: boolean }[]): string[] {
   return [...new Set(problems)];
 }
 
-let vite: { close(): Promise<void>; httpServer: { address(): AddressInfo | string | null } | null } | undefined;
+let pages: Awaited<ReturnType<typeof servePages>> | undefined;
 let origin = '';
-const WARM_UP_MS = 120_000;
 
 before(async () => {
   if (skip) return;
   if ('missing' in found) throw new Error(found.missing);
-  const { createServer } = await import('vite');
-  const server = await createServer({
-    configFile: GALLERY,
-    logLevel: 'error',
-    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
-  });
-  await server.listen();
-  vite = server;
-  origin = `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}`;
-  // As in listings-harness.ts: the first load waits for Vite to prepare the gallery, longer than a test's own timeout on
-  // a cold CI runner. Load it once here so every test opens a page that is ready.
-  const tab = await browser!.newPage();
-  try {
-    await tab.goto(`${origin}/design/card-style-guide/?next-step-test`, { timeout: WARM_UP_MS });
-    await tab.getByText('The work is underway.', { exact: true }).waitFor({ timeout: WARM_UP_MS });
-  } finally {
-    await tab.close();
-  }
+  pages = await servePages();
+  origin = pages.origin;
 });
 
 after(async () => {
   await browser?.close();
-  await vite?.close();
+  await pages?.close();
 });
 
 // Include folded and minimized content. Opening it must never reveal a second shell.
@@ -352,14 +343,12 @@ for (const theme of ['light', 'dark']) test(`the sidebar rail renders Factories 
     await rail.waitFor();
     const factories = rail.getByRole('button', { name: 'Factories' });
     assert.equal(await factories.count(), 0);
-    await tab.evaluate(async () => {
-      const transport = '/design/card-style-guide/transport.ts';
-      (await import(transport)).pushFixture({ type: 'agents', view: { factories: true, roles: [], agents: [], scopes: [] } });
+    await tab.evaluate(() => {
+      (window as any).gallery.pushFixture({ type: 'agents', view: { factories: true, roles: [], agents: [], scopes: [] } });
     });
     await factories.waitFor({ timeout: 5000 }).catch((error: Error) => { throw errors.length ? new Error(errors.join('\n')) : error; });
-    await tab.evaluate(async () => {
-      const store = '/ui/src/store.ts';
-      const { appStore, setApp } = await import(store);
+    await tab.evaluate(() => {
+      const { appStore, setApp } = (window as any).gallery;
       const { tabs } = appStore.get();
       setApp({ tabs: { ...tabs, sidebar: { ...tabs.sidebar, menuHidden: { factories: true } } } });
     });

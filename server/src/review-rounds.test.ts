@@ -1,6 +1,6 @@
 // Settings → Workflow → Review rounds (Matt, 2026-11-28): the check, the stored value made safe, and the route.
 // That a review started after a change runs that many rounds, and one under way keeps its own, is in
-// worktree-guests.test.ts.
+// worktree-guests/review-rounds.test.ts.
 import { describe, expect, it } from 'vitest';
 import { REVIEW_ROUNDS_KEY, ReviewRoundsPrefs, reviewRoundsRoute } from './review-rounds.ts';
 import { DEFAULT_REVIEW_ROUNDS, REVIEW_ROUNDS_RANGE, reviewRoundsProblem, sanitizeReviewRounds } from '@kestrel/factories';
