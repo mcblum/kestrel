@@ -301,6 +301,10 @@ before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 - Code changes on main and beta release pipelines run everything. Imported GitHub requests keep their
   isolated checks without the trusted cache or browser.
 
+`node scripts/ci/timings.mjs` shows where full pipelines spend their time: wall time, then queue, start-up, git, cache,
+install and work for each job and runner. It reads the last 20 from GitLab through a signed-in `glab`. Pass pipeline
+ids to read those instead, `--before <id>` to look further back, or `--json` for the data.
+
 Run `node --test scripts/ci/checks.test.mjs` when changing the selector.
 
 ### CI images

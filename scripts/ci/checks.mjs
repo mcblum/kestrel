@@ -7,7 +7,7 @@ import { RELEASE_LINE } from '../release/release-branches.mjs';
 
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
 const server = ['typecheck-server', 'test-server'];
-const all = [...ui, ...server, 'test-app'];
+export const all = [...ui, ...server, 'test-app'];
 // Pure libraries whose sources the server and the UI both import: utilities and the type:domain libraries.
 const SHARED_LIBRARIES = 'session-tags|git-defaults|conversation|code-review|navigation|factories|setup|' +
   'imported-sessions|bearings|settings|whats-new|artifacts|panes';
