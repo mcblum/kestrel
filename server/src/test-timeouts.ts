@@ -8,3 +8,7 @@
 // and once at 20 s, while passing alone. 30 s leaves room for that and still fails a hung test in
 // half a minute, not minutes.
 export const GIT_TEST_TIMEOUT_MS = 30_000;
+
+// Tests that put hundreds or thousands of records through the real store, one write at a time, take 2 to 3 s
+// on a quiet machine. Two CI parts sharing one runner's CPUs slowed them past 5 s while nothing was wrong.
+export const BULK_STORE_TEST_TIMEOUT_MS = 30_000;

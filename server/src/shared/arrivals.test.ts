@@ -1,14 +1,17 @@
 // What arrived at a factory, as records (shared/arrivals.ts): one id per factory and key on every computer, read back
 // bounded, the factory's bound dropping the oldest finished and never one waiting, a page of the newest first, and across
 // the account only this computer's own, never one about or routed to a kept-off project or with a key in it.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
+import { BULK_STORE_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Arrivals } from '../workflows/arrivals.ts';
 import { RESEND_WINDOW_MS } from '@kestrel/agent-contract/factories';
 import {
   ARRIVALS_KEPT, REQUEST_ARRIVAL_KEPT_MS, arrivalId, arrivalsAsFields, arrivalsOfFields, arrivalsOverBound, arrivalsPage, asArrival, firstLineOf, FIRST_LINE_MAX, keptArrivals,
   newestPerFactory, travellingArrivals, type ArrivalRecord,
 } from '@kestrel/agent-contract/sessions';
+
+vi.setConfig({ testTimeout: BULK_STORE_TEST_TIMEOUT_MS });
 
 const record = (n: number, over: Partial<ArrivalRecord> = {}): ArrivalRecord => ({
   id: `a${n}`, factory: 'shop', key: `hook|h1|${n}`, source: { kind: 'hook', name: 'Errors', input: 'errors', label: 'the address Errors' },

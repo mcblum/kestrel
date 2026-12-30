@@ -8,7 +8,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import type { AgentAdapter, AgentForeign, ForeignRead } from '@kestrel/agent-contract';
 import { createKestrelServer, type KestrelServer } from '../http.ts';
@@ -20,8 +20,11 @@ import type { ForeignSession } from '@kestrel/agent-contract/sessions';
 import { inParts, type SelectionLists } from '@kestrel/imported-sessions';
 import { refsBody, type ImportRun, type SessionRef } from '@kestrel/imported-sessions';
 import { FakeAgents } from '../test-agent.ts';
+import { BULK_STORE_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { Workspace } from '../workspace.ts';
 import { FOUND_KEPT_MAX, Imports } from './imports.ts';
+
+vi.setConfig({ testTimeout: BULK_STORE_TEST_TIMEOUT_MS });
 
 const CAP = 64 * 1024;
 const TOKEN = 'test-token';
