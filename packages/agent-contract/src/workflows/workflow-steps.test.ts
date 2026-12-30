@@ -147,6 +147,20 @@ describe('texts and references', () => {
     expect(writtenParts(parts, 10, escape)).toBe(`${'&amp;'.repeat(9)}…`);
     expect(writtenParts(parts, 24, escape)).toBe(`${'&amp;'.repeat(20)} & …`);
     expect(writtenParts(filledParts(' {{no.value}} ', from), 10, escape)).toBe('');
+    // A value is told only of the author's words after it that the message keeps.
+    const afters: string[] = [];
+    const tell = (value: string, { after }: { after: string }) => (afters.push(after), value);
+    writtenParts(parts, 100, tell);
+    writtenParts(parts, 24, tell);
+    writtenParts(parts, 10, tell);
+    expect(afters).toEqual([' & end', ' & ', '']);
+    // A later value the message keeps is told of as a word, and one that is empty or cut off is not.
+    const laters: string[] = [];
+    writtenParts(filledParts('{{run.id}}-{{no.value}}-{{a.b}}-{{a.b}}', from), 30, (value, { later }) => (laters.push(later), value));
+    expect(laters).toEqual(['--x-x', '-x-x', '-x', '']);
+    laters.length = 0;
+    writtenParts(filledParts('{{run.id}}-{{a.b}}-{{a.b}}', from), 10, (value, { later }) => (laters.push(later), value));
+    expect(laters).toEqual(['-x', '', '']);
   });
 
   it('takes "stage.artifactUrl" of a stage that can save an artifact, and a field of that name first', () => {

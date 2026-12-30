@@ -11,6 +11,7 @@ import { Refused } from '@kestrel/agent-contract/core';
 import { PAGER_DEFAULT_SEVERITY, pagerFieldsOf, pagerFieldsRefusal, type StepParams, type WriteValue } from '@kestrel/agent-contract/workflows';
 import { CHANNEL_KIND_LABEL, channelNamed, channelStatus, INTEGRATION_KEY_PROBLEM, isIntegrationKey, KESTREL_CHANNEL, MAIL_DEFAULT_PORT, noChannelRefusal, TEST_MESSAGE, testSentResult, type ChannelSecretRef, type ChannelTestResult, type NotifyChannel } from '@kestrel/agent-contract/factories';
 import { legacyMailServer, mailFailure, nodemailerTransport, type MailServer, type MailTransport } from '../notify-channels/mail.ts';
+import { teamsPlain } from './teams-plain.ts';
 import { defaultDedupKey, PAGER_ADDRESS, pagerEvent, pagerFailure, type PagerAct } from '../notify-channels/pagerduty.ts';
 
 /** One JSON POST. Resolves when the address answered 2xx; throws a `PostFailure` otherwise. */
@@ -128,6 +129,9 @@ export const slackPlain: WriteValue = (value, { before, after, written }) => {
   });
 };
 
+/** How each kind that reads markup is written a filled-in value; every other kind takes the words as they are. */
+const WRITES: Partial<Record<NotifyChannel['kind'], WriteValue>> = { slack: slackPlain, teams: teamsPlain };
+
 /** A message as words, and the same with what the run filled in written by `as`, for a channel that reads markup. */
 export interface NotifyText {
   text: string;
@@ -222,7 +226,8 @@ export async function sendNotify(deps: NotifyDeps, name: string, message: string
   if (fields.length > 0 && (channel === KESTREL_CHANNEL || channel.kind !== 'pagerduty')) throw new Refused(pagerFieldsRefusal(fields, channel === KESTREL_CHANNEL ? KESTREL_CHANNEL : channel.name));
   if (channel === KESTREL_CHANNEL) return { kestrel: true, line: 'Told you in Kestrel' };
   // Written for the channel it goes to, from the one look at the book: a channel replaced meanwhile cannot get another kind's text.
-  const text = typeof message === 'string' ? message : channel.kind === 'slack' ? message.written(slackPlain) : message.text;
+  const as = WRITES[channel.kind];
+  const text = typeof message === 'string' ? message : as ? message.written(as) : message.text;
   await deliver(deps, channel, { subject: `Kestrel: ${ctx.workflow}`, text }, ctx, project, undefined, pager);
   // PagerDuty answers before it works an event through, and drops a resolve that matches no open alert.
   return { kestrel: false, line: pager.event === 'resolve' ? `${channel.name} accepted the resolve request` : `Sent to ${channel.name}` };

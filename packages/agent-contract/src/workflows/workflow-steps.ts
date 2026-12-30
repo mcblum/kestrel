@@ -417,10 +417,12 @@ export function filledParts(text: string, from: TextSource): FilledPart[] {
 /** A text with its references filled in, each value cut to TEXT_VALUE_MAX; one with no value is left empty. */
 export const filledText = (text: string, from: TextSource): string => filledParts(text, from).map((p) => p.text).join('');
 
-/** Where a filled-in value stands: the author's own words `before` and `after` it (no filled value among them), and all `written` so far. */
+/** Where a filled-in value stands: the author's own words `before` and `after` it (no filled value among them; of those after it, only what the message keeps), and all `written` so far. */
 export interface ValuePlace {
   before: string;
   after: string;
+  /** `after` with each later value that brings something in as one plain word, so the marks around it are not read as joined. */
+  later: string;
   written: string;
 }
 /** How a destination writes a filled-in value, given where it stands. */
@@ -434,12 +436,14 @@ export function writtenParts(parts: readonly FilledPart[], max: number, as: Writ
   const end = long ? start + max - 1 : whole.trimEnd().length;
   let at = 0;
   const authored = (some: readonly FilledPart[]): string => some.map((p) => (p.filled ? '' : p.text)).join('');
-  const out = parts.reduce((written, p, i) => {
+  const kept = parts.map((p): FilledPart => {
     const from = at;
     at += p.text.length;
-    const kept = p.text.slice(Math.max(0, start - from), Math.max(0, end - from));
-    return written + (p.filled ? as(kept, { before: authored(parts.slice(0, i)), after: authored(parts.slice(i + 1)), written }) : kept);
-  }, '');
+    return { ...p, text: p.text.slice(Math.max(0, start - from), Math.max(0, end - from)) };
+  });
+  const later = (some: readonly FilledPart[]): string => some.map((p) => (!p.filled ? p.text : p.text.trim() ? 'x' : p.text && ' ')).join('');
+  // `after` is of the pieces as cut: a mark cut off closes nothing, so a value must not be written as if it did.
+  const out = kept.reduce((written, p, i) => written + (p.filled ? as(p.text, { before: authored(parts.slice(0, i)), after: authored(kept.slice(i + 1)), later: later(kept.slice(i + 1)), written }) : p.text), '');
   return `${out}${long ? '…' : ''}`;
 }
 
