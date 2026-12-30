@@ -6,7 +6,7 @@ import { join, posix } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PAGES } from '../../ui/tests/built-pages.ts';
-import { plan, select, serverPart, uiPart } from './checks.mjs';
+import { IDLE, plan, RESERVATIONS, reservations, select, serverPart, uiPart, variablesOf } from './checks.mjs';
 import { testFiles } from './test-files.mjs';
 
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
@@ -235,7 +235,7 @@ test('a merge request into a release line always runs all checks, and only a rel
 const FILES = Array.from({ length: 40 }, (_, i) => `src/${i}.test.ts`);
 const recorded = (files, steps = {}, pages = {}) => ({ files: new Map(Object.entries(files)), steps: new Map(Object.entries(steps)),
   pages: new Map(Object.entries(pages)), atOnce: 10 });
-const env = (index, total) => ({ CI_NODE_INDEX: String(index), CI_NODE_TOTAL: String(total) });
+const env = (index, total) => ({ CI_JOB_NAME: `test-server ${index}/${total}` });
 const everyPart = (total, make) => Array.from({ length: total }, (_, i) => make(env(i + 1, total)));
 
 test('without recorded times two server parts share the whole suite; and related tests; named tests stay in the first', () => {
@@ -289,6 +289,31 @@ test('the UI and browser parts hold every test file there is exactly once, with 
   }
 });
 
+test('a job with nothing to run reserves next to nothing, and every other one its full share', () => {
+  const read = (chosen, times = () => null) => Object.fromEntries(reservations(chosen, {}, times).trim().split('\n').map(line => line.split('=')));
+  const idle = (chosen, times) => {
+    const reserved = read(chosen, times);
+    return Object.entries(RESERVATIONS).filter(([name, full]) => {
+      const { cpu, memory } = variablesOf(name);
+      const kept = { cpu: reserved[cpu], memory: reserved[memory] };
+      if (kept.cpu !== IDLE.cpu) assert.deepEqual(kept, full, name);
+      else assert.deepEqual(kept, IDLE, name);
+      return kept.cpu === IDLE.cpu;
+    }).map(([name]) => name);
+  };
+  const whole = plan({ CI_PIPELINE_SOURCE: 'push' });
+  assert.deepEqual(variablesOf('test-server 2/4'), { cpu: 'TEST_SERVER_2_CPU', memory: 'TEST_SERVER_2_MEMORY' });
+  // Without recorded times: the fixed split in two server parts, one of the UI's and two of the browser's.
+  const beyond = ['test-server 3/4', 'test-server 4/4', 'test-ui 2/2', 'test-browser 3/4', 'test-browser 4/4'];
+  assert.deepEqual(idle(whole), beyond);
+  // With them, as many as the split has. Every server file is an average one here, long enough for all four parts.
+  const times = suite => suite === 'server' ? recorded({ 'src/a.test.ts': 100 }) : null;
+  assert.deepEqual(idle(whole, times), beyond.filter(name => !name.startsWith('test-server')));
+  // Checks the change does not need, and a version by itself, which needs none.
+  assert.deepEqual(idle({ jobs: ['test-app'], vitest: [], libraries: 'none' }), Object.keys(RESERVATIONS).filter(name => name !== 'test-app'));
+  assert.deepEqual(idle({ jobs: [], vitest: [] }), Object.keys(RESERVATIONS));
+});
+
 test('compare the complete MR, including version edits, moves and unavailable history', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ci-checks-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -305,18 +330,21 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   manifest({ version: '1.0.0' });
   const base = commit();
   const script = fileURLToPath(new URL('./checks.mjs', import.meta.url));
-  writeFileSync(join(cwd, '.git/info/exclude'), 'chosen-checks.json');
+  writeFileSync(join(cwd, '.git/info/exclude'), 'chosen-checks.json\nreservations.env');
   /** What a job prints. The pipeline chooses first, in a checkout that may lack the history (`chosenFrom`) the job's has. */
   function decision(head, job, from = base, target = 'main', chosenFrom = from) {
-    const [, CI_NODE_INDEX = '1', CI_NODE_TOTAL = '1'] = job.match(/ (\d+)\/(\d+)$/) ?? [];
-    const env = { ...process.env, CI_NODE_INDEX, CI_NODE_TOTAL, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
+    const env = { ...process.env, CI_PIPELINE_SOURCE: 'merge_request_event', CI_JOB_NAME: job,
       CI_MERGE_REQUEST_DIFF_BASE_SHA: from, CI_COMMIT_SHA: head, CI_JOB_MANUAL: 'false',
       CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'example', KESTREL_FULL_CI: '', CI_MERGE_REQUEST_LABELS: '',
       // The pipeline these tests run in may have loaded recorded times; without its date they are not used.
       CI_MERGE_REQUEST_TARGET_BRANCH_NAME: target, CI_PIPELINE_CREATED_AT: '' };
     const node = (args, vars) => execFileSync(process.execPath, [script, ...args], { cwd, env: { ...env, ...vars }, encoding: 'utf8', stdio: 'pipe' }).trim();
     node(['--choose'], { CI_MERGE_REQUEST_DIFF_BASE_SHA: chosenFrom });
-    return node([]);
+    const reserved = readFileSync(join(cwd, 'reservations.env'), 'utf8');
+    const decided = node([]);
+    // What was reserved for a job is what it goes on to do.
+    if (RESERVATIONS[job] && chosenFrom === from) assert.equal(reserved.includes(`${variablesOf(job).cpu}=${IDLE.cpu}\n`), decided === 'skip', job);
+    return decided;
   }
   manifest({ version: '1.0.1-beta.1' });
   const bump = commit();
@@ -341,6 +369,9 @@ test('compare the complete MR, including version edits, moves and unavailable hi
   // Moved at the top of ui/src: the interface's checks and the layout, and still none of the server's types.
   assert.equal(decision(moved, 'test-ui', mixed), 'run');
   assert.equal(decision(moved, 'test-app', mixed), 'run');
+  assert.equal(decision(moved, 'test-server 4/4', mixed), 'skip');
+  assert.equal(decision(moved, 'test-ui 1/2', mixed), 'run');
+  assert.equal(decision(moved, 'test-ui 2/2', mixed), 'skip');
   assert.equal(decision(moved, 'typecheck-server', mixed), 'skip');
   chmodSync(join(cwd, 'ui/src/b.ts'), 0o755);
   assert.equal(decision(commit(), 'typecheck-server', moved), 'run');

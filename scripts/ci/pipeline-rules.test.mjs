@@ -12,6 +12,7 @@ import { dirname, join, matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { all, RESERVATIONS, variablesOf } from './checks.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const reference = { tag: '!reference', collection: 'seq', resolve: seq => seq };
@@ -131,6 +132,8 @@ function resolved(name, key) {
   return undefined;
 }
 const jobs = Object.keys(config).filter(name => !name.startsWith('.') && !reserved.has(name));
+/** Every job of the test stage that a change's checks are made of, the parts of the suites each on its own. */
+const VERIFICATION = Object.keys(RESERVATIONS);
 const rulesOf = name => resolved(name, 'rules') ?? [];
 
 // ---- the pipelines to try ------------------------------------------------------------------------------------------
@@ -269,7 +272,7 @@ test('the Mac release, its notice, the worker bundles and the desktop packages r
 });
 
 test('a release line is verified like main, and its public tree is checked', () => {
-  for (const name of ['typecheck-server', 'test-server', 'test-app', 'test-ui', 'test-browser', 'build-ui', 'check-public-tree']) {
+  for (const name of [...VERIFICATION, 'check-public-tree']) {
     assert.equal(runs(rulesOf(name), push('release/0.4')), true, name);
     assert.equal(runs(rulesOf(name), push('main')), true, name);
   }
@@ -295,7 +298,6 @@ test('nothing merges between branches by itself any more', () => {
   assert.doesNotMatch(readFileSync(join(root, '.gitlab-ci.yml'), 'utf8'), /sync-version-branches|feat\//);
 });
 
-const VERIFICATION = ['typecheck-server', 'typecheck-ui', 'test-server', 'test-app', 'test-ui', 'test-browser', 'build-ui'];
 const mergeRequest = target => mergeRequests.find(v => v.CI_MERGE_REQUEST_TARGET_BRANCH_NAME === target &&
   v.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME === 'topic');
 
@@ -380,9 +382,11 @@ test('large build files go after days, and what a retry needs beside them stays 
 
 // ---- the shared Nx cache --------------------------------------------------------------------------------------------
 
+const NX_JOBS = VERIFICATION.filter(name => /^(typecheck-|test-server|build-ui)/.test(name));
+
 test('only the jobs that run Nx are given the shared cache, and never the one that runs imported code', () => {
   const given = jobs.filter(name => resolved(name, 'environment')?.name === 'ci/nx-cache');
-  assert.deepEqual(new Set(given), new Set(['typecheck-server', 'typecheck-ui', 'test-server', 'build-ui']));
+  assert.deepEqual(new Set(given), new Set(NX_JOBS));
   for (const name of given) assert.equal(resolved(name, 'environment').action, 'access', `${name} must not count as a deployment`);
   assert.equal(resolved('pr-bridge-import-checks', 'environment'), undefined);
   const imported = mergeRequests.find(vars => vars.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME === 'github-pr/7');
@@ -390,7 +394,7 @@ test('only the jobs that run Nx are given the shared cache, and never the one th
 });
 
 test('the jobs that share results run one image, or runners with different ones never reuse each other\'s', () => {
-  const images = new Set(['typecheck-server', 'typecheck-ui', 'test-server', 'build-ui'].map(name => resolved(name, 'image')));
+  const images = new Set(NX_JOBS.map(name => resolved(name, 'image')));
   assert.equal(images.size, 1);
   assert.match([...images][0], /\/ci-node:[0-9a-f]{16}@sha256:[0-9a-f]{64}$/);
 });
@@ -458,7 +462,7 @@ const GET_PNPM = `npm install --global "$(node -p 'require("./package.json").pac
 
 /** Fails unless a job runs in our image and installs from the store inside it. */
 function inOurImage(name, image, before) {
-  assert.match(image, OURS(name === 'test-browser' ? 'browser' : 'node'), name);
+  assert.match(image, OURS(name.startsWith('test-browser') ? 'browser' : 'node'), name);
   assert.ok(before.some(line => line.startsWith('pnpm install --frozen-lockfile')), name);
   assert.doesNotMatch(before.join('\n'), /store-dir|corepack|npm install --global/, name);
 }
@@ -466,7 +470,7 @@ function inOurImage(name, image, before) {
 /** test-browser may also run in Playwright's own image, for a playwright-core whose Chromium needs a library that our
  *  image does not have yet (DEVELOPMENT.md, "CI images"): of exactly that version, and with the pinned pnpm. */
 function browserJob(image, before) {
-  if (OURS('browser').test(image)) return inOurImage('test-browser', image, before);
+  if (OURS('browser').test(image)) return inOurImage('test-browser 1/4', image, before);
   const version = JSON.parse(readFileSync(join(root, 'server/package.json'), 'utf8')).dependencies['playwright-core'];
   assert.equal(image, `mcr.microsoft.com/playwright:v${version}-noble`);
   const install = before.findIndex(line => line.startsWith('pnpm install --frozen-lockfile'));
@@ -474,10 +478,37 @@ function browserJob(image, before) {
   assert.ok(pnpm >= 0 && install > pnpm, 'the pinned pnpm is installed before it is used');
 }
 
+test('the test stage is the jobs that have a reservation, and each asks the runner for its own', () => {
+  assert.deepEqual(new Set(jobs.filter(name => resolved(name, 'stage') === 'test' && !name.startsWith('pr-bridge-'))), new Set(VERIFICATION));
+  assert.deepEqual(new Set(VERIFICATION.map(name => name.replace(/ \d+\/\d+$/, ''))), new Set(all));
+  for (const name of VERIFICATION) {
+    const { cpu, memory } = variablesOf(name);
+    assert.equal(config[name].variables.KUBERNETES_CPU_REQUEST, `$${cpu}`, name);
+    assert.equal(config[name].variables.KUBERNETES_MEMORY_REQUEST, `$${memory}`, name);
+    // A part is a job of its own here. GitLab would number the parts of a `parallel:` a second time.
+    assert.equal(resolved(name, 'parallel'), undefined, name);
+    // With `needs` or `dependencies` it would not be given what choose-checks reported.
+    for (const key of ['needs', 'dependencies']) assert.equal(resolved(name, key), undefined, `${name} ${key}`);
+  }
+  // A suite's parts are 1 to n of n, or a file would belong to a part that does not exist.
+  for (const [suite, parts] of Map.groupBy(VERIFICATION.filter(name => name.includes('/')), name => name.split(' ')[0])) {
+    assert.deepEqual(parts, parts.map((_, i) => `${suite} ${i + 1}/${parts.length}`));
+  }
+  assert.equal(config['choose-checks'].artifacts.reports.dotenv, 'reservations.env');
+  assert.deepEqual(config['choose-checks'].needs, ['load-test-times']);
+});
+
+test('a release waits for every part of every check, and the recorded times come from every part of the suites', () => {
+  const needed = name => config[name].needs.map(need => need.job ?? need);
+  for (const name of ['release', 'release-notify']) assert.deepEqual(new Set(needed(name)), new Set(VERIFICATION), name);
+  assert.deepEqual(new Set(needed('stable-release')), new Set([...VERIFICATION, 'plan-stable-release']));
+  assert.deepEqual(new Set(needed('record-test-times')), new Set(VERIFICATION.filter(name => name.includes('/'))));
+});
+
 test('every check runs in one of our images, named by content tag and digest, and installs from the store inside it', () => {
   for (const name of [...VERIFICATION, 'package-linux', 'package-windows', 'package-node-x64', 'package-node-arm64']) {
     const [image, before] = [resolved(name, 'image'), resolved(name, 'before_script')];
-    if (name === 'test-browser') browserJob(image, before);
+    if (name.startsWith('test-browser')) browserJob(image, before);
     else inOurImage(name, image, before);
     assert.equal(resolved(name, 'cache'), undefined, name);
   }
@@ -495,7 +526,7 @@ test('the browser tests may fall back to Playwright\'s own image, of the checked
 });
 
 test('the browser tests get the Chromium of the checked-out playwright-core, even from an older image', () => {
-  const before = resolved('test-browser', 'before_script');
+  const before = resolved('.test-browser', 'before_script');
   const install = before.findIndex(line => line.startsWith('pnpm install'));
   assert.ok(before.indexOf('pnpm --filter @kestrel/server exec playwright-core install chromium') > install);
 });

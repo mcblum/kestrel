@@ -45,10 +45,10 @@ always runs all of them, because a backport goes into a shipping branch.
 | Job | What it checks |
 |---|---|
 | `typecheck-server`, `typecheck-ui` | TypeScript in each workspace |
-| `test-server` | Server unit and integration tests with Vitest, in two parts |
+| `test-server` | Server unit and integration tests with Vitest, in up to four parts |
 | `test-app` | Desktop, release scripts and CI selection |
-| `test-ui` | UI tests with Node |
-| `test-browser` | Every `ui/tests/*-browser.test.ts` and the server's browser tools in headless Chromium, in two parts |
+| `test-ui` | UI tests with Node, in up to two parts |
+| `test-browser` | Every `ui/tests/*-browser.test.ts` and the server's browser tools in headless Chromium, in up to four parts |
 | `build-ui` | Production Vite build after splitting out the UI typecheck |
 
 A version-only MR into `main` skips automatic verification before installing dependencies. Manual

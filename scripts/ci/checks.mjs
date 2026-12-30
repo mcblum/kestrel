@@ -150,6 +150,8 @@ export function plan(env) {
 /** What `choose-checks` decided, where it and the jobs after it run. Each checkout may hold different history, so a part
  *  that decided for itself could expect another part to run what that one leaves to it. */
 const CHOSEN = 'chosen-checks.json';
+/** What each job reserves, which GitLab turns into variables of the jobs after it (`artifacts:reports:dotenv`). */
+const RESERVED = 'reservations.env';
 function chosenChecks() {
   try {
     return JSON.parse(readFileSync(CHOSEN, 'utf8'));
@@ -166,9 +168,10 @@ const TIMES = ROOT + 'test-times.json';
 const LIBRARIES = 'libraries';
 const CONTRACT = 'browser-contract';
 
+/** The parts are jobs of their own, named the way GitLab names those of a `parallel` job: "test-server 2/4". */
 const partOf = env => {
-  const total = Number(env.CI_NODE_TOTAL ?? 1);
-  return total > 1 ? { index: Number(env.CI_NODE_INDEX ?? 1), total } : { index: 1, total: 1 };
+  const [, index = 1, total = 1] = env.CI_JOB_NAME?.match(/ (\d+)\/(\d+)$/) ?? [];
+  return { index: Number(index), total: Number(total) };
 };
 const rounded = parts => parts.map(({ seconds }) => `${Math.round(seconds)}s`).join(', ');
 
@@ -211,6 +214,51 @@ export function uiPart(suite, { pages }, env, times) {
   const parts = split(files, times, total, browser ? { pagesOf, pin: { at: 'last', seconds: times.steps.get(CONTRACT) ?? 0 } } : {});
   return { files: parts[index - 1]?.files ?? [], contract: browser && index === parts.length,
     note: `By recorded times, about ${rounded(parts)}` };
+}
+
+const SUITES = { 'test-server': 'server', 'test-ui': 'ui', 'test-browser': 'browser' };
+/** What one job of the test stage does under a pipeline's choice: its suite's part, if it is one, and whether that is anything. */
+function workOf(name, chosen, env, times) {
+  const job = name.replace(/ \d+\/\d+$/, '');
+  const suite = SUITES[job];
+  const given = { ...env, CI_JOB_NAME: name };
+  const part = suite === 'server' ? serverPart(chosen, given, times(suite)) : suite ? uiPart(suite, chosen, given, times(suite)) : null;
+  const idle = suite === 'server' ? !part.vitest.length && part.libraries === 'none' : suite ? !part.files.length && !part.contract : false;
+  return { suite, part, runs: chosen.jobs.includes(job) && !idle };
+}
+
+const parts = (job, count, each) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${job} ${i + 1}/${count}`, each]));
+/** The jobs of the test stage as .gitlab-ci.yml has them, and the CPU and memory each asks the k3s runner to keep free for
+ *  it (pipeline-rules.test.mjs holds the two together). The limits, which reserve nothing, are in .gitlab-ci.yml. Each job
+ *  prints what it used. DEVELOPMENT.md, "What the jobs reserve", has the measurements these come from. */
+export const RESERVATIONS = {
+  'typecheck-server': { cpu: '1', memory: '1800Mi' },
+  'typecheck-ui': { cpu: '1', memory: '1Gi' },
+  'build-ui': { cpu: '1', memory: '1900Mi' },
+  'test-app': { cpu: '1', memory: '512Mi' },
+  ...parts('test-server', 4, { cpu: '4', memory: '8Gi' }),
+  // These two use more than they request, within their limit. A larger request would keep them waiting longer for a node.
+  ...parts('test-ui', 2, { cpu: '1', memory: '2Gi' }),
+  ...parts('test-browser', 4, { cpu: '2', memory: '2Gi' }),
+};
+/** For a job that only finds out that it has nothing to do: it stops before installing anything. */
+export const IDLE = { cpu: '100m', memory: '256Mi' };
+/** "test-server 2/4" is TEST_SERVER_2 in the names of its variables. */
+export const variablesOf = name => {
+  const prefix = name.replace(/\/\d+$/, '').replace(/[- ]/g, '_').toUpperCase();
+  return { cpu: `${prefix}_CPU`, memory: `${prefix}_MEMORY` };
+};
+
+/** What every job of the test stage reserves, as the dotenv report `choose-checks` hands them. The runner reads a
+ *  reservation before the job starts, so a job cannot lower its own once it knows that it has nothing to run.
+ *  Two variables a job: GitLab refuses a report over its instance's limits (`dotenv_variables` and `dotenv_size` in the
+ *  plan limits API). GitLab's own default is 20 variables; the instance this runs on allows 150, and 5 KB. */
+export function reservations(chosen, env, times) {
+  return Object.entries(RESERVATIONS).map(([name, full]) => {
+    const { cpu, memory } = workOf(name, chosen, env, times).runs ? full : IDLE;
+    const variables = variablesOf(name);
+    return `${variables.cpu}=${cpu}\n${variables.memory}=${memory}\n`;
+  }).join('');
 }
 
 /** Where this part notes its times: only a push to main does, so that each run is of the whole suite on the same code. */
@@ -258,28 +306,31 @@ function runUi(suite, { files, contract, note: how }, env) {
     env: { ...tests, ...(to ? { KESTREL_TEST_TIMES: to } : {}) } });
 }
 
-if (import.meta.main && process.argv[2] === '--choose') {
-  const chosen = plan(process.env);
-  writeFileSync(CHOSEN, JSON.stringify(chosen));
-  console.log(chosen.reason, chosen.jobs.join(', '));
-} else if (import.meta.main) {
-  // GitLab names the parts of a `parallel` job "test-browser 1/3": they are chosen as the one job they are.
-  const job = process.env.CI_JOB_NAME?.replace(/ \d+\/\d+$/, '');
-  // A package job has no parts and does not wait for choose-checks.
-  const { jobs, reason, vitest, libraries = 'none', pages } = job?.startsWith('package-') ? plan(process.env) : chosenChecks();
-  const suite = { 'test-server': 'server', 'test-ui': 'ui', 'test-browser': 'browser' }[job];
-  const times = suite && jobs.includes(job) ? readTimes(TIMES, suite, process.env.CI_PIPELINE_CREATED_AT) : null;
-  const part = suite === 'server' ? serverPart({ vitest, libraries }, process.env, times) :
-    suite ? uiPart(suite, { pages }, process.env, times) : null;
-  const idle = suite === 'server' ? !part.vitest.length && part.libraries === 'none' : suite ? !part.files.length && !part.contract : false;
-  console.error(reason, jobs.join(', '));
-  if (process.argv[2] === '--test') {
-    if (!suite || !jobs.includes(job)) throw new Error('Unexpected test invocation');
-    if (suite === 'server') runServer(part, process.env);
-    else runUi(suite, part, process.env);
+if (import.meta.main) {
+  const env = process.env;
+  const times = suite => readTimes(TIMES, suite, env.CI_PIPELINE_CREATED_AT);
+  if (process.argv[2] === '--choose') {
+    const chosen = plan(env);
+    writeFileSync(CHOSEN, JSON.stringify(chosen));
+    console.log(chosen.reason, chosen.jobs.join(', '));
+    const reserved = reservations(chosen, env, times);
+    writeFileSync(RESERVED, reserved);
+    console.log(reserved);
   } else {
-    // Manual package jobs use the same setup but are independent of test selection.
-    if (!all.includes(job) && !job?.startsWith('package-')) throw new Error('Unknown CI job: ' + job);
-    console.log((jobs.includes(job) && !idle) || (jobs.length && job.startsWith('package-')) ? 'run' : 'skip');
+    const name = env.CI_JOB_NAME ?? '';
+    // A package job has no parts and does not wait for choose-checks.
+    const packages = name.startsWith('package-');
+    const chosen = packages ? plan(env) : chosenChecks();
+    const { suite, part, runs } = workOf(name, chosen, env, times);
+    console.error(chosen.reason, chosen.jobs.join(', '));
+    if (process.argv[2] === '--test') {
+      if (!suite || !chosen.jobs.includes(name.replace(/ \d+\/\d+$/, ''))) throw new Error('Unexpected test invocation');
+      if (suite === 'server') runServer(part, env);
+      else runUi(suite, part, env);
+    } else {
+      // Manual package jobs use the same setup but are independent of test selection.
+      if (!packages && !all.includes(name.replace(/ \d+\/\d+$/, ''))) throw new Error('Unknown CI job: ' + name);
+      console.log(runs || (chosen.jobs.length && packages) ? 'run' : 'skip');
+    }
   }
 }

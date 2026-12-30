@@ -293,7 +293,7 @@ builds those pages once for all the files it runs, when there is a browser to op
 The `choose-checks` job runs `scripts/ci/checks.mjs --choose` once, for the entire MR diff against
 `CI_MERGE_REQUEST_DIFF_BASE_SHA`. Each verification job reads that decision before installing dependencies, shows it in
 its log, and fails without it. A skipped
-job still starts a runner and restores its cache. To force all checks, add the `full-ci` label
+job still starts a runner, but reserves next to nothing there. To force all checks, add the `full-ci` label
 before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 
 - UI source, tests and card gallery changes run UI typechecking, UI tests, Chromium and Vite.
@@ -374,7 +374,7 @@ history once (`load-test-times`), and its parts share the files out by the media
 (`scripts/ci/test-parts.mjs`). Nothing has to be listed: a new test file counts as an average one until it has been timed.
 
 - Only as many parts run as it takes to bring each to about 100 seconds. The others stop before installing anything.
-  `parallel` in `.gitlab-ci.yml` is the most there can be.
+  The parts written out in `.gitlab-ci.yml` are the most there can be.
 - Server tests chosen by import always take two parts, shared out by the same times: only Vitest knows how many there are.
 - With fewer than three recorded runs, none in the last two weeks, or no answer from GitLab, the split is fixed: two server
   parts, two browser parts and one UI part.
@@ -383,6 +383,39 @@ history once (`load-test-times`), and its parts share the files out by the media
   answers split differently.
 - Run `node --test scripts/ci/test-parts.test.mjs scripts/ci/test-times.test.mjs scripts/ci/time-budget.test.mjs` when
   changing the split or the budgets.
+
+#### What the jobs reserve
+
+A job on the k3s runner waits until a node has the CPU and memory it requests, before it can find out that it has nothing to
+do. So `choose-checks` works out what every job of the test stage will run and hands each its request: the amounts in
+`RESERVATIONS` (`scripts/ci/checks.mjs`), or next to nothing (`IDLE`) for one that will stop at once. They travel as a dotenv
+report. `KUBERNETES_CPU_REQUEST` and `KUBERNETES_MEMORY_REQUEST` of each job name its own two variables, and its log starts
+with the values the runner took. The limits are in `.gitlab-ci.yml`.
+
+- The parts are jobs of their own because all parts of one `parallel` job share their variables. To add a part, add it to
+  `RESERVATIONS`, `.gitlab-ci.yml` and the `needs` of the release jobs and `record-test-times`; `pipeline-rules.test.mjs`
+  fails while they differ.
+- A job started again uses the request its pipeline made.
+- Every job of the test stage ends its log with the most memory it held and the CPU time it took. Compare that with
+  its request before changing one. The memory includes file cache, which the kernel takes back when it needs to.
+
+Measured on 2026-12-29 on a worker node with 4 CPUs, each job's own commands in a control group of its own, without the Nx
+cache (the server suite's figures are from CI). The CPU request is what a job is sure of on a full node; all may use up to 8
+(`test-server` 16).
+
+| Job | Most memory | CPU time | Requests |
+| --- | --- | --- | --- |
+| `typecheck-server` | 1.6 GiB | 44s in 25s | 1 CPU, 1800Mi |
+| `typecheck-ui` | 0.9 GiB | 31s in 20s | 1 CPU, 1Gi |
+| `build-ui` | 1.7 GiB | 52s in 43s | 1 CPU, 1900Mi |
+| `test-app` | 0.35 GiB | 70s in 44s | 1 CPU, 512Mi |
+| `test-ui`, its one full part | 3.2 GiB | 489s in 143s | 1 CPU, 2Gi |
+| `test-browser`, two full parts | 3.3 and 2.9 GiB | 268s in 236s, 157s in 258s | 2 CPU, 2Gi |
+| `test-server` | 5.3 to 6.6 GB | - | 4 CPU, 8Gi |
+
+`pnpm install` from the image's store takes 0.3 GiB, so it no longer sets the least a job needs. `test-ui` and `test-browser`
+use more memory than they request. They stay within their 6Gi limit, but on a node that runs out of memory they are among the
+first to be stopped.
 
 A test file has a budget of 60 seconds and a job of the test stage one of 240, by their medians on `main`
 (`scripts/ci/time-budget.mjs`). Going over warns and never fails a pipeline. `record-test-times` lists the files over budget
