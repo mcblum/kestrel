@@ -1,4 +1,4 @@
-import { COMMAND_INPUT_HELP, END, fieldScopeOf, isSessionStage, retargetWay, WAY_OUTCOMES, WORKFLOW_ACTIONS, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
+import { COMMAND_INPUT_HELP, END, fieldScopeOf, isSessionStage, outputRefs, retargetWay, WAY_OUTCOMES, WORKFLOW_ACTIONS, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
 import { actionLabel } from '@kestrel/code-review';
 import { NEST_ID } from '@kestrel/agent-contract/factories';
 import { inboundWays } from './workflowEdits.ts';
@@ -9,7 +9,7 @@ import { useWorkflows } from './workflowsData.ts';
 import { AnswerEditor, Check, ConditionEditor, Fields, Input, Pick, type Choice } from './WorkflowFields.tsx';
 import { StepFields } from './StepFields.tsx';
 import { stepSendsPrompt } from '@kestrel/agent-contract/workflows';
-import type { WorkflowSummary } from '@kestrel/factories';
+import { stageFacts, type WorkflowSummary } from '@kestrel/factories';
 import { useVaultInventory } from '../data/vault.ts';
 import { StageSecrets } from './StageSecrets.tsx';
 import { isSecretsPath, secretRowsOf, withSecretRows } from './stageSecrets.ts';
@@ -48,6 +48,10 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
   const does = stage.does;
   const scope = fieldScopeOf(def);
   const earlier = new Map([...scope].filter(([ref]) => !ref.startsWith(`${id}.`)));
+  // What the stage hands over itself may choose its own way once it passes; nothing else of itself can.
+  const own = new Set(outputRefs(id, stage));
+  const wayScope = isSessionStage(stage) ? new Map([...scope].filter(([ref]) => earlier.has(ref) || own.has(ref))) : scope;
+  const facts = stageFacts(def, id, scope);
   const patch = (change: Partial<WorkflowStage>) => update({ ...stage, ...change });
   const from = inboundWays(def, id);
   const removeStage = async () => {
@@ -87,6 +91,10 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
       <Check label="Wait for the outcome" value={does.waits} set={waits => patch({ does: { ...does, waits } })} />
     </div>}
  <Input label={'gate' in does ? 'Question' : 'action' in does && does.event === 'resolve' ? "Text for the run's history (may use {{ref}})" : 'action' in does && stepSendsPrompt(does.action) ? 'Text it sends (may use {{ref}})' : 'Prompt'} path="prompt" multiline value={stage.prompt} set={prompt => patch({ prompt })} />
+    {facts.outputs.length > 0 && <div className="wf-routes"><strong>Hands over</strong>
+      {facts.outputs.map(output => <div className="wf-route" key={output.ref}><code>{output.ref}</code><span>{output.takes}</span></div>)}</div>}
+    {facts.env.length > 0 && <div className="wf-routes"><strong>Environment</strong>
+      {facts.env.map(entry => <div className="wf-route" key={entry.name}><code>{entry.name}</code><span>{entry.text}</span></div>)}</div>}
     <div className="wf-section"><strong>{'gate' in does ? 'Choices' : 'Ways out'}</strong>
       <button type="button" className="secondary-button small" onClick={() => patch({ to: [...stage.to, { when: 'Continue', stage: END }] })}>Add way</button></div>
     {stage.to.map((way, index) => {
@@ -94,14 +102,15 @@ export function WorkflowStageEditor({ workflow, def, id, update, remove, problem
       const gate = 'gate' in does;
       const destination = way.stage === END ? 'Finish' : def.stages[way.stage]?.name ?? way.stage;
       return <div className={`wf-fields wf-way-row${gate ? ' gate' : ''}`} key={index}>
-        {!gate && <Pick label="Outcome" path={`to[${index}].on`} value={way.on ?? ''} choices={[[ '', 'Default' ], ...WAY_OUTCOMES.map(outcome => [outcome, outcome === 'pass' ? 'Pass' : 'Fail'] as const)]} set={on => change({ ...way, on: (on || undefined) as typeof way.on, if: on === 'fail' ? undefined : way.if })} />}
+        {!gate && <Pick label="Outcome" path={`to[${index}].on`} value={way.on ?? ''} choices={[[ '', 'Default' ], ...WAY_OUTCOMES.map(outcome => [outcome, outcome === 'pass' ? 'Pass' : 'Fail'] as const)]} set={on => change({ ...way, on: (on || undefined) as typeof way.on, if: on === 'fail' && way.on !== 'fail' ? undefined : way.if })} />}
         <Input label="When" path={`to[${index}].when`} value={way.when} set={when => change({ ...way, when })} />
         <Pick label="Go to" path={`to[${index}].stage`} value={way.stage} choices={[...targets, [END, 'Finish']]} set={stage => change(retargetWay(way, stage))} />
         <button type="button" className="secondary-button small" onClick={() => patch({ to: stage.to.filter((_, i) => index !== i) })}>Remove way</button>
         {way.on !== 'fail' && <div className="wf-way-rule">
-          <ConditionEditor label={way.if ? 'Route condition' : 'Route condition (optional)'} path={`to[${index}].if`} value={way.if} scope={isSessionStage(stage) ? earlier : scope} set={condition => change({ ...way, if: condition })} />
+          <ConditionEditor label={way.if ? 'Route condition' : 'Route condition (optional)'} path={`to[${index}].if`} value={way.if} scope={wayScope} set={condition => change({ ...way, if: condition })} />
           <p className="settings-help">{routeHelp(way, destination, gate, !!way.if)}</p>
         </div>}
+        {way.on === 'fail' && facts.ways[index] && <div className="wf-way-rule"><p className="settings-help">{facts.ways[index]}.</p></div>}
       </div>;
     })}
     {'gate' in does && <details><summary data-workflow-field="form">Gate form</summary><Fields fields={stage.form ?? []} set={form => patch({ form: form.length ? form : undefined })} /></details>}

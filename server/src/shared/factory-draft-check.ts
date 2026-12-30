@@ -193,7 +193,7 @@ function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world
   const removed = removals(draft.remove.workflows, mine, 'workflow', home.name);
   const known = {
     roles,
-    agents: [...world.agents.filter((a) => !removedAgents.includes(a.id) && !agents.some((d) => d.id === a.id)).map((a) => ({ id: a.id, name: a.def.name })), ...agents.map((a) => ({ id: a.id, name: a.def.name }))],
+    agents: [...world.agents.filter((a) => !removedAgents.includes(a.id) && !agents.some((d) => d.id === a.id)).map((a) => ({ id: a.id, name: a.def.name, role: a.def.role })), ...agents.map((a) => ({ id: a.id, name: a.def.name, role: a.def.role }))],
     // A request stage names another factory of the user's (section 15, "A request to another factory").
     factories: world.factories.filter((f) => f.id !== home.id).map((f) => ({ id: f.id, name: f.name, projects: f.projects })),
     home: { id: home.id, name: home.name },

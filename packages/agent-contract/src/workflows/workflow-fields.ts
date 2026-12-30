@@ -194,6 +194,9 @@ function cleanValue(field: Field, value: unknown): AnswerValue {
 export const isAnswered = (value: AnswerValue | undefined | null): boolean =>
   value !== undefined && value !== null && !(typeof value === 'string' && value.trim() === '') && !(Array.isArray(value) && value.length === 0);
 
+/** What an answers object itself holds for an id: a field may be called "constructor", which every object inherits. */
+export const givenFor = <T>(answers: Readonly<Record<string, T>> | undefined, id: string): T | undefined => (answers && Object.hasOwn(answers, id) ? answers[id] : undefined);
+
 /** A field's answer when nobody gave one: its default, a toggle's false, or nothing. */
 export const defaultOf = (field: Field): AnswerValue | undefined => field.default ?? (field.kind === 'toggle' ? false : undefined);
 
@@ -244,14 +247,15 @@ export function checkAnswers(fields: readonly Field[], raw: unknown, who = 'The 
   const answers: Answers = {};
   for (const [id, value] of Object.entries(given)) {
     const field = fields.find((f) => f.id === id);
-    if (!field) return { ok: false, problem: `${who}: there is no field "${id}".${fields.length ? ` The fields are: ${fields.map((f) => `"${f.id}" (${f.label})`).join(', ')}.` : ' There are none.'}` };
+    // A name is repeated only when it reads as a field's: anything else is whatever was sent, a key or a whole text.
+    if (!field) return { ok: false, problem: `${who}: there is no field ${FIELD_ID.test(id) && !holdsKey(id) ? `"${id}"` : 'by one of the names given'}.${fields.length ? ` The fields are: ${fields.map((f) => `"${f.id}" (${f.label})`).join(', ')}.` : ' There are none.'}` };
     if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '' && field.kind === 'text')) continue;
     const problem = valueProblem(field, value);
     if (problem) return { ok: false, problem: `${who}: "${field.label}" (${id}): ${problem}` };
     answers[id] = cleanValue(field, value);
   }
   for (const field of fields) {
-    if (isAnswered(answers[field.id])) continue;
+    if (isAnswered(givenFor(answers, field.id))) continue;
     const fallback = defaultOf(field);
     if (fallback !== undefined) answers[field.id] = fallback;
     else delete answers[field.id];
@@ -265,7 +269,7 @@ export function checkAnswers(fields: readonly Field[], raw: unknown, who = 'The 
 
 /** The required fields that have no answer and no default among what was given. */
 export function unanswered(fields: readonly Field[], given: Readonly<Record<string, unknown>>): Field[] {
-  return fields.filter((f) => f.required && !isAnswered(given[f.id] as AnswerValue | undefined) && defaultOf(f) === undefined);
+  return fields.filter((f) => f.required && !isAnswered(givenFor(given, f.id) as AnswerValue | undefined) && defaultOf(f) === undefined);
 }
 
 /** Answers read back (a stored run, another computer's): each one the form takes is kept, any other dropped. */
@@ -273,7 +277,7 @@ export function keptAnswers(fields: readonly Field[], raw: unknown): Answers {
   if (!obj(raw)) return {};
   const out: Answers = {};
   for (const field of fields) {
-    const value = raw[field.id];
+    const value = givenFor(raw, field.id);
     if (value !== undefined && value !== null && valueProblem(field, value) === null) out[field.id] = cleanValue(field, value);
   }
   return out;
@@ -325,8 +329,9 @@ export function answersLines(fields: readonly Field[], answers: Readonly<Answers
   const lines: string[] = [];
   let used = 0;
   for (const field of fields) {
-    if (!isAnswered(answers[field.id])) continue;
-    const line = `${field.label}: ${answerWords(field, answers[field.id])}`;
+    const value = givenFor(answers, field.id);
+    if (!isAnswered(value)) continue;
+    const line = `${field.label}: ${answerWords(field, value)}`;
     if (used + line.length > max) {
       lines.push('… (more answers left out)');
       break;

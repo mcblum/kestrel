@@ -108,7 +108,7 @@ function Workflows({ draft }: { draft: FactoryDraft }) {
       {view.problem && <p className="note">{view.problem}</p>}
       {view.stages.map((s, i) => <div className="nf-stage" key={s.id}>
         <span className="nf-ordinal">{i + 1}</span>
-        <div><b>{s.name}</b><p>{s.text}</p>{s.ways.map((way, i) => <p key={i}>{way.when ? `${way.when} → ` : '→ '}{way.to}</p>)}</div>
+        <div><b>{s.name}</b><p>{s.text}</p>{s.facts.map((line, i) => <p key={`fact-${i}`}>{line}</p>)}{s.ways.map((way, i) => <p key={i}>{way.when ? `${way.when} → ` : '→ '}{way.to}</p>)}</div>
         <span>{s.who}</span>
       </div>)}
     </section>;

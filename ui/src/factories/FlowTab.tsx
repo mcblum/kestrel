@@ -4,7 +4,7 @@ import { ArrowRight, ChevronRight, CornerUpLeft, Pencil, Plus } from 'lucide-rea
 import type { WorkflowSummary } from '@kestrel/factories';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import { scheduleWords } from '@kestrel/agent-contract/workflows';
-import { END, STAGE_KINDS, WORKFLOW_ACTIONS, type StageKind, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
+import { END, fieldScopeOf, STAGE_KINDS, WORKFLOW_ACTIONS, type StageKind, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
 import { Fields, Pick, type Choice } from './WorkflowFields.tsx';
 import { FailedRunKeep } from './FailedRunKeep.tsx';
 import { WorkflowStageEditor } from './WorkflowStageEditor.tsx';
@@ -17,7 +17,7 @@ import { useFactories } from './factoryData.ts';
 import { computerWords, type AccountComputers } from '@kestrel/agent-contract/computers';
 import { useAccountComputers, useWorkflows } from './workflowsData.ts';
 import { useRunTitle } from './runTitles.ts';
-import { flowStatus, openRunsLabel } from '@kestrel/factories';
+import { flowStatus, openRunsLabel, stageFacts, type StageFacts } from '@kestrel/factories';
 import { To } from './Floor.tsx';
 import { insertStage, removeStage } from './workflowEdits.ts';
 import { isSecretsPath, SECRETS_CHECK, secretRowsOf } from './stageSecrets.ts';
@@ -45,9 +45,9 @@ export const revealStage = (id: string) => requestAnimationFrame(() => {
  * folded; opened, what it does, each way's condition and destination in two columns (a destination opens and focuses
  * its stage), the runs at it, and on an editable workflow its editor.
  */
-const StageCard = memo(function StageCard({ id, stage, index, mark, start, expanded, open, locked, name, routes, target, problem, here, workflow, expand, follow, toggle, children }: {
+const StageCard = memo(function StageCard({ id, stage, index, mark, start, expanded, open, locked, name, routes, facts: factsText, target, problem, here, workflow, expand, follow, toggle, children }: {
   id: string; stage: WorkflowStage; index: number; mark: string; start: boolean; expanded: boolean; open: boolean; locked: boolean;
-  name: string; routes: string; target?: string; problem?: string; here: readonly Run[]; workflow: string;
+  name: string; routes: string; facts: string; target?: string; problem?: string; here: readonly Run[]; workflow: string;
   expand: (id: string) => void; follow: (id: string) => void; toggle: (id: string) => void; children?: React.ReactNode;
 }) {
   const roles = useRoles();
@@ -55,6 +55,7 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
   const view = target && ('workflow' in stage.does ? { kind: 'factories' as const, workflow: target }
     : { kind: 'factories' as const, factory: target });
   const ways = JSON.parse(routes) as [string, number][];
+  const facts = JSON.parse(factsText) as StageFacts;
   const next = ways.map(([target], i) => {
     const when = routeLabel(stage.to[i]!);
     return when ? `${when} → ${target}` : `→ ${target}`;
@@ -78,7 +79,7 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
           const way = stage.to[i]!;
           const Arrow = number && number <= index + 1 ? CornerUpLeft : ArrowRight;
           return <div className="wf-route" key={i}>
-            <span>{routeLabel(way) || 'Continue'}</span>
+            <span>{routeLabel(way) || 'Continue'}{facts.ways[i] && <small> {facts.ways[i]}</small>}</span>
             <Arrow size={14} aria-hidden />
             {way.stage === END ? <span>Finish</span> : number
               ? <a href={`#workflow-stage-${way.stage}`} onClick={event => { event.preventDefault(); follow(way.stage); }}>{number}. {target}</a>
@@ -91,6 +92,10 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
             <span>Finish</span>
           </div>}
         </div>}
+        {facts.outputs.length > 0 && <div className="wf-routes"><strong>Hands over</strong>
+          {facts.outputs.map((output) => <div className="wf-route" key={output.ref}><code>{output.ref}</code><span>{output.takes}</span></div>)}</div>}
+        {facts.env.length > 0 && <div className="wf-routes"><strong>Environment</strong>
+          {facts.env.map((entry) => <div className="wf-route" key={entry.name}><code>{entry.name}</code><span>{entry.text}</span></div>)}</div>}
         {'command' in stage.does && secretRowsOf(stage).length > 0 && <div className="wf-routes"><strong>Vault secrets</strong>
           {secretRowsOf(stage).map(([env, key], i) => <div className="wf-route" key={i}><code>{env}</code><span>from {key || 'no key chosen'}</span></div>)}</div>}
         {'command' in stage.does && (stage.artifacts?.length ?? 0) > 0 && <div className="wf-routes"><strong>Artifacts</strong>
@@ -134,6 +139,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
   const expand = useCallback((id: string) => setOne(id, !expandedRef.current.has(id)), [setOne]);
   const follow = useCallback((id: string) => { setOne(id, true); revealStage(id); }, [setOne]);
   const entries = Object.entries(def.stages);
+  const scope = useMemo(() => fieldScopeOf(def), [def]);
   const ids = entries.map(([id]) => id);
   const choices: Choice[] = entries.map(([id, stage]) => [id, stage.name]);
   const removed = Object.entries(workflow.def.stages).filter(([id]) => !Object.hasOwn(def.stages, id));
@@ -229,7 +235,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
       {entries.map(([id, stage], index) => <Fragment key={id}>
         <StageCard id={id} stage={stage} index={index} start={id === def.start} open={!locked && id === opened} expanded={expanded.has(id)} expand={expand} follow={follow} locked={locked}
           mark={!display.has(id) ? 'Added' : display.get(id) !== JSON.stringify(stage) ? 'Modified' : ''}
-          name={doesLabel(stage, roles, agents, workflows, factories)} routes={JSON.stringify(stage.to.map(way => [name(way.stage), ids.indexOf(way.stage) + 1]))}
+          name={doesLabel(stage, roles, agents, workflows, factories)} routes={JSON.stringify(stage.to.map(way => [name(way.stage), ids.indexOf(way.stage) + 1]))} facts={JSON.stringify(stageFacts(def, id, scope))}
           target={targetOf(stage)} problem={stageProblem !== id ? undefined : !secretsProblem ? problem : id === opened ? undefined : SECRETS_CHECK} here={work.byStage[id] ?? NONE} workflow={workflow.id} toggle={toggle}>
           {!locked && id === opened && <WorkflowStageEditor workflow={workflow} def={def} id={id}
             update={next => set({ ...def, stages: { ...def.stages, [id]: next } })}

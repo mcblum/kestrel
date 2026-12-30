@@ -1130,7 +1130,7 @@ export class SessionRuntime implements McpSessions {
       const view = await this.agentBook.view();
       // A stage's "Runs on" names one of Who does what's presets (shared/workflow.ts `presetOf`).
       const presets = (await this.whoDoesWhat.current()).presets.map((p) => ({ id: p.id, name: p.name }));
-      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name })), presets, channels: view.channels };
+      return { roles: view.roles, agents: view.agents.map((a) => ({ id: a.id, name: a.def.name, role: a.def.role })), presets, channels: view.channels };
     });
     this.factories = new FactoriesService(workspace.factories, this.agentBook, this.workflows, () => this.agentScopes(), undefined, workspace.background);
     this.factories.useArrivals(workspace.arrivals);

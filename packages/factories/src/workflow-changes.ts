@@ -18,10 +18,13 @@ function stageChanges(a: WorkflowStage, b: WorkflowStage, before: Workflow, afte
   for (const [key, t] of bWays) {
     const old = aWays.get(key);
     if (old && old.when !== t.when) out.push(`Rewords ${b.name} → ${wayName(after, t.stage)}`);
+    if (old && JSON.stringify(old.if) !== JSON.stringify(t.if)) out.push(`Changes when ${b.name} → ${wayName(after, t.stage)} is taken`);
   }
   if (a.name !== b.name) out.push(`Renames ${a.name} to ${b.name}`);
   if (JSON.stringify(a.does) !== JSON.stringify(b.does)) out.push(`Changes who does ${b.name}`);
   if (a.prompt !== b.prompt) out.push(`Changes ${b.name}'s instructions`);
+  if (JSON.stringify(a.outputs) !== JSON.stringify(b.outputs)) out.push(`Changes what ${b.name} hands over`);
+  if (JSON.stringify(a.env) !== JSON.stringify(b.env)) out.push(`Changes the environment of ${b.name}`);
   if (a.retries !== b.retries) out.push(`${b.name} retries ${a.retries} → ${b.retries}`);
   if (a.timeoutMinutes !== b.timeoutMinutes) out.push(`${b.name} time limit ${a.timeoutMinutes} → ${b.timeoutMinutes} min`);
   if (a.same !== b.same) out.push(`Changes the session ${b.name} works in`);

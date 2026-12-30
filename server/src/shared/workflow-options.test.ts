@@ -60,9 +60,9 @@ describe('a definition with options and conditions', () => {
     expect(problem({ name: 'x', stages: { g: { does: { gate: true }, prompt: 'Go?', form: [{ id: 'n', label: 'N', kind: 'toggle' }], only: { field: 'g.n', on: true }, to: [{ stage: 'end', when: 'Yes' }] } } })).toContain('"g.n" is this stage\'s own answer');
   });
 
-  it('refuses a form on anything but a gate, and a condition on a failure', () => {
+  it('refuses a form on anything but a gate, and a condition on the only failure way', () => {
     expect(problem({ name: 'x', stages: { a: { does: { role: 'build' }, prompt: 'p', form: [{ id: 'n', label: 'N', kind: 'toggle' }], to: [{ stage: 'end' }] } } })).toContain('stages.a.form: only a gate asks with a form');
-    expect(problem({ name: 'x', options: [ORDER], stages: { a: { does: { command: 'c' }, to: [{ stage: 'end', when: 'p', on: 'pass' }, { stage: 'end', when: 'f', on: 'fail', if: { field: 'order', equals: 'draft' } }] } } })).toContain('a failure goes where it goes');
+    expect(problem({ name: 'x', options: [ORDER], stages: { a: { does: { command: 'c' }, to: [{ stage: 'end', when: 'p', on: 'pass' }, { stage: 'end', when: 'f', on: 'fail', if: { field: 'order', equals: 'draft' } }] } } })).toContain('the last failure way takes no condition');
   });
 
   it('refuses a gate that picks its own way when the answers can open two', () => {

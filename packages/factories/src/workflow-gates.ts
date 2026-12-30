@@ -4,9 +4,9 @@
 // draw says the run waits at the desk (`atDeskOf`), and a phone's answer with no form fills the defaults or is refused
 // naming the required field. Pure and browser-safe.
 import { END, gateChoices, picksOwnWay } from '@kestrel/agent-contract/workflows';
-import { flatAnswers, openWays, type Run } from '@kestrel/agent-contract/workflows';
+import { flatAnswers, leftOutWay, openWays, type Run } from '@kestrel/agent-contract/workflows';
 import { isAnswered, parseForm, type Answers, type AnswerValue, type Field, type FieldKind } from '@kestrel/agent-contract/workflows';
-import { holds, passThrough } from '@kestrel/agent-contract/workflows';
+import { holds } from '@kestrel/agent-contract/workflows';
 import type { SuggestionButton } from '@kestrel/agent-contract/core';
 
 // The gate card itself (server workflows/gate-kind.ts): its kind, its buttons and its payload, read by the window too.
@@ -160,13 +160,14 @@ export const stageNameOf = (def: Run['def'], id: string): string => (id === END 
  */
 export function nextStageOf(run: Pick<Run, 'def' | 'options' | 'answers' | 'route' | 'startWait'>, gate: Pick<GatePayload, 'options' | 'auto' | 'stage'>, answers: Readonly<Record<string, AnswerValue>>): string | null {
   if (gate.options) {
-    const flat = flatAnswers({ options: answers as Answers, answers: run.answers });
+    const given = { def: run.def, options: answers as Answers, answers: run.answers };
+    const flat = flatAnswers(given);
     let id: string | undefined = run.route ? run.route[run.startWait?.at ?? 0] : run.def.start;
     for (let n = 0; id && id !== END && n <= Object.keys(run.def.stages).length; n++) {
       const stage: Run['def']['stages'][string] | undefined = run.def.stages[id];
       if (!stage?.only || holds(stage.only, flat)) return id;
       const at: number = run.route?.indexOf(id) ?? -1;
-      id = at >= 0 ? (run.route![at + 1] ?? END) : passThrough(stage.to.filter((t) => !t.if || holds(t.if, flat)))?.stage;
+      id = at >= 0 ? (run.route![at + 1] ?? END) : leftOutWay(given, id)?.stage;
     }
     return id ?? null;
   }

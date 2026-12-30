@@ -5,10 +5,10 @@
 //
 // A condition names a field by reference: an option by its id ("draft"), a gate's field by the gate's stage id and the
 // field's ("approve.notes"), and what a session stage came to by its stage id and `outcome`, `sentBack` or `failures`
-// ("design.outcome"; shared/workflow-fields.ts `STAGE_OUTCOME_FIELDS`). `strandedProblem` checks every combination of
-// answers the conditions depend on and refuses a definition where one leaves a stage with no way out or no way to the
-// end, or an option space too large to check. Pure and browser-safe.
-import { answerWords, isAnswered, valueProblem, type AnswerValue, type Field } from './workflow-fields.ts';
+// ("design.outcome"; shared/workflow-fields.ts `STAGE_OUTCOME_FIELDS`), and what a stage hands over by its stage id and
+// the output's ("triage.issue"; workflow-outputs.ts). That no combination of answers strands a run is checked by
+// workflow-stranded.ts. Pure and browser-safe.
+import { answerWords, givenFor, isAnswered, valueProblem, type AnswerValue, type Field } from './workflow-fields.ts';
 
 // ---- bounds (changed only with the doc) ---------------------------------------------------------------------------------
 
@@ -16,8 +16,6 @@ import { answerWords, isAnswered, valueProblem, type AnswerValue, type Field } f
 export const CONDITION_DEPTH_MAX = 4;
 /** Tests in one condition, every level together. */
 export const CONDITION_PARTS_MAX = 16;
-/** Combinations of answers `strandedProblem` checks at most; a definition whose conditions depend on more is refused. */
-export const COMBINATIONS_MAX = 4_096;
 
 export type Condition =
   | { field: string; equals: string | number | boolean }
@@ -114,7 +112,7 @@ export function holds(c: Condition, answers: FlatAnswers): boolean {
   if ('all' in c) return c.all.every((x) => holds(x, answers));
   if ('any' in c) return c.any.some((x) => holds(x, answers));
   if ('not' in c) return !holds(c.not, answers);
-  const value = answers[c.field];
+  const value = givenFor(answers, c.field);
   if ('on' in c) return (value === true) === c.on;
   if ('answered' in c) return isAnswered(value ?? null) === c.answered;
   if ('includes' in c) return Array.isArray(value) && value.includes(c.includes);
@@ -163,127 +161,9 @@ export function leftOutWords(c: Condition, answers: FlatAnswers, scope: FieldSco
 /** The canonical shape of a condition, for a definition's text. */
 export const conditionJson = (c: Condition): Condition => JSON.parse(JSON.stringify(c)) as Condition;
 
-// ---- every combination of answers ---------------------------------------------------------------------------------------
+// ---- a pass's way ----------------------------------------------------------------------------------------------------
 
-/** What `strandedProblem` reads of a definition (shared/workflow.ts gives it). */
-export interface CheckedStage {
-  /** A gate, an action, a command, or a session stage. */
-  kind: 'gate' | 'action' | 'command' | 'session';
-  only?: Condition;
-  to: readonly { stage: string; on?: 'pass' | 'fail'; if?: Condition }[];
-  /** A gate whose every way has an `if`: it picks its own way, so exactly one must hold. */
-  picksOwnWay?: boolean;
-}
-
-/** A field's values that matter to the conditions: those they name, one standing for every other, and none when unanswered. */
-function domainOf(field: Field, ref: string, conditions: readonly Condition[], always: boolean): (AnswerValue | undefined)[] {
-  const named = new Set<unknown>();
-  const walk = (c: Condition): void => {
-    if ('all' in c) return c.all.forEach(walk);
-    if ('any' in c) return c.any.forEach(walk);
-    if ('not' in c) return walk(c.not);
-    if (c.field !== ref) return;
-    if ('equals' in c) named.add(c.equals);
-    if ('includes' in c) named.add(c.includes);
-  };
-  conditions.forEach(walk);
-  const none = always ? [] : [undefined];
-  if (field.kind === 'toggle') return [true, false];
-  if (field.kind === 'choice') return [...field.values!.map((v) => v.id), ...none];
-  if (field.kind === 'choices') {
-    const ids = field.values!.map((v) => v.id);
-    const shown = ids.filter((id) => named.has(id));
-    const other = ids.find((id) => !named.has(id));
-    const pool = other ? [...shown, other] : shown;
-    const sets: string[][] = [];
-    for (let mask = 0; mask < 1 << pool.length; mask++) sets.push(pool.filter((_, i) => mask & (1 << i)));
-    return always && field.required ? sets.filter((set) => set.length > 0) : sets;
-  }
-  // text and number: each value named, one that is none of them, and unanswered.
-  const other = field.kind === 'number' ? otherNumber(field, named) : '\u0000other';
-  return [...named as Set<AnswerValue>, ...(other === undefined ? [] : [other]), ...none];
-}
-
-function otherNumber(field: Field, named: ReadonlySet<unknown>): number | undefined {
-  for (let n = field.min!; n <= Math.min(field.max!, field.min! + 1_000); n++) if (!named.has(n)) return n;
-  return undefined;
-}
-
-/** A combination in words: each field's label and value, for a refusal. */
-function comboWords(combo: FlatAnswers, scope: FieldScope): string {
-  const parts = Object.entries(combo).map(([ref, v]) => {
-    const field = scope.get(ref)!;
-    if (v === '\u0000other') return `"${field.label}" answered otherwise`;
-    return `"${field.label}" ${v === undefined ? 'not answered' : answerWords(field, v)}`;
-  });
-  return parts.length ? `with ${parts.join(', ')}` : 'always';
-}
-
-/**
- * Why some combination of answers the conditions depend on strands a stage, or null. Checked for every combination:
- * a stage left out by its `only` passes through by its first open pass way, which it must have; every stage entered
- * has an open way to go on by; from every stage reached the end can be reached; and a gate that picks its own way has
- * exactly one way open. `always`: references answered in every run (a required option, or one with a default).
- * Refused, with the reason, when the combinations number more than COMBINATIONS_MAX.
- */
-export function strandedProblem(start: string, stages: Readonly<Record<string, CheckedStage>>, scope: FieldScope, always: ReadonlySet<string>): string | null {
-  return strandedDetail(start, stages, scope, always)?.message ?? null;
-}
-
-export function strandedDetail(start: string, stages: Readonly<Record<string, CheckedStage>>, scope: FieldScope, always: ReadonlySet<string>): { message: string; path: string } | null {
-  const conditions = Object.values(stages).flatMap((s) => [...(s.only ? [s.only] : []), ...s.to.flatMap((t) => (t.if ? [t.if] : []))]);
-  if (conditions.length === 0) return null;
-  const refs = [...new Set(conditions.flatMap(refsOf))].sort();
-  const domains = refs.map((ref) => domainOf(scope.get(ref)!, ref, conditions, always.has(ref)));
-  const count = domains.reduce((n, d) => n * Math.max(1, d.length), 1);
-  if (count > COMBINATIONS_MAX) return { path: "conditions", message: `conditions: they depend on ${count} combinations of answers (${refs.join(', ')}), more than the ${COMBINATIONS_MAX} Kestrel checks. Use fewer fields or values in conditions, so every combination can be checked.` };
-  const index = refs.map(() => 0);
-  for (let n = 0; n < count; n++) {
-    const combo: Record<string, AnswerValue | undefined> = {};
-    refs.forEach((ref, i) => (combo[ref] = domains[i]![index[i]!]));
-    const problem = comboProblem(start, stages, combo);
-    if (problem) return { path: problem.where, message: `${problem.where}: ${comboWords(combo, scope)}, ${problem.what}` };
-    for (let i = 0; i < index.length; i++) {
-      index[i]! += 1;
-      if (index[i]! < domains[i]!.length) break;
-      index[i] = 0;
-    }
-  }
-  return null;
-}
-
-/** The ways of a stage that are open for these answers; its own references counted as answered. */
-const openWays = (s: CheckedStage, combo: FlatAnswers) => s.to.filter((t) => !t.if || holds(t.if, combo));
-const isPass = (t: { on?: 'pass' | 'fail' }): boolean => t.on !== 'fail';
 /** The way a stage passes by when it is left out or passes: its open way marked pass, else its first open unmarked one. */
 export function passThrough<T extends { stage: string; on?: 'pass' | 'fail' }>(open: readonly T[]): T | null {
   return open.find((t) => t.on === 'pass') ?? open.find((t) => t.on === undefined) ?? null;
-}
-
-function comboProblem(start: string, stages: Readonly<Record<string, CheckedStage>>, combo: FlatAnswers): { where: string; what: string } | null {
-  const next = new Map<string, string[]>();
-  for (const [id, s] of Object.entries(stages)) {
-    const open = openWays(s, combo);
-    if (s.only && !holds(s.only, combo)) {
-      const way = passThrough(open);
-      if (!way) return { where: `stages.${id}.only`, what: 'it is left out and has no open way to pass on by.' };
-      next.set(id, [way.stage]);
-      continue;
-    }
-    if (!open.some(isPass)) return { where: `stages.${id}.to`, what: 'none of its ways is open.' };
-    if (s.picksOwnWay && open.length !== 1) return { where: `stages.${id}.to`, what: `${open.length} of its ways are open, and a gate that picks its own way needs exactly one.` };
-    next.set(id, open.map((t) => t.stage));
-  }
-  // Reached from the start, and each with a way to the end.
-  const reached = new Set([start]);
-  const queue = [start];
-  while (queue.length) for (const to of next.get(queue.shift()!) ?? []) if (to !== 'end' && !reached.has(to)) (reached.add(to), queue.push(to));
-  const ends = new Set<string>();
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const [id, tos] of next) if (!ends.has(id) && tos.some((t) => t === 'end' || ends.has(t))) (ends.add(id), (grew = true));
-  }
-  const stuck = [...reached].find((id) => !ends.has(id));
-  return stuck ? { where: `stages.${stuck}`, what: 'there is no way from this stage to the end.' } : null;
 }

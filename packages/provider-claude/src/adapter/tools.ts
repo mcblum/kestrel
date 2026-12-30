@@ -688,13 +688,14 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'stage_report',
-        `Only in a session that is a stage of a run under way (its opening says so, with its place and choices): say how the stage ended, as your last action, with a one-line headline and the whole report as summary. outcome "done" with \`to\`, one of the next stages your opening lists, when the work goes on; "failed" when it could not be done (it is tried again, or goes the stage's way for a failure); "blocked" when it cannot go on without a person, which stops the run and tells them. The run moves on when your turn ends. Refused, naming the choices, for a \`to\` that is not one of them, and in any other session.`,
+        `Only in a session that is a stage of a run under way (its opening says so, with its place and choices): say how the stage ended, as your last action, with a one-line headline and the whole report as summary. outcome "done" with \`to\`, one of the next stages your opening lists, when the work goes on (no \`to\` when your opening says Kestrel picks), and with \`values\` when your opening asks for them; "failed" when it could not be done (it is tried again, or goes the stage's way for a failure); "blocked" when it cannot go on without a person, which stops the run and tells them. The run moves on when your turn ends. Refused, saying why, for a \`to\` that is not one of the choices, for values that do not fit, and in any other session.`,
         {
           outcome: z.enum(['done', 'failed', 'blocked']).describe('done, failed or blocked.'),
           to: z.string().optional().describe('With done, when the stage has more than one way on: the id of the next stage, one of those your opening lists.'),
           headline: z.string().describe(`What the stage came to in one line of at most ${STAGE_HEADLINE_MAX} characters, as a session's title names it ("Runner 11 identified on VM 144"). Shown on the stage's card in the run. Refused when missing, longer, or more than one line.`),
           summary: z.string().describe(`What you did and what came of it, at most ${STAGE_SUMMARY_MAX.toLocaleString('en-US')} characters; the next stage is given it.`),
           evidence: z.array(z.string()).optional().describe('What shows it: commands run and their result, files changed, screenshots by path.'),
+          values: z.record(z.string(), z.unknown()).optional().describe('Only with done, when your opening asks for values: an object, each value\'s id with the value itself (a number, true or false, text, or a list), as the opening says it takes. A missing required one or one that does not fit is refused, naming it.'),
           card: z.record(z.string(), z.unknown()).optional().describe('Only when your opening says this stage reports a card: its data, each slot id with its value, plain text only. Checked against the card\'s template; a missing required slot or a value over its bound is refused, never cut short.'),
         },
         (args) => guarded(() => host.stageReport(args)),

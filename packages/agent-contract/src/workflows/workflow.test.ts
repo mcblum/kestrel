@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_ROLES } from '../core/roles.ts';
-import { exitTo, WORKFLOW_ACTIONS, WORKFLOW_STAGES_MAX, workflowProblem, workflowText, parseWorkflow, type Workflow, type WorkflowKnown } from './workflow.ts';
+import { WORKFLOW_ACTIONS, WORKFLOW_STAGES_MAX, workflowProblem, workflowText, parseWorkflow, type Workflow, type WorkflowKnown } from './workflow.ts';
 
 const known: WorkflowKnown = { roles: [...BUILT_IN_ROLES, { id: 'r-qa', name: 'QA', kind: 'verify', about: '' }], agents: [{ id: 'ag1', name: 'Coastal QA' }] };
 // Token-shaped strings are built in two pieces so the file itself holds none.
@@ -157,14 +157,6 @@ describe('workflowText', () => {
     expect(Object.keys(a.workflow.stages)).toEqual(['build', 'tests', 'review', 'ship']);
     const again = parseWorkflow(workflowText(a.workflow), known);
     expect(again.ok && workflowText(again.workflow)).toBe(workflowText(a.workflow));
-  });
-});
-
-describe('exitTo', () => {
-  it('takes the marked way for a pass or a failure, an unmarked one for a pass, and none for an unmarked failure', () => {
-    expect(exitTo({ to: [{ stage: 'a', when: '', on: 'fail' }, { stage: 'b', when: '' }] }, true)?.stage).toBe('b');
-    expect(exitTo({ to: [{ stage: 'a', when: '', on: 'fail' }, { stage: 'b', when: '' }] }, false)?.stage).toBe('a');
-    expect(exitTo({ to: [{ stage: 'b', when: '' }] }, false)).toBeNull();
   });
 });
 

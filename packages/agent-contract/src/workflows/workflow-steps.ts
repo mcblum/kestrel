@@ -13,7 +13,7 @@
 // TEXT_VALUE_MAX characters when the text is made, and what it brings is data, never an instruction. Pure and
 // browser-safe.
 import { holdsKey } from '../projects/project-material-record.ts';
-import type { AnswerValue, Answers, Field } from './workflow-fields.ts';
+import { givenFor, type AnswerValue, type Answers, type Field } from './workflow-fields.ts';
 
 // ---- bounds (Factories design, section 15; changed only with the doc) ----------------------------------------------------
 
@@ -330,7 +330,10 @@ export function stepFields(does: unknown): Field[] {
 // ---- texts and their references --------------------------------------------------------------------------------------------
 
 const REF = /\{\{\s*([A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)?)\s*\}\}/g;
+/** What `run.<name>` means in every text, whatever a stage is called (`valueOf`). */
 const RUN_REFS = ['run.id', 'run.workflow'] as const;
+/** Whether a reference names the run itself, which no stage's value may then be called. */
+export const isRunRef = (ref: string): boolean => (RUN_REFS as readonly string[]).includes(ref);
 /** "stage.artifactUrl": the link that opens, in Kestrel, the last artifact version that stage saved in this run. */
 const ARTIFACT_URL = 'artifactUrl';
 
@@ -347,7 +350,7 @@ export function textRefsProblem(text: string, stages: ReadonlySet<string>, scope
   if (refs.length > TEXT_REFS_MAX) return `at most ${TEXT_REFS_MAX} references in one text.`;
   if (text.replace(REF, '').includes('{{')) return 'a reference is written {{name}}: an option\'s id, "stage.field", "stage.summary", "stage.artifactUrl", "run.id" or "run.workflow".';
   for (const ref of refs) {
-    if ((RUN_REFS as readonly string[]).includes(ref) || scope.has(ref)) continue;
+    if (isRunRef(ref) || scope.has(ref)) continue;
     const [stage, part] = ref.split('.');
     if (part === 'summary' && stage && stages.has(stage)) continue;
     if (part === ARTIFACT_URL && stage && stages.has(stage)) {
@@ -397,7 +400,7 @@ function valueOf(ref: string, from: TextSource): string {
   const [stage, part] = ref.split('.');
   if (stage && isArtifactUrl(ref, from)) return from.artifactUrls?.[stage] ?? '';
   if (part === 'summary' && stage && !(ref in from.answers)) return clipped(from.summaries[stage] ?? '');
-  return clipped(valueWords(from.answers[ref]));
+  return clipped(valueWords(givenFor(from.answers, ref)));
 }
 
 /** A text with its references filled in, as its pieces in order, for a destination that writes the two differently. */

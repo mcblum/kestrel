@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { computerLabel, computersById, type AccountComputers } from '@kestrel/agent-contract/computers';
-import { parseWorkflow, startsOf, STORED, workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
+import { draftOf, parseWorkflow, startsOf, STORED, workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
 import type { WorkflowSummary } from '@kestrel/factories';
 import { drafts, messageFor } from '../store.ts';
 import { useDraft } from '../unsaved.ts';
@@ -46,7 +46,7 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
   const known = useMemo(() => ({
     computers, keptComputers: kept,
     roles,
-    agents: agents.map(agent => ({ id: agent.id, name: agent.def.name })),
+    agents: agents.map(agent => ({ id: agent.id, name: agent.def.name, role: agent.def.role })),
     factories: factories.filter(factory => factory.id !== workflow.factory && !factory.builtIn),
     home: factories.find(factory => factory.id === workflow.factory),
     self: workflow.id,
@@ -71,7 +71,7 @@ export function useWorkflowDraft(workflow: WorkflowSummary, reveal: (path?: stri
     if (shape.ok) return shape.workflow;
     if (stored.startsWith('v')) {
       // A visual draft is written by workflowText and can have unfinished references or fields.
-      return JSON.parse(stored.slice(1)) as Workflow;
+      return draftOf(JSON.parse(stored.slice(1)));
     }
     return workflow.def;
   }, [shape, raw, stored, workflow.def]);

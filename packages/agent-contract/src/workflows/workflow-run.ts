@@ -36,13 +36,18 @@ import { NOTE_MAX, RUN_NOTES_MAX, type RunNote, type RunNoteRequest } from '../s
 //   gate's card, to the engine's own pick). A gate's form is answered with its way, kept in `answers` under the gate's
 //   id; a gate whose every way has an `if` picks the one that holds. What the person did at a session stage's design
 //   or verify card is kept there too, as `outcome`, `sentBack` and `failures`. The red × of a gate pauses the run there.
+// - What a stage hands over (`outputs`; workflow-outputs.ts) is kept there as well, from a pass alone, and taken away the
+//   moment the stage is tried or entered again. A session stage with a way that tests its own is routed by the engine.
+//   A failure takes the first failure way that is open (workflow-ways.ts).
 // Pure and browser-safe.
 import { whatCameInText, ARRIVAL_DATA_MAX, isSwitchedKind, type ArrivalValue, type SwitchedInputKind } from './workflow-input.ts';
-import { END, exitTo, workflowText, isSessionStage, parseStoredWorkflow, parseWorkflow, picksOwnWay, fieldScopeOf, stageKind, isCarriedOut, STORED, type Workflow, type WorkflowStage, type StageTo } from './workflow.ts';
-import { answersLines, checkAnswers, keptAnswers, STAGE_OUTCOME_FIELDS, unanswered, type Answers, type AnswerValue, type Field, type StageOutcome } from './workflow-fields.ts';
+import { END, workflowText, isSessionStage, parseStoredWorkflow, parseWorkflow, picksOwnWay, fieldScopeOf, stageKind, isCarriedOut, STORED, type Workflow, type WorkflowStage, type StageTo } from './workflow.ts';
+import { answersLines, checkAnswers, keptAnswers, STAGE_OUTCOME_FIELDS, unanswered, type Answers, type Field, type StageOutcome } from './workflow-fields.ts';
 import { stageRequestLine } from '../factories/factory-requests.ts';
 import { NEST_ID } from '../factories/factory-ids.ts';
-import { holds, leftOutWords, passThrough, type FlatAnswers } from './workflow-conditions.ts';
+import { holds, leftOutWords } from './workflow-conditions.ts';
+import { failWay, flatAnswers, leftOutWay, openWays, passWay, routedByOutputs, skipWays } from './workflow-ways.ts';
+import { checkOutputs, handedOverText, handOverText, withoutOutputs } from './workflow-outputs.ts';
 import { CARD_TOO_LARGE, decisionPayloadFits } from '../factories/factory-card-payload.ts';
 import { approvalProblem, approvalText, cardSnapshotOf, checkCardAnswer, stageCardRecord, type CardAnswer, type CardApproval, type CardSnapshot, type StageCardRecord } from '../factories/factory-card-run.ts';
 import { cardAtDesk } from '../factories/factory-cards.ts';
@@ -100,6 +105,8 @@ export interface StageReport {
   evidence: string[];
   /** The stage's Factory Card data (slot values, or a composed card), checked when it was reported (docs/designs/factory-cards.md). */
   card?: StoredCard;
+  /** What the stage hands over (`outputs`), checked when it was reported; kept in the run's `answers`, never on the record. */
+  values?: Answers;
 }
 
 /** What started a run: a session, or an input of section 7 (shared/workflow-input.ts). */
@@ -340,7 +347,7 @@ export interface Run {
   quiet: boolean;
   /** Its answers to its workflow's options, checked and filled with defaults when it started; never changed after. */
   options: Answers;
-  /** The answers given at its gates and what the person did at its stages' cards, by stage id. */
+  /** The answers given at its gates, what the person did at its stages' cards and what its stages handed over, by stage id. */
   answers: Record<string, Answers>;
   /** While it waits on the person for its options before its first stage: what was given, and where on its route it starts. */
   startWait: StartWait | null;
@@ -416,7 +423,8 @@ export type RunEvent =
   | { type: 'wait-on'; stage: string; line: string; on: { run?: string; arrival?: string } }
   /** The user put the stage's card away unanswered, or it cannot be answered any more: paused there, with the reason. */
   | { type: 'declined'; stage: string; reason: string }
-  | { type: 'exit'; stage: string; code: number; output: string; report?: string; synthetic?: boolean }
+  /** A command ended. `values`: what it handed over, or `misfit`: why what it wrote does not fit its outputs. */
+  | { type: 'exit'; stage: string; code: number; output: string; report?: string; synthetic?: boolean; values?: Answers; misfit?: string }
   /** A gate answered: its way (none when it picks its own) and its form's answers. */
   | { type: 'answer'; stage: string; to?: string; answers?: Record<string, unknown>; card?: CardAnswer }
   /** Time passed: the stage's and the workflow's limits are checked. */
@@ -615,33 +623,13 @@ export function routeProblem(def: Workflow, route: readonly string[]): string | 
   return null;
 }
 
-/** The run's answers as conditions read them: its options by id, and each stage's answers as `stage.field`. */
-export function flatAnswers(run: Pick<Run, 'options' | 'answers'>): FlatAnswers {
-  const flat: Record<string, AnswerValue> = { ...run.options };
-  for (const [stage, answers] of Object.entries(run.answers)) for (const [id, v] of Object.entries(answers)) flat[`${stage}.${id}`] = v;
-  return flat;
-}
-
-/** A stage's ways that are open for the run's answers (`over`: answers laid over them, a gate's being given now). */
-export function openWays(run: Pick<Run, 'def' | 'options' | 'answers'>, id: string, over?: Answers): StageTo[] {
-  const stage = run.def.stages[id];
-  if (!stage) return [];
-  const flat = over ? flatAnswers({ options: run.options, answers: { ...run.answers, [id]: over } }) : flatAnswers(run);
-  return stage.to.filter((t) => !t.if || holds(t.if, flat));
-}
-
-/** The way a stage's pass goes: the route's next stage when the run follows one, else the stage's first open pass way. */
-function passWay(run: Run, id: string): string | null {
-  return passWayOf(run, id)?.stage ?? null;
-}
-
 /** The way a pass takes out of stage `id`, as a way (a route's next stop has no way of its own, so it says nothing more). */
-function passWayOf(run: Run, id: string): StageTo | null {
+export function passWayOf(run: Run, id: string): StageTo | null {
   if (run.route) {
     const at = run.route.indexOf(id);
     if (at >= 0) return { stage: run.route[at + 1] ?? END, when: '' };
   }
-  return passThrough(openWays(run, id)) ?? null;
+  return passWay(run, id);
 }
 
 const withRecord = (run: Run, id: string, change: Partial<StageRecord>): Run => ({ ...run, stages: { ...run.stages, [id]: { ...recordOf(run, id), ...change } } });
@@ -668,6 +656,9 @@ function before(run: Run, id: string): RunStep | null {
   return null;
 }
 
+/** What a stage its own values route is told instead of its choices. */
+const KESTREL_PICKS = 'Kestrel picks where the work goes next from the values you hand over; you do not choose.';
+
 const STAGE_COMMIT = 'If you changed files for this stage, commit that work on the run’s branch before reporting. Stage only files that belong to your work and do not push.';
 
 /**
@@ -685,16 +676,17 @@ export function stageOpening(run: Run, id: string): string {
     '',
     ...whatCameInText(run.input),
     ...answersText(run),
+    ...handedOverText(run, id),
     ...approvalText(run, id),
     ...cardText(run, id),
     ...designCommentsText(run, id),
     ...(last ? ['', `The stage before, "${last.stage}", reported (${last.outcome}): ${last.summary || '(no summary)'}`] : []),
+    ...handOverText(stage),
     '',
-    'When you are finished, choose where the work goes next. Your choices:',
-    choicesText(run, id),
+    ...(routedByOutputs(id, stage) ? [KESTREL_PICKS] : ['When you are finished, choose where the work goes next. Your choices:', choicesText(run, id)]),
     '',
     STAGE_COMMIT,
-    'If your role is to verify, finish with verify_report. For other roles: Call stage_report as your last action, with outcome "done" and one of those choices as "to", a one-line headline, a short summary, and the files that show it as evidence. Say "failed" if you could not do it, or "blocked" if the work cannot go on at all; the run then retries or stops and tells the user.',
+    `If your role is to verify, finish with verify_report. For other roles: Call stage_report as your last action, with outcome "done"${routedByOutputs(id, stage) ? ' and your values, no "to"' : ' and one of those choices as "to"'}, a one-line headline, a short summary, and the files that show it as evidence. Say "failed" if you could not do it, or "blocked" if the work cannot go on at all; the run then retries or stops and tells the user.`,
     '',
     ASK_TEXT,
     // A run in a factory of the user's may ask another factory (section 15, "A request to another factory").
@@ -745,7 +737,7 @@ export const ASK_TEXT = 'You may ask the user when you need a decision or want t
 /** What a session stage is told when it is tried again. */
 export function retryText(run: Run, id: string, why: string): string {
   const stage = stageOf(run, id);
-  return [`${why} This is try ${recordOf(run, id).tries} of ${stage.retries + 1} for the stage "${stage.name}".`, '', 'Your choices:', choicesText(run, id), '', STAGE_COMMIT, 'Finish with verify_report for a verify role or stage_report for any other role.', '', ASK_TEXT].join('\n');
+  return [`${why} This is try ${recordOf(run, id).tries} of ${stage.retries + 1} for the stage "${stage.name}".`, ...handOverText(stage), '', ...(routedByOutputs(id, stage) ? [KESTREL_PICKS] : ['Your choices:', choicesText(run, id)]), '', STAGE_COMMIT, 'Finish with verify_report for a verify role or stage_report for any other role.', '', ASK_TEXT].join('\n');
 }
 
 // ---- entering a stage ----------------------------------------------------------------------------------------------
@@ -778,7 +770,7 @@ export function leftOutLine(run: Pick<Run, 'def' | 'options' | 'answers'>, id: s
  */
 function leftOut(run: Run, id: string, now: number, passed: number): StepResult {
   const stage = stageOf(run, id);
-  const way = passWayOf(run, id);
+  const way = run.route?.includes(id) ? passWayOf(run, id) : leftOutWay(run, id);
   const to = way?.stage ?? null;
   const why = leftOutLine(run, id)!;
   const noted = withLine({ ...run, at: id }, { stage: id, at: now, outcome: 'left out', to, summary: why });
@@ -790,8 +782,9 @@ function leftOut(run: Run, id: string, now: number, passed: number): StepResult 
 
 /** One try of the stage the run is at. `why` is set for a retry. */
 function attempt(given: Run, id: string, now: number, why: string | null): StepResult {
-  const run = unended(given);
-  const stage = stageOf(run, id);
+  const stage = stageOf(given, id);
+  // What it handed over before belongs to the try before: taken away first, whatever comes of this one.
+  const run = { ...unended(given), answers: withoutOutputs(given.answers, id, stage) };
   const kind = stageKind(stage.does);
   const deadline = now + stage.timeoutMinutes * MINUTE;
   // A stage that runs under a card's approval is entered, retried or resumed only while that approval holds.
@@ -861,7 +854,7 @@ function wayTo(run: Run, id: string, to: string): StageTo | null {
  */
 function skipWay(run: Run, id: string, to: string | undefined): StageTo | null {
   if (to === undefined) return passWayOf(run, id);
-  return wayTo(run, id, to) ?? openWays(run, id).find((t) => t.stage === to && t.on === 'fail') ?? null;
+  return wayTo(run, id, to) ?? skipWays(run, id).find((t) => t.stage === to && t.on !== 'fail') ?? openWays(run, id).find((t) => t.stage === to && t.on === 'fail') ?? null;
 }
 
 /** A run going on again (a stage tried, retried or entered) has not ended: how it last ended is not kept. */
@@ -908,20 +901,26 @@ function stageOutcome(rec: StageRecord, report: StageReport, as: 'passed' | 'acc
 function onReport(run: Run, stage: string, report: StageReport, now: number, as?: 'passed' | 'accepted', failures?: number, claims?: ClaimCount): StepResult {
   if (!isAt(run, stage) || !isSessionStage(stageOf(run, stage))) return { run, act: NONE };
   const s = stageOf(run, stage);
+  // What it hands over is checked where the report is made; one that does not fit after all is a failed report, saying why.
+  const { values, ...said } = report;
+  const read = s.outputs && report.outcome === 'done' ? checkOutputs(s.outputs, values) : null;
+  if (read && !read.ok) return onReport(run, stage, { ...said, outcome: 'failed', to: null, summary: `${read.problem}${report.summary ? ` It said: ${report.summary}` : ''}` }, now, undefined, failures, claims);
   const outcome = report.outcome === 'blocked' ? null : stageOutcome(recordOf(run, stage), report, as, failures);
-  const answered: Run = tallied(outcome ? { ...run, answers: { ...run.answers, [stage]: outcome } } : run, stage, { sentBack: typeof outcome?.sentBack === 'number' ? outcome.sentBack : 0, ...claimsAdd(claims) });
+  const answered: Run = tallied(outcome ? { ...run, answers: { ...run.answers, [stage]: { ...outcome, ...(read?.ok ? read.answers : {}) } } } : run, stage, { sentBack: typeof outcome?.sentBack === 'number' ? outcome.sentBack : 0, ...claimsAdd(claims) });
   const card = reportCard(run, stage, report, now);
   // A failed report goes by the stage's fail way when it has one, and its line says where, as a failed command's does.
-  const failWay = report.outcome === 'failed' ? s.to.find((t) => t.on === 'fail') ?? null : null;
-  const to = report.outcome === 'failed' ? failWay?.stage ?? null : report.to;
-  const noted = withLine(withRecord(answered, stage, { report, ...(card ? { card } : {}) }), { stage, at: now, outcome: report.outcome, to, summary: report.summary, ...(report.headline ? { headline: report.headline } : {}) });
+  const failedBy = report.outcome === 'failed' ? failWay(answered, stage) : null;
+  // A stage its own values route goes by the way they open, whatever it named.
+  const picked = report.outcome === 'done' && routedByOutputs(stage, s) ? passWayOf(answered, stage) : null;
+  const to = report.outcome === 'failed' ? failedBy?.stage ?? null : picked?.stage ?? report.to;
+  const noted = withLine(withRecord(answered, stage, { report: { ...said, to: picked?.stage ?? report.to }, ...(card ? { card } : {}) }), { stage, at: now, outcome: report.outcome, to, summary: report.summary, ...(report.headline ? { headline: report.headline } : {}) });
   if (report.outcome === 'blocked') return stopped(noted, `The stage "${s.name}" is blocked: ${report.summary || 'it did not say why.'}`);
   if (report.outcome === 'failed') {
-    if (failWay) return leave(noted, failWay.stage, now, failWay);
+    if (failedBy) return leave(noted, failedBy.stage, now, failedBy);
     return failed(noted, stage, now, `The stage "${s.name}" reported that it failed: ${report.summary || 'it did not say why.'}`);
   }
   // A done report leaves only by a way that is not for a failure; a destination only a fail way reaches is no choice of it.
-  const way = report.to ? wayTo(noted, stage, report.to) : null;
+  const way = picked ?? (report.to ? wayTo(noted, stage, report.to) : null);
   if (!way) return failed(noted, stage, now, `The stage "${s.name}" named no choice open to it.`);
   return leave(noted, way.stage, now, way);
 }
@@ -939,16 +938,20 @@ function onExit(run: Run, event: Extract<RunEvent, { type: 'exit' }>, now: numbe
   const s = stageOf(run, stage);
   // Only a process exit can opt into success. The host also uses numeric codes for timeouts and setup failures.
   const finish = !event.synthetic && s.endSuccessfullyOn?.includes(code) === true;
-  const passed = code === 0 || finish;
-  const way = finish ? null : passed ? passWayOf(run, stage) : exitTo(s, false);
-  const to = finish ? END : way?.stage ?? null;
-  const summary = clip(`Exit ${code}.${output ? ` ${output}` : ''}`, SUMMARY_MAX);
+  // What it hands over must fit its outputs, or it did not pass. A command that ends the run early may leave some out.
+  const read = s.outputs && (code === 0 || finish) ? (event.misfit !== undefined ? { ok: false as const, problem: event.misfit } : checkOutputs(s.outputs, event.values, finish)) : null;
+  const misfit = read && !read.ok ? read.problem : null;
+  const passed = (code === 0 || finish) && misfit === null;
+  const kept = read?.ok ? { ...run, answers: { ...run.answers, [stage]: read.answers } } : run;
+  const way = !passed ? failWay(kept, stage) : finish ? null : passWayOf(kept, stage);
+  const to = passed && finish ? END : way?.stage ?? null;
+  const summary = clip(misfit !== null ? `Exit ${code}, but what it handed over does not fit: ${misfit}${output ? ` ${output}` : ''}` : `Exit ${code}.${output ? ` ${output}` : ''}`, SUMMARY_MAX);
   const report = written?.trim() ? clip(written.trim(), SUMMARY_MAX) : undefined;
   // The stage's record carries the command's own words when it wrote some, so a later stage's {{stage.summary}} reads them.
-  const noted = withLine(withRecord(run, stage, { report: { outcome: passed ? 'done' : 'failed', to, summary: report ?? summary, evidence: [] } }),
-    { stage, at: now, outcome: passed ? 'passed' : 'exited', to, summary, ...(report ? { report } : {}) });
+  const noted = withLine(withRecord(kept, stage, { report: { outcome: passed ? 'done' : 'failed', to, summary: report ?? summary, evidence: [] } }),
+    { stage, at: now, outcome: passed ? 'passed' : misfit !== null ? 'failed' : 'exited', to, summary, ...(report ? { report } : {}) });
   if (to) return leave(noted, to, now, way);
-  return failed(noted, stage, now, `The command of "${s.name}" failed (exit ${code}).`);
+  return failed(noted, stage, now, misfit !== null ? `The command of "${s.name}" ran, but what it handed over does not fit: ${misfit}` : `The command of "${s.name}" failed (exit ${code}).`);
 }
 
 function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'resume' | 'retry' | 'skip' }>, now: number): StepResult {
@@ -988,7 +991,7 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       if (!run.at || over) return tell('The run has ended, so there is no stage to skip.');
       if (run.state === 'paused') return tell('Resume the run first.');
       const s = stageOf(run, run.at);
-      const open = openWays(run, run.at);
+      const open = skipWays(run, run.at);
       // A card gate is never approved by skipping it: only a way that does not approve may be named.
       let gateWay: StageTo | null = null;
       if (s.card && stageKind(s.does) === 'gate') {
@@ -1037,7 +1040,7 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
   if (!here) {
     // Done while the run was stopped at it: what it did stands, and the run is stopped at the next stage.
     if (result.outcome === 'done' && run.state === 'stopped' && run.at === stage) {
-      const to = passWay(run, stage);
+      const to = passWayOf(run, stage)?.stage ?? null;
       return { run: withLine({ ...noted, at: to && to !== END ? to : null }, { stage, at: now, outcome: 'passed', to, summary: '' }), act: NONE };
     }
     // Held while paused, a result that says the step now waits included (a ticket card raised just as the run was
@@ -1062,7 +1065,7 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
     case 'stop':
       return stopped(withLine(noted, { stage, at: now, outcome: 'blocked', to: null, summary: result.reason }), result.reason);
     case 'failed': {
-      const way = result.final || recordOf(run, stage).tries > def.retries ? exitTo(def, false) : null;
+      const way = result.final || recordOf(run, stage).tries > def.retries ? failWay(run, stage) : null;
       const line = withLine({ ...noted, state: 'running', wait: null }, { stage, at: now, outcome: 'failed', to: way?.stage ?? null, summary: result.reason });
       if (way) return leave(line, way.stage, now, way);
       return result.final ? stopped(line, `${result.reason} "${def.name}" has no way for a failure, so the run stopped.`) : failed(line, stage, now, result.reason);
@@ -1490,14 +1493,14 @@ function approvalsOf(v: unknown, def: Workflow): { approvals?: Record<string, Ca
   return Object.keys(out).length > 0 ? { approvals: out } : {};
 }
 
-/** Each stage's answers read back by its form, or by the outcome fields of a session stage; anything else dropped. */
+/** Each stage's answers read back by its form, or by what it came to and handed over; anything else dropped. */
 function answersOf(v: unknown, def: Workflow): Record<string, Answers> {
   const out: Record<string, Answers> = {};
   for (const [id, raw] of Object.entries(o(v) ?? {})) {
     const stage = def.stages[id];
-    const steps = stage ? stepFields(stage.does) : [];
-    const fields = stage?.form ?? (stage && isSessionStage(stage) ? STAGE_OUTCOME_FIELDS : steps.length > 0 ? steps : null);
-    if (fields) out[id] = keptAnswers(fields, raw);
+    if (!stage) continue;
+    const fields = stage.form ?? [...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS : stepFields(stage.does)), ...(stage.outputs ?? [])];
+    if (fields.length > 0) out[id] = keptAnswers(fields, raw);
   }
   return out;
 }

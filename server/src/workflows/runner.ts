@@ -46,12 +46,14 @@ import type { Background, Settles } from '../background/registry.ts';
 import { Runner } from '../background/runner.ts';
 import { builderOf, workflowStep, newRun, type RunInput, nextTimeout, REPORT_OUTCOMES, sessionOfStage, SUMMARY_MAX, EVIDENCE_MAX, checkHeadline, type StageReport, type Run, type RunAct, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { computerWords } from '@kestrel/agent-contract/computers';
-import { workflowRunsOn, exitTo, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/workflows';
+import { workflowRunsOn, isSessionStage, stageKind, type FactoryCall, type WorkflowStage, type StageDoes, type WorkflowCall } from '@kestrel/agent-contract/workflows';
 import { stageNotRunningRefusal } from '@kestrel/agent-contract/factories';
 import type { FactoryRequests } from '../factories/requests.ts';
 import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '@kestrel/agent-contract/workflows';
 import { ChainActions } from './chain.ts';
-import { isSuperseded, openWays } from '@kestrel/agent-contract/workflows';
+import { attemptOf, isSuperseded, passWayOf } from '@kestrel/agent-contract/workflows';
+import { failWay, KESTREL_ROUTES, openWays, passAmong, passThrough, routedByOutputs } from '@kestrel/agent-contract/workflows';
+import { checkOutputs, filledEnv, OUTPUT_FILE_MAX, readOutputFile } from '@kestrel/agent-contract/workflows';
 import { checkAnswers, type Answers } from '@kestrel/agent-contract/workflows';
 import { runIsMine } from '../shared/account-runs.ts';
 import { forPerson } from '@kestrel/agent-host/commands';
@@ -60,7 +62,7 @@ import { boundedArrival, defForArrival, type Arrival, type ArrivalValue, type Sw
 import type { WorkflowsService } from './service.ts';
 import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
 import type { DesignShot } from '@kestrel/agent-contract/reviews';
-import { hasStepCards } from './step-actions.ts';
+import { hasStepCards, textSourceOf } from './step-actions.ts';
 import { leadTitleOf, runNameOf, runTitleOf, titledRun, wantsTitle } from './run-title.ts';
 
 function arrivalOf(input: RunInput) {
@@ -277,7 +279,7 @@ export class WorkflowRunner {
    */
   private readonly starting = new Map<string, { run: string; stage: string }>();
   /** `stage_report` calls held until the stage's turn ends, by session. */
-  private readonly reports = new Map<string, { run: string; stage: string; report: StageReport }>();
+  private readonly reports = new Map<string, { run: string; stage: string; attempt: string; report: StageReport }>();
   private scratchReady?: Promise<void>;
   private readonly commandInputs = new Map<string, { remove: () => Promise<void>; abort: AbortController }>();
   private readonly commands = new Set<Promise<void>>();
@@ -602,17 +604,29 @@ export class WorkflowRunner {
 
   /**
    * `stage_report`: checked against the stage's choices and held until the stage's turn ends. Refused for a session
-   * that is no stage of a running run here, naming the choices when `to` is not one of them.
+   * that is no stage of a running run here, naming the choices when `to` is not one of them, and for values that do not
+   * fit the stage's outputs, naming the one.
    */
-  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; headline?: unknown; summary?: unknown; evidence?: unknown; card?: unknown }): Promise<string> {
+  async report(sessionId: string, raw: { outcome?: unknown; to?: unknown; headline?: unknown; summary?: unknown; evidence?: unknown; values?: unknown; card?: unknown }): Promise<string> {
     const found = await this.stageOf(sessionId);
     if (!found) throw new Refused('stage_report is only for a session that is a stage of a run under way, which this session is not. Say what you did in your reply instead.');
     const { run, id, stage } = found;
     if (!(REPORT_OUTCOMES as readonly unknown[]).includes(raw.outcome)) throw new Refused('Say the outcome: "done", "failed" or "blocked".');
     // Only the ways whose condition holds for the run's answers are offered (shared/workflow-conditions.ts).
     const open = openWays(run, id).filter((t) => t.on !== 'fail');
-    const to = typeof raw.to === 'string' ? raw.to.trim() : '';
-    if (raw.outcome === 'done' && !open.some((t) => t.stage === to)) {
+    const given = typeof raw.to === 'string' ? raw.to.trim() : '';
+    const done = raw.outcome === 'done';
+    // What it hands over, checked now, in the turn that can still put it right; only a done report hands anything over.
+    const offered = typeof raw.values === 'object' && raw.values !== null && !Array.isArray(raw.values) ? Object.keys(raw.values).length > 0 : raw.values !== undefined && raw.values !== null;
+    if (done && !stage.outputs && offered) throw new Refused('This stage hands over no values: leave "values" out, and put what you found in the summary.');
+    const read = done && stage.outputs ? checkOutputs(stage.outputs, raw.values) : null;
+    if (read && !read.ok) throw new Refused(`${read.problem} Report again with "values" that fit.`);
+    const values = read?.ok ? read.answers : undefined;
+    const routed = routedByOutputs(id, stage);
+    if (done && routed && given) throw new Refused(KESTREL_ROUTES);
+    const to = routed ? (run.route?.includes(id) ? passWayOf(run, id) : passAmong(id, stage, openWays(run, id, values)))?.stage ?? '' : given;
+    if (done && routed && !to) throw new Refused('No way out of this stage is open for those values. Check them, or report "failed".');
+    if (done && !routed && !open.some((t) => t.stage === to)) {
       const closed = stage.to.some((t) => t.stage === to);
       throw new Refused(`"${to || '(none)'}" is not ${closed ? 'open to this stage for this run\'s answers' : 'one of this stage\'s choices'}. Choose one of: ${open.map((t) => `"${t.stage}"${t.when ? ` (${t.when})` : ''}`).join(', ')}.`);
     }
@@ -621,10 +635,11 @@ export class WorkflowRunner {
     const line = checkHeadline(raw.headline);
     if ('refusal' in line) throw new Refused(line.refusal);
     const evidence = Array.isArray(raw.evidence) ? raw.evidence.filter((e): e is string => typeof e === 'string' && e.length > 0 && e.length < 1000).slice(0, EVIDENCE_MAX) : [];
-    const card = raw.outcome === 'done' ? reportCardOf(run, id, raw.card) : undefined;
-    this.reports.set(sessionId, { run: run.id, stage: id, report: { outcome: raw.outcome as StageReport['outcome'], to: raw.outcome === 'done' ? to : null, headline: line.headline, summary, evidence, ...(card ? { card } : {}) } });
+    const card = done ? reportCardOf(run, id, raw.card) : undefined;
+    this.reports.set(sessionId, { run: run.id, stage: id, attempt: attemptOf(run, id), report: { outcome: raw.outcome as StageReport['outcome'], to: done ? to : null, headline: line.headline, summary, evidence, ...(values ? { values } : {}), ...(card ? { card } : {}) } });
     const notes = card ? composedReportNotes(run.def, id, card) : [];
-    return [`Recorded: ${raw.outcome}${raw.outcome === 'done' ? `, on to "${to}"` : ''}.`, ...notes, 'End your turn now; the run moves on when it ends.'].join(' ');
+    if (!done && offered) notes.push('Its values were not kept: only a done report hands them over.');
+    return [`Recorded: ${raw.outcome}${done ? `, on to "${to}"${routed ? ', which your values picked' : ''}` : ''}.`, ...notes, 'End your turn now; the run moves on when it ends.'].join(' ');
   }
 
   /**
@@ -690,7 +705,7 @@ export class WorkflowRunner {
   async accepted(sessionId: string, summary: string): Promise<void> {
     const found = await this.askingAt(sessionId);
     if (!found) return;
-    const to = (openWays(found.run, found.id).find((t) => t.on === 'pass') ?? openWays(found.run, found.id).find((t) => t.on === undefined))?.stage ?? exitTo(found.stage, true)?.stage ?? null;
+    const to = passThrough(openWays(found.run, found.id))?.stage ?? passThrough(found.stage.to)?.stage ?? null;
     if (!to) return;
     await this.send(found.run.id, { type: 'report', stage: found.id, report: { outcome: 'done', to, summary: summary.slice(0, SUMMARY_MAX), evidence: [] }, as: 'accepted' });
   }
@@ -1211,6 +1226,9 @@ export class WorkflowRunner {
         return;
       }
     }
+    // Its variables, filled in from the run now: one that came out with a key shape stops the stage before the command runs.
+    const env = filledEnv(run.def.stages[stage]?.env, textSourceOf(run));
+    if (!env.ok) return void this.queue.unshift({ run: run.id, event: { type: 'exit', stage, synthetic: true, code: 126, output: env.problem } });
     let files: Awaited<ReturnType<typeof writeCommandFiles>>;
     try {
       await this.prepareCommandScratch();
@@ -1246,7 +1264,7 @@ export class WorkflowRunner {
     const abort = new AbortController();
     this.commandInputs.set(run.id, { remove: files.remove, abort });
     const work = this.host
-      .runCommand(cwd, command, minutes * MINUTE, { ...files.vars, ...secrets }, abort.signal, secrets)
+      .runCommand(cwd, command, minutes * MINUTE, { ...files.vars, ...env.vars, ...secrets }, abort.signal, secrets)
       .finally(() => this.commandTokens.delete(token))
       .catch((error: unknown) => ({ code: 126, synthetic: true, output: messageOf(error) }))
       .then(async ({ code, synthetic, output: printed }) => {
@@ -1258,9 +1276,13 @@ export class WorkflowRunner {
         // value starting inside it is whole when blanked, then cut.
         const longest = Math.max(0, ...Object.values(secrets).map((v) => Buffer.byteLength(v)));
         const written = redactSecrets(await files.readReport(REPORT_READ_MAX + longest), secrets).slice(0, REPORT_READ_MAX).trim();
+        // What it hands over, read only where it passed; one that does not fit fails the stage with the reason.
+        const def = run.def.stages[stage]!;
+        const finished = !synthetic && def.endSuccessfullyOn?.includes(code) === true;
+        const handed = def.outputs && !synthetic && (code === 0 || finished) ? readOutputFile(def.outputs, await files.readOutput(OUTPUT_FILE_MAX), secrets, finished) : null;
         await files.remove().catch((error: unknown) => console.error('[kestrel] could not remove workflow command files', messageOf(error)));
         if (abort.signal.aborted) return;
-        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, synthetic, output: output.slice(-OUTPUT_KEPT), ...(written ? { report: written } : {}) }, commandSignal: abort.signal });
+        this.queue.push({ run: run.id, event: { type: 'exit', stage, code, synthetic, output: output.slice(-OUTPUT_KEPT), ...(written ? { report: written } : {}), ...(handed ? (handed.ok ? { values: handed.answers } : { misfit: handed.problem }) : {}) }, commandSignal: abort.signal });
         await this.through(run.id);
         if (this.commandInputs.get(run.id)?.abort === abort) this.commandInputs.delete(run.id);
         this.onStep();
@@ -1301,7 +1323,8 @@ export class WorkflowRunner {
     if (design) return void (await this.step(run.id, { type: 'asking', stage: id, line: design.line, kind: 'design', ...(design.drawings ? { drawings: design.drawings } : {}) }));
     const claims = this.host.takeClaims(sessionId);
     if (claims && (await this.host.isVerify(stage.does))) return this.onClaims(run, id, stage, sessionId, claims);
-    if (held && held.run === run.id && held.stage === id) {
+    // A report made in an earlier try (retried by hand while its turn went on) hands over that try's values, not this one's.
+    if (held && held.run === run.id && held.stage === id && (!stage.outputs || held.attempt === attemptOf(run, id))) {
       const result = await this.step(run.id, { type: 'report', stage: id, report: held.report });
       if (held.report.card && this.host.raiseReportCard) this.behind(this.host.raiseReportCard(result.run, id).catch((error: unknown) => console.error('[kestrel] could not show a stage\'s card', run.id, messageOf(error))));
       return;
@@ -1324,7 +1347,7 @@ export class WorkflowRunner {
     const failures = claims.claims.filter((c) => c.result === 'fails').length;
     // Claims it could not try are not counted as tried (Results' Verification line).
     const counted = { tried: claims.claims.filter((c) => c.result === 'works' || c.result === 'fails').length, failed: failures };
-    const way = report.outcome === 'done' ? report.to : (stage.to.find((t) => t.on === 'fail')?.stage ?? null);
+    const way = report.outcome === 'done' ? report.to : (failWay(run, id)?.stage ?? null);
     const went = way ? wentLine(run, way) : null;
     const line = await this.host.showClaims(sessionId, claims, builderOf(run, id), went).catch((error: unknown) => (console.error('[kestrel] could not show a verify stage\'s claims', error), null));
     if (report.outcome === 'done' || way || line === null) return void (await this.step(run.id, { type: 'report', stage: id, report, ...(report.outcome === 'done' ? { as: 'passed' as const } : {}), failures, claims: counted }));
@@ -1468,7 +1491,7 @@ export function claimsReport(stage: Pick<WorkflowStage, 'to'>, handed: HandedCla
   const worked = handed.claims.filter((c) => c.result === 'works').length;
   const failed = handed.claims.filter((c) => c.result === 'fails' || worked === 0);
   const counts = `${worked} of ${handed.claims.length} claims worked`;
-  if (worked > 0 && failed.length === 0) return { outcome: 'done', to: exitTo(stage, true)?.stage ?? null, summary: `${counts}. ${handed.summary}`.trim(), evidence: [] };
+  if (worked > 0 && failed.length === 0) return { outcome: 'done', to: passThrough(stage.to)?.stage ?? null, summary: `${counts}. ${handed.summary}`.trim(), evidence: [] };
   return { outcome: 'failed', to: null, summary: `${counts}: ${failed.map((c) => `${c.claim}: ${c.result}${c.note ? ` (${c.note})` : ''}`).join('; ')}`.slice(0, SUMMARY_MAX), evidence: [] };
 }
 

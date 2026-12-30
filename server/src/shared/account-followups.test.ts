@@ -29,7 +29,10 @@ const check = (book: Fields, index: number, checked: boolean, now: number): Fiel
   return bookWithChange(book, id, current, changeChecklist(current, { item: index, checked }), now);
 };
 
-describe('the account’s followups', () => {
+/** Several fill a record to its bounds: a second or two of plain work, and several times that on a busy CI runner. */
+const FULL_RECORD_MS = 30_000;
+
+describe('the account’s followups', { timeout: FULL_RECORD_MS }, () => {
   it('reads back what it was made from, with a key on every item and nothing stored for what is unset', () => {
     expect(followupOf(made, id)).toEqual({ id, head, followup: keyed });
     expect(followupIds(made)).toEqual([id]);

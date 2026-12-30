@@ -7,7 +7,7 @@ import type { AccountAgent } from '@kestrel/agent-contract/factories';
 import { whoDoes } from '@kestrel/agent-contract/factories';
 import type { WorkflowSummary } from '@kestrel/factories';
 import { END, isSessionStage, type WorkflowStage } from '@kestrel/agent-contract/workflows';
-import { flowStatus } from '@kestrel/factories';
+import { flowStatus, stageFacts } from '@kestrel/factories';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import { kindOf, presetRoleOf, type RoleDef } from '@kestrel/agent-contract/core';
 import type { WhoDoesWhat } from '@kestrel/agent-contract';
@@ -57,13 +57,16 @@ export function StagePage({ workflow, stageId }: { workflow: WorkflowSummary; st
   const runBy = runner === null ? (('gate' in stage.does) ? 'You' : 'Kestrel')
     : 'agent' in runner ? <button type="button" {...opener((newTab) => openView({ kind: 'factories', agent: runner.agent.id }, newTab))}>{runner.agent.def.name} ↗</button>
     : runner.preset;
+  const facts = stageFacts(workflow.def, stageId);
   const execution: [string, React.ReactNode][] = [['Run by', runBy], ['Retries', stage.retries], ['Time limit', `${stage.timeoutMinutes} min`], ['Session', session], ['Computer', runsOn(workflow.def.on, computers)]];
   return <div className="ff-detailgrid">
     <section>
       <h2>Stage instructions</h2><p className="instruction-paper">{instructions}</p>
       <h2>Ways out</h2>
-      {stage.to.map((t) => <div className="ff-entry" key={`${t.stage}|${t.on ?? ''}`}><span>{t.when || (t.on === 'fail' ? 'On failure.' : 'On success.')}</span>
+      {stage.to.map((t, i) => <div className="ff-entry" key={i}><span>{t.when || (t.on === 'fail' ? 'On failure.' : 'On success.')}{facts.ways[i] && <small> {facts.ways[i]}</small>}</span>
         {t.stage === END ? <b>Finish</b> : <button type="button" onClick={() => openStage(t.stage)}>→ {workflow.def.stages[t.stage]?.name ?? t.stage}</button>}</div>)}
+      {facts.outputs.length > 0 && <><h2>Hands over</h2>{facts.outputs.map((o) => <div className="ff-entry" key={o.ref}><code>{o.ref}</code><span>{o.takes}</span></div>)}</>}
+      {facts.env.length > 0 && <><h2>Environment</h2>{facts.env.map((e) => <div className="ff-entry" key={e.name}><code>{e.name}</code><span>{e.text}</span></div>)}</>}
       <h2>Runs here</h2>
       {here.map((w) => <Here key={w.id} run={w} workflowId={workflow.id} />)}
       {here.length === 0 && <p>No runs at this stage.</p>}

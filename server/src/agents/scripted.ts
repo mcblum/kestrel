@@ -67,6 +67,7 @@ import { scriptedQuestionsCard } from './scripted-questions.ts';
 import { CODE_SAMPLE, STREAMED_CODE_CHARS_PER_TICK, STREAMED_CODE_REPLY } from './scripted-code.ts';
 import { drawingsAsked, writeDrawings } from './scripted-drawings.ts';
 import { isDraftingTurn, scriptedDraft } from './scripted-drafting.ts';
+import { scriptedReport, type ScriptedReport } from './scripted-report.ts';
 import { scriptedBox, scriptedPlan, scriptedTrack } from './scripted-plan.ts';
 
 const DEFAULT_HOLD_S = 25;
@@ -101,7 +102,7 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
   /** Messages sent into the turn and not read yet, by id. */
   let unread: string[] = [];
   /** A design stage that draws ("/drawings"): its stage's choices and how many passes it drew. */
-  let drawing: { choices: string[]; pass: number } | null = null;
+  let drawing: { report: ScriptedReport; pass: number } | null = null;
   /** How many drafts this session has handed over (a drafting session's turns; scripted-drafting.ts). */
   let drafts = 0;
   const clear = () => {
@@ -132,13 +133,13 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       // SCRIPTED: a design stage that draws: its drawings handed over, then its card waits; a send-back redraws the
       // drawings it names; "Looks right" has it report to its first choice.
       if (drawing && /said it looks right/.test(text)) {
-        void tools.stageReport({ outcome: 'done', to: drawing.choices[0], headline: 'Drawings approved', summary: 'The drawings were approved.' })
+        void tools.stageReport({ outcome: 'done', ...drawing.report, headline: 'Drawings approved', summary: 'The drawings were approved.' })
           .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
         return;
       }
       if ((/call stage_report as your last action/i.test(text) && text.includes('/drawings')) || (drawing && /sent it back/.test(text))) {
         const first = !drawing;
-        drawing ??= { choices: [...text.matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!), pass: 0 };
+        drawing ??= { report: scriptedReport(text), pass: 0 };
         drawing.pass += 1;
         const names = drawingsAsked(text, first);
         say(first ? 'Drawing the station views and their chooser.' : `Redrawing ${names.join(', ')}.`);
@@ -152,16 +153,15 @@ function handle(emit: (e: AgentEvent) => void, id: string, tools: KestrelToolHos
       // SCRIPTED: a stage of a workflow's run works a few seconds and reports to its first choice, so a run can
       // be watched moving; a stage whose prompt says "/stagefail" fails its first try in each run, so Retry can be tried.
       if (/call stage_report as your last action/i.test(text)) {
-        // A stage with a card lists the card's slots above its choices.
-        const choices = [...text.slice(text.indexOf('Your choices:')).matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!);
+        const report = scriptedReport(text);
         const at = /the stage "[^"]*" \(([^)]+)\) of the workflow "[^"]*", in run ([^.,\s]+)/.exec(text);
         const key = at ? `${at[2]}|${at[1]}` : null;
         const failing = text.includes('/stagefail') && key !== null && !failedStages.has(key);
         if (failing) failedStages.add(key);
         const card = stagePlanCard(text);
-        say(failing ? 'Working on the stage, and this try will fail.' : `Working on the stage, then on to "${choices[0]}".`);
+        say(failing ? 'Working on the stage, and this try will fail.' : `Working on the stage, then on${report.to ? ` to "${report.to}"` : ''}.`);
         timers.push(setTimeout(() => {
-          void tools.stageReport(failing ? { outcome: 'failed', headline: 'Asked to fail', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', to: choices[0], headline: 'Scripted work done', summary: `Scripted work done; on to "${choices[0]}".`, ...(card ? { card } : {}) })
+          void tools.stageReport(failing ? { outcome: 'failed', headline: 'Asked to fail', summary: 'The scripted stage was asked to fail.' } : { outcome: 'done', ...report, headline: 'Scripted work done', summary: `Scripted work done${report.to ? `; on to "${report.to}"` : ''}.`, ...(card ? { card } : {}) })
             .then(() => finish({ type: 'done', reason: 'complete' }), () => finish({ type: 'done', reason: 'complete' }));
         }, 6000));
         return;

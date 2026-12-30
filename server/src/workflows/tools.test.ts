@@ -76,6 +76,24 @@ describe('the workflow tools', () => {
     expect(String(suggested[1]!.diff)).toContain('Fix it properly.');
   });
 
+  it('shows what a stage hands over, env and a conditioned failure way in full, in a text that can be proposed back as it was read', async () => {
+    const stages = {
+      check: { does: { role: 'build' }, prompt: 'Check it.', outputs: [{ id: 'version', label: 'Version', kind: 'text' }], to: [{ stage: 'ship' }] },
+      ship: {
+        does: { command: './release "$VERSION"' }, env: { VERSION: '{{check.version}}' },
+        to: [{ stage: 'end', on: 'pass', when: 'Shipped' }, { stage: 'check', on: 'fail', when: 'Look again', if: { field: 'check.version', answered: true } }, { stage: 'tell', on: 'fail', when: 'Say so' }],
+      },
+      tell: { does: { role: 'build' }, prompt: 'Tell them.', to: [{ stage: 'end' }] },
+    };
+    await service.save(null, { name: 'Release the app', start: 'check', stages });
+    const read = (await tools.workflowRead({ workflow: 'Release the app' })).text;
+    const text = read.slice(read.indexOf('\n{'), read.lastIndexOf('\n}') + 2);
+    expect(JSON.parse(text)).toMatchObject({ start: { stage: 'check', format: 2 }, stages: { check: { outputs: stages.check.outputs }, ship: { env: stages.ship.env, to: stages.ship.to } } });
+    expect((await tools.workflowPropose({ workflow: 'Release the app', definition: text })).text).toContain('nothing changed');
+    const plain = JSON.stringify({ ...JSON.parse(text), start: 'check' });
+    expect((await tools.workflowPropose({ workflow: 'Release the app', definition: plain })).text).toContain('nothing changed');
+  });
+
   it('refuses a new workflow with a name already taken', async () => {
     await service.save(null, definition());
     expect((await tools.workflowPropose({ definition: definition('Other.') })).text).toContain('already a workflow called');

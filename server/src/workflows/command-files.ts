@@ -22,11 +22,14 @@ export async function writeCommandFiles(root: string, run: Run, stage: string, p
   const json = join(folder, 'arrival.json');
   const plain = join(folder, 'arrival.txt');
   const report = join(folder, 'report.txt');
+  const output = join(folder, 'output.json');
+  const handsOver = !!run.def.stages[stage]?.outputs;
   const remove = () => clearCommandScratch(folder);
   try {
     await writeFile(json, JSON.stringify(input), { mode: 0o600, flag: 'wx' });
     await writeFile(plain, input.text, { mode: 0o600, flag: 'wx' });
     await writeFile(report, '', { mode: 0o600, flag: 'wx' });
+    if (handsOver) await writeFile(output, '', { mode: 0o600, flag: 'wx' });
   } catch (error) {
     await remove();
     throw error;
@@ -36,8 +39,14 @@ export async function writeCommandFiles(root: string, run: Run, stage: string, p
     folder,
     /** What the command wrote to its report file, at most `max` bytes, read before the folder is removed. */
     readReport: (max: number) => readBounded(report, max),
+    /** What the command wrote to its output file, or null when that is more than `max` bytes; read before the folder is removed. */
+    readOutput: async (max: number): Promise<string | null> => {
+      const size = (await lstat(output).catch(() => null))?.size ?? 0;
+      return size > max ? null : readBounded(output, max);
+    },
     vars: <Record<string, string>>{
       [env.report]: report,
+      ...(handsOver ? { [env.output]: output } : {}),
       [env.json]: json,
       [env.text]: plain,
       [env.run]: run.id,

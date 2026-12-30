@@ -147,4 +147,4 @@ export function passesStoppedRefusal(passes: number): string {
  * What a workflow's design stage is told when the user answers its card "Looks right" (Factories design, section 15, "A
  * design stage"): its stage is finished, and it reports so by its normal route.
  */
-export const designApprovedForStageText = '[Kestrel] The user looked at your design and said it looks right. Your design stage is finished: call stage_report now with outcome "done", one of your stage\'s choices as "to", and a short summary of the design. Do not redraw it.';
+export const designApprovedForStageText = '[Kestrel] The user looked at your design and said it looks right. Your design stage is finished: call stage_report now with outcome "done", one of your stage\'s choices as "to" (none when its opening says Kestrel picks), any values it asks you to hand over, and a short summary of the design. Do not redraw it.';

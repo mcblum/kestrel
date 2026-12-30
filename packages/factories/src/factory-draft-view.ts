@@ -2,8 +2,9 @@
 // "change-review"): each workflow's stages in order with who does each, and for a change, what it adds, changes and
 // removes, section by section. One rule for the page and its tests. Pure and browser-safe.
 import { roleNamed, type RoleDef } from '@kestrel/agent-contract/core';
-import { parseWorkflow, type StageDoes } from '@kestrel/agent-contract/workflows';
+import { fieldScopeOf, parseWorkflow, type StageDoes } from '@kestrel/agent-contract/workflows';
 import type { FactoryDraft } from '@kestrel/agent-contract/factories';
+import { factLines, stageFacts } from './workflow-stage-facts.ts';
 
 export interface DraftStageRow {
   id: string;
@@ -13,6 +14,8 @@ export interface DraftStageRow {
   gate: boolean;
   /** What the stage is told, or for a command, the command. */
   text: string;
+  /** What it hands over and a command's environment, a line each. */
+  facts: string[];
   ways: { to: string; when: string }[];
 }
 
@@ -48,12 +51,17 @@ export function draftWorkflowView(text: string, roles: readonly RoleDef[], draft
     return { name, project: 'Every project', stages: [], problem: parsed.problem };
   }
   const w = parsed.workflow;
+  const scope = fieldScopeOf(w);
   return {
     name: w.name,
     project: w.project === 'all' ? 'Every project' : w.project,
-    stages: Object.entries(w.stages).map(([id, s]) => ({
+    stages: Object.entries(w.stages).map(([id, s]) => [id, s, stageFacts(w, id, scope)] as const).map(([id, s, facts]) => ({
       id, name: s.name, who: whoOf(s.does, every, named), gate: 'gate' in s.does, text: 'command' in s.does ? s.does.command : s.prompt,
-      ways: s.to.map((way) => ({ to: way.stage === 'end' ? 'Finish' : w.stages[way.stage]?.name ?? way.stage, when: way.when || way.on || '' })),
+      facts: factLines(facts),
+      ways: s.to.map((way, i) => ({
+        to: way.stage === 'end' ? 'Finish' : w.stages[way.stage]?.name ?? way.stage,
+        when: [way.when || way.on || '', facts.ways[i] && `(${facts.ways[i]!.replace(/^O/, 'o')})`].filter(Boolean).join(' '),
+      })),
     })),
     problem: null,
   };
