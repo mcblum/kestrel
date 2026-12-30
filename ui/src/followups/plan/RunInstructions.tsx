@@ -1,8 +1,8 @@
 // The words that say how a run is to go: for one run before its list is reviewed (again), and the user's default for
 // every new one. An agent reads them as the list is reviewed; what it made of them is on the plan (RunPolicy.tsx).
-import { useId, useState, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { RUN_INSTRUCTIONS_MAX, type RunInstructions } from '@kestrel/agent-contract/core';
+import { hostTerms, RUN_INSTRUCTIONS_MAX, type RunInstructions, type RunSettings } from '@kestrel/agent-contract/core';
 import { PageSection } from '../../components/PageSection.tsx';
 import { SaveBar } from '../../components/SaveBar.tsx';
 import { SettingRow } from '../../components/SettingRow.tsx';
@@ -10,11 +10,28 @@ import { useRemembered } from '../../factories/remembered.ts';
 import { PageHeader } from '../../pages/PageHeader.tsx';
 import { guardLeave, useDraft } from '../../unsaved.ts';
 import { saveRunDefaults, useRunDefaults, type RunDefaults } from './run-instructions.ts';
+import { policyLines } from './run-policy.ts';
 
 const usual = (d: RunDefaults): string => d.text ?? d.builtIn;
 
 function Back({ label, go }: { label: string; go: () => void }) {
   return <button type="button" className="link-button plan-back" onClick={go}><ArrowLeft aria-hidden /> {label}</button>;
+}
+
+/** The run settings saved from a plan: what they are, and the way back to none. They are changed on a plan, where they are seen at work. */
+function SavedSettings({ settings }: { settings: RunSettings }) {
+  const [isRemoving, setRemoving] = useState(false);
+  const remove = async () => {
+    setRemoving(true);
+    await saveRunDefaults({ settings: null });
+    setRemoving(false);
+  };
+  return <PageSection title="Default run settings" headingAction={<button type="button" className="secondary-button small" disabled={isRemoving} onClick={() => void remove()}>Remove default settings</button>}>
+    <div className="run-policy">
+      <p className="plan-hint">How every new run is set up, whatever its instructions say. Saved from a plan, and changed for one run on its plan.</p>
+      <dl>{policyLines(settings, hostTerms(null), 1).map((line) => <Fragment key={line.part}><dt>{line.label}</dt><dd><span>{line.says}</span></dd></Fragment>)}</dl>
+    </div>
+  </PageSection>;
 }
 
 /** The default's editor, on a run's page and in Settings. It is saved by the Save bar of the screen it is on. */
@@ -29,7 +46,7 @@ export function DefaultsForm({ defaults }: { defaults: RunDefaults }) {
     discard: () => setTyped(null),
     save: async () => {
       // Kestrel's own words are kept as "none of my own", so a later Kestrel's better ones are used.
-      const isSaved = await saveRunDefaults(isBuiltIn ? null : value);
+      const isSaved = await saveRunDefaults({ text: isBuiltIn ? null : value });
       if (isSaved) setTyped(null);
       return isSaved;
     },
@@ -40,6 +57,7 @@ export function DefaultsForm({ defaults }: { defaults: RunDefaults }) {
       <textarea id={id} className="form-control" rows={6} maxLength={RUN_INSTRUCTIONS_MAX} value={value} onChange={(e) => setTyped(e.target.value)} />
     </SettingRow>
     <div className="plan-panel-actions"><button type="button" className="secondary-button small" disabled={isBuiltIn} onClick={() => setTyped(defaults.builtIn)}>Restore Kestrel default</button></div>
+    {defaults.settings && <SavedSettings settings={defaults.settings} />}
     {!isBuiltIn && <PageSection title="Kestrel default"><p>{defaults.builtIn}</p></PageSection>}
   </>;
 }
@@ -49,7 +67,7 @@ export function DefaultInstructions({ back }: { back: () => void }) {
   const defaults = useRunDefaults();
   return <div className="page column narrow inbox-page plan-page run-text">
     <div className="plan-top"><Back label="Back to this run" go={() => guardLeave(back, 'all')} />
-      <PageHeader title="Default run instructions" line="Applies to new runs. Existing plans keep their instructions." /></div>
+      <PageHeader title="Defaults for new runs" line="Existing plans keep their instructions and settings." /></div>
     {defaults.state === 'ready' ? <><DefaultsForm defaults={defaults.value} /><SaveBar sticky /></> : <p className="plan-hint" role="status">{defaults.state === 'loading' ? 'Loading…' : defaults.reason}</p>}
   </div>;
 }
@@ -81,7 +99,7 @@ export function RunInstructionsPage({ id, title, held, busy, review, back, manag
   const send = () => review(isUsual ? null : value, () => setTyped(null));
   return <div className="page column narrow inbox-page plan-page run-text">
     <div className="plan-top"><Back label={back.label} go={back.go} />
-      <PageHeader title="Run instructions" line={`${title} · Changes here apply to this run only.`} actions={<button type="button" className="secondary-button small" onClick={manage}>Manage defaults</button>} /></div>
+      <PageHeader title="Run instructions" line={`${title} · Changes here apply to this run only.`} actions={<button type="button" className="secondary-button small" onClick={manage}>Edit defaults</button>} /></div>
     {computer}
     <label className="plan-field"><span aria-hidden>Instructions for this run</span>
       <textarea aria-label="Instructions for this run" className="form-control" rows={6} maxLength={RUN_INSTRUCTIONS_MAX} value={value} onChange={(e) => setTyped(e.target.value)} /></label>

@@ -4,8 +4,8 @@ import { BYPASS_FROM_ELSEWHERE } from '../connect/connect-ops.ts';
 import { modelLabel, modelNotListed, rowIdFor, UNREAD_MODEL } from '../agents/model-choice.ts';
 import type { ModelOption } from '../agents/types.ts';
 import { asOffersRecord } from '../computers/machine-offers.ts';
-import { remoteStartChoices, remoteStartRun } from './session-start.ts';
-import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, draftModelPicked, draftThere, modelOptionsOf, modelsThere, notThereYet, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, startsOn, statusOf, type ComputerStatus, startKeyOf } from './start-computer.ts';
+import { modelNamed, remoteStartChoices, remoteStartRun } from './session-start.ts';
+import { ASKING, asStartChoices, cannotStartOn, cloneOn, computerOptions, computersOf, defaultComputer, doesNotHave, draftModelPicked, draftThere, modelOptionsOf, modelsThere, notThereYet, offersRun, projectAfterSwitch, projectOn, projectsOn, remoteMode, remoteBypass, remoteRunningModes, remoteRunningNote, startMayHaveHappened, startsOn, statusOf, type ComputerStatus, startKeyOf } from './start-computer.ts';
 import type { RemoteStartChoices } from './session-start.ts';
 
 const MINI = { id: 'mini', name: 'Mac mini' };
@@ -375,5 +375,28 @@ describe('a model chosen for another computer', () => {
     const dropped = { ...desk, providers: [{ ...provider, saved: 'fable' }] };
     expect(draftThere(dropped, 'claude', 'sonnet', [], false)).toEqual({ agent: 'claude', model: 'fable' });
     expect(draftThere(dropped, 'claude', 'fable', [], false)).toBeNull();
+  });
+});
+
+describe('the model a user names', () => {
+  const models: ModelOption[] = [{ id: '', label: 'Default' }, { id: 'gpt-example', label: 'GPT Example' }, { id: 'Mini', label: 'Small' }, { id: 'mini', label: 'Tiny' }];
+  it.each([['gpt-example', 'gpt-example'], ['GPT-EXAMPLE', 'gpt-example'], ['gpt example', 'gpt-example'], ['mini', 'mini'], ['Mini', 'Mini'], ['MINI', undefined], ['default', undefined]])('%s is %s', (given, id) => {
+    expect(modelNamed(models, given)).toBe(id);
+  });
+});
+
+describe('whether a computer offers what the user asked for', () => {
+  const provider = { agent: 'claude' as const, name: 'Claude', default: 'a', listed: true as const,
+    models: [{ id: 'a', name: 'Model A', efforts: ['low'] }, { id: 'b', name: 'Model B', efforts: ['low', 'xhigh'] }] };
+  it('holds an effort alone against the model saved there, not against any it lists', () => {
+    expect(offersRun(provider, { effort: 'xhigh' })).toBe(false);
+    expect(offersRun(provider, { effort: 'Low' })).toBe(true);
+    expect(offersRun({ ...provider, saved: 'b' }, { effort: 'Extra high' })).toBe(true);
+    expect(offersRun({ ...provider, saved: 'gone' }, { effort: 'low' })).toBe(false);
+  });
+  it('takes a model as the start there does', () => {
+    expect(offersRun(provider, { model: 'B', effort: 'xhigh' })).toBe(true);
+    expect(offersRun(provider, { model: 'model a', effort: 'xhigh' })).toBe(false);
+    expect(offersRun(provider, { model: 'c' })).toBe(false);
   });
 });

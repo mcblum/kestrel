@@ -59,7 +59,7 @@ describe('a change of the policy by the user', () => {
   const change = (p: typeof plan | (Omit<typeof plan, 'policy'> & { policy: object }), set: object) => changePlan(p as never, list, asPlanAsk({ do: 'policy', set }) as never, ctx).policy;
 
   it('is only proposed before Start, and the grant itself after', () => {
-    expect(change(plan, { review: false })).toEqual({ ...DEFAULT_POLICY, review: false, open: true, autopilot: true, merge: true, because: wide.because });
+    expect(change(plan, { review: false })).toEqual({ ...DEFAULT_POLICY, configured: true, review: false, open: true, autopilot: true, merge: true, because: wide.because });
     expect(policyInForce({ policy: change(plan, { review: false })! })).toMatchObject({ open: false, merge: false });
     expect(change({ ...plan, policy: { ...wide, granted: 9 } }, { merge: false })).toMatchObject({ merge: false, autopilot: true, granted: 50 });
   });

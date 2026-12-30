@@ -11,7 +11,7 @@ import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
 import { type FollowupRunner, type LetGo, factoryOfFollowup, letGoOf, bookWithChange, bookWithHead, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
 import { bookWithByHand, bookWithPlan, byHandsOf, planOf, plansOf } from '../shared/followup-plan-fields.ts';
-import { byHandStands, heldBy, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
+import { byHandStands, heldBy, keptSettings, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
 import { EMPTY_PLAN, type ByHand, type Followup, type FollowupPlan, type RunInstructions } from '@kestrel/agent-contract/core';
 import type { FollowupRuns } from './runs.ts';
 import { Refused } from '@kestrel/agent-contract/core';
@@ -198,7 +198,7 @@ export class FollowupsService {
       const written = bookWithChange(bookLinkedByHand(book, row.id, current.followup.items, body, availability, now), row.id, current.followup, next, now);
       const saved = next.followupArchived && !current.followup.followupArchived ? bookPinPassedOn(written, row.id, state, now) : written;
       // A run begins with the review of its list, in the very write that names its session: never a run with no plan.
-      const begun = internal && body.review === true ? bookWithPlan(saved, row.id, planOf(saved, row.id), { ...EMPTY_PLAN, at: now, ...(body.instructions ? { instructions: body.instructions as RunInstructions } : {}) }, now) : saved;
+      const begun = internal && body.review === true ? bookWithPlan(saved, row.id, planOf(saved, row.id), { ...EMPTY_PLAN, at: now, ...keptSettings(planOf(saved, row.id)), ...(body.instructions ? { instructions: body.instructions as RunInstructions } : {}) }, now) : saved;
       return { book: internal && typeof body.runner === 'string' && next.runSessionId ? bookWithRunner(begun, row.id, { session: next.runSessionId, machine: body.runner }, now) : begun, answer: next };
     });
     const latest = (await this.view()).rows.find((entry) => entry.id === row.id);

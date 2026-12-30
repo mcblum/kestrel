@@ -177,12 +177,12 @@ describe('a workstream on another computer of the account', () => {
   });
 
   it('a session of a project kept off is not named as taken out either, and one taken out before is no longer named once its project is', async () => {
-    const { laptop, mini, workstream, children, secret } = await delegated();
+    const { laptop, mini, workstream, children, secret, quiesce } = await delegated();
     const hidden = children.find((c) => c.title === 'Secret part')!;
     const shown = children.find((c) => c.title === 'Billing endpoint')!;
     const said = async () => {
-      await mini.desk.held!.run();
-      await laptop.desk.replica!.run();
+      // Not the laptop's `run()`: it waits only for a read under way, which may have begun before the head was written.
+      await quiesce();
       return JSON.stringify((await laptop.workspace.view()).workstreams.find((w) => w.id === workstream.id));
     };
     await mini.runtime.delegation.removeFromWorkstream(workstream.id, hidden.id);

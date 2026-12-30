@@ -161,6 +161,43 @@ describe.each([
     expect((await ws.view()).pins.map((p) => p.id)).toEqual(['own']);
   });
 
+  test('unpinning a lead unpins every session under it on other computers, also through one that is out of sight', async () => {
+    const { ws, take } = await desk();
+    const under = (parentId: string) => ({ link: { parentId, kind: 'delegate' as const } });
+    const archived = { archived: true, archivedWithContainer: true } as const;
+    await take([
+      head('part', under('own')), head('review', under('part')),
+      // Archived there with its group: the window is sent no link through it.
+      head('middle', { ...under('own'), ...archived }), head('leaf', under('middle')),
+      // As its computer says it: the link is not drawn there, only who started it.
+      head('merged', { archived: true, hiddenParent: 'own' }), head('late', { hiddenParent: 'merged' }),
+      head('other'),
+    ]);
+    const all = ['own', 'part', 'review', 'leaf', 'late', 'other'];
+    for (const id of all) await ws.setPinned('session', id, true);
+    expect((await ws.view()).pins.map((p) => p.id)).toEqual(all);
+    await ws.setPinned('session', 'own', false);
+    expect((await ws.pinsState()).pins.map((p) => p.id)).toEqual(['other']);
+    expect(Object.keys((await ws.pinsState()).unpinned).sort()).toEqual(['late', 'leaf', 'own', 'part', 'review'].map((id) => `session:${id}`));
+  });
+
+  test('unpinning a lead unpins the parts of a workstream a part of it leads on its own computer', async () => {
+    const { ws, take } = await desk();
+    const workstream = { id: 'w-there', name: 'Piece', objective: '', createdAt: 1, sessionIds: ['part', 'joined'], status: 'active' as const, archivedAt: 5 };
+    await take([head('part', { link: { parentId: 'own', kind: 'delegate' }, workstream }), head('joined', { workstream })]);
+    for (const id of ['own', 'joined']) await ws.setPinned('session', id, true);
+    await ws.setPinned('session', 'own', false);
+    expect((await ws.view()).pins).toEqual([]);
+  });
+
+  test('a session folded elsewhere since is not unpinned with the parent its older head names', async () => {
+    const { ws, take } = await desk();
+    await take([head('r1', { link: { parentId: 'own', kind: 'delegate', foldId: 'f1' } })]);
+    for (const id of ['own', 'r1']) await ws.setPinned('session', id, true);
+    await ws.setPinned('session', 'own', false);
+    expect((await ws.view()).pins.map((p) => p.id)).toEqual(['r1']);
+  });
+
   test('a pinned session gone from the replica is out of sight, and one no computer has is refused', async () => {
     const { ws, take } = await desk();
     await take([head('r1')]);

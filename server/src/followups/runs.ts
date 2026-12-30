@@ -4,7 +4,7 @@ import type { SessionRuntime } from '../runtime.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, runInstructions, type FollowupRow } from '@kestrel/factories';
+import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, orchestrates, runInstructions, type FollowupRow } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { FollowupsService } from './service.ts';
 import type { RunComputer } from './computers.ts';
@@ -210,6 +210,11 @@ export class FollowupRuns {
 
   async shouldConstrain(id: string) {
     return this.runById(id);
+  }
+
+  /** The list whose plan a session orchestrates, whole or one track of it, archived or not; null for any other session and for a run from before plans. */
+  async planLedBy(session: string): Promise<FollowupRow | null> {
+    return (await this.lists.view()).rows.find((row) => orchestrates({ ...row, followupArchived: false }, session)) ?? null;
   }
 
   async assign<T>(run: Run, key: string | undefined, start: (work: { id: string; project: string | null; projectId: string | null; folder?: string; machine?: string; brief: string; agent?: Agent; validate: () => Promise<void> }) => Promise<T>): Promise<T> {

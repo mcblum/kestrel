@@ -4812,7 +4812,7 @@ export class SessionRuntime implements McpSessions {
    * the brief as its first message (runtime/bring-up.ts). Failure is returned, not thrown, so the
    * caller's tool can tell its agent plainly.
    */
-  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: import('./runtime/bring-up.ts').Hosted, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+  launchChild(child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: import('./runtime/bring-up.ts').ChildSpeed = {}, hosted?: import('./runtime/bring-up.ts').Hosted, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: import('./git.ts').WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
     return launchChild(this.host, child, project, source, prompt, origin, model, parentPermission, speed, hosted, roleRun, spawnedBy, carried, parentCompletion, start);
   }
 }

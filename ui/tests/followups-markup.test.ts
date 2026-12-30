@@ -50,6 +50,11 @@ test('a followup is added from the sidebar: + in its bar, and New followup under
   assert.match(pinned, /create=\{\{ label: 'New followup', run: openNewFollowup \}\}/);
 });
 
+test('an item is added from the sidebar without the editor, above the foot, except to an archived followup', () => {
+  assert.match(source('followups/PinnedFollowup.tsx'), /<\/section>\s*\{!row\.followupArchived && <AddItem [^\n]*\s*<footer className="fu-origin">/);
+  assert.match(source('followups/AddItem.tsx'), /await addItem\(row, item\)/);
+});
+
 test('the project is chosen in the foot, for a new followup and an existing one alike', () => {
   const editor = source('followups/EditFollowup.tsx');
   const [body, foot] = editor.split('<footer');

@@ -79,6 +79,9 @@ export interface ByHand {
   session?: string;
 }
 
+/** The choices of a policy, without where they come from. */
+export type RunSettings = Pick<RunPolicy, 'orchestrators' | 'combine' | 'review' | 'open' | 'autopilot' | 'merge'>;
+
 /**
  * What the user lets the run's orchestrator do once its work is finished, as a small record the server goes by: never free
  * text, an item's words or what an agent read into either. Proposed at the review, changed by the user, and granted by Start.
@@ -100,6 +103,10 @@ export interface RunPolicy {
   because?: Partial<Record<RunAuthority, string>>;
   /** Where the instructions were unclear and the narrower meaning was taken. */
   notes?: string[];
+  /** What the review read the instructions as, whatever the user set: for the plan to show what differs. */
+  read?: RunSettings;
+  /** The user set these, by their saved settings or by hand. Absent: they are what the review read, and another review reads them again. */
+  configured?: true;
   /** When Start granted it. Absent: nothing is confirmed yet, so nothing is granted. */
   granted?: number;
 }

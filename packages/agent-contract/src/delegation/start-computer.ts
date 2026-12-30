@@ -6,9 +6,10 @@
 import type { PermissionLevel } from '../core/permissions.ts';
 import type { Project } from '../core/model.ts';
 import type { Machine } from '../computers/machines.ts';
+import { effortNamed, modelNamed, type AskedRun } from './session-start.ts';
 import type { RemoteStartChoices, RemoteStartMode, RemoteStartModel, RemoteStartProject, RemoteStartProvider } from './session-start.ts';
 import { withFormer } from '../agents/former-models.ts';
-import { modelToSend } from '../agents/model-choice.ts';
+import { modelToSend, optionFor } from '../agents/model-choice.ts';
 import type { ModelList, ModelOption } from '../agents/types.ts';
 import { asClone, asOfferNames } from '../computers/machine-offers.ts';
 import { asNodeUpdateNote, isVersion, nodeUpdateLine, updatingRefusal } from '../computers/node-update.ts';
@@ -224,6 +225,17 @@ function placedThere(provider: RemoteStartProvider, model: string, here: readonl
   if (model === '') return startsOn(provider);
   if (provider.listed) return model;
   return modelToSend(modelsThere(provider, here).models, model);
+}
+
+/**
+ * Whether a computer would run what was asked with this agent of its, by the rules `namedRun` has there: an effort alone
+ * is for the model that computer starts the agent on, not for any it lists.
+ */
+export function offersRun(provider: RemoteStartProvider, asked: AskedRun): boolean {
+  const { models } = modelsThere(provider, []);
+  const model = asked.model === undefined ? startsOn(provider) : modelNamed(models, asked.model);
+  if (model === undefined) return false;
+  return asked.effort === undefined || effortNamed(optionFor(models, model)?.efforts ?? [], asked.effort) !== undefined;
 }
 
 /**

@@ -2,7 +2,7 @@
 // session's Kestrel tools (options.tools) like a real agent would, then ends the turn.
 import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises';
 import { quiesceAll, type Background, type QuiesceOptions, type Settles } from './background/registry.ts';
-import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, MidTurnMessage, StartOptions } from '@kestrel/agent-contract';
+import type { AgentAdapter, AgentAttachment, AgentEvent, AgentHandle, MidTurnMessage, ModelList, StartOptions } from '@kestrel/agent-contract';
 
 export interface Turn {
   options: StartOptions;
@@ -48,6 +48,8 @@ export class FakeAgents {
   script: (turn: Turn) => void | Promise<void> = () => undefined;
   /** By default every turn ends when its script returns. Set to keep turns running. */
   hold = false;
+  /** What the agent says it can run. */
+  models: ModelList = { models: [{ id: '', label: 'Default' }], fromSdk: false };
   /** How handles made from now on take messages mid-turn. */
   midTurn: MidTurnMode = 'absent';
   /** Whether handles made from now on can compact (`AgentHandle.compact`); a compaction runs as a turn whose text is `COMPACTION`. */
@@ -125,7 +127,7 @@ export class FakeAgents {
   adapter(): AgentAdapter {
     return {
       agent: 'claude',
-      models: async () => ({ models: [{ id: '', label: 'Default' }], fromSdk: false }),
+      models: async () => this.models,
       start: (options, prompt, emit, attachments) => {
         const id = `agent-${++this.counter}`;
         emit({ type: 'started', agentSessionId: id, model: 'fake', kestrelTools: 'connected', missing: [] });

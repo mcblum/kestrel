@@ -155,6 +155,41 @@ describe('delegate naming another computer', () => {
     expect(w.mini.fake.starts[0]!.options.model).toBe('haiku');
   });
 
+  it.each([['no role', undefined], ['a role', 'build']])('a model named for the part goes with it, checked by what that computer’s agent offers: %s', async (_what, role) => {
+    const w = await world();
+    const who: WhoDoesWhat = { ...NOBODY, presets: [{ id: 'building', name: 'Building', agent: 'claude', model: 'opus', effort: 'high', fast: false }], roles: { ...NOBODY.roles, build: 'building' } };
+    await w.mini.runtime.whoDoesWhat.set(who);
+    await w.laptop.runtime.whoDoesWhat.set(who);
+    // Only the Mac mini has it: this computer's list says nothing of what runs there.
+    w.mini.fake.models = { fromSdk: true, models: [{ id: 'opus', label: 'Opus 5', efforts: ['high'] }, { id: 'sonnet', label: 'Sonnet 5', efforts: ['high'] }] };
+    const answers: string[] = [];
+    await caller(w, async (turn) => {
+      for (const model of ['haiku', 'Sonnet 5']) answers.push((await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Fix the total.', title: 'Total', machine: 'Mac mini', model, role }] })).text);
+    });
+    expect(answers[0]).toMatch(/“haiku” is not a model Claude.*offers on .*Opus 5 \(opus\), Sonnet 5 \(sonnet\)/);
+    expect(answers[1]).toMatch(/^Started 1 session/);
+    await quiet(() => w.mini.fake.starts.length === 1, 'the part starts on the Mac mini');
+    expect(w.mini.fake.starts[0]!.options).toMatchObject({ model: 'sonnet', ...(role ? { effort: 'high' } : {}) });
+  });
+
+  it.each(['delegate', 'spawn', 'handoff'] as const)('%s: an effort named, alone or with a model, is what the session there runs at', async (tool) => {
+    const w = await world();
+    w.mini.fake.models = { fromSdk: true, models: [{ id: '', label: 'Default', resolves: 'opus', efforts: ['low', 'high'] }, { id: 'opus', label: 'Opus 5', efforts: ['low', 'high'] }, { id: 'sonnet', label: 'Sonnet 5', efforts: ['low', 'high', 'xhigh'] }] };
+    const answers: ToolResult[] = [];
+    await caller(w, async (turn) => {
+      const start = (asked: { model?: string; effort: string }) => tool === 'handoff' ? turn.options.tools.handoff({ project: 'Shop', summary: 'Fix it.', title: 'Total', machine: 'Mac mini', ...asked })
+        : tool === 'spawn' ? turn.options.tools.spawn({ project: 'Shop', brief: 'Fix it.', title: 'Total', machine: 'Mac mini', ...asked })
+        : turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Fix it.', title: 'Total', machine: 'Mac mini', ...asked }] });
+      for (const asked of [{ effort: 'xhigh' }, { effort: 'low' }, { model: 'sonnet', effort: 'xhigh' }]) answers.push(await start(asked));
+    });
+    expect(answers[0]!.isError).toBe(true);
+    expect(answers[0]!.text).toMatch(/“xhigh” is not an effort level .* takes on .*Low \(low\), High \(high\)/);
+    expect(answers.slice(1).map((a) => a.isError ?? false), answers.map((a) => a.text).join()).toEqual([false, false]);
+    await quiet(() => w.mini.fake.starts.length === 2, 'both start on the Mac mini');
+    // Two starts there at once: either may come first.
+    expect(w.mini.fake.starts.map(({ options }) => [options.model ?? '', options.effort]).sort()).toEqual([['', 'low'], ['sonnet', 'xhigh']]);
+  });
+
   it('a role the user added goes there by id and runs on its kind\'s presets; a computer without the role yet refuses with the reason', async () => {
     const w = await world();
     const who: WhoDoesWhat = { ...NOBODY, presets: [{ id: 'building', name: 'Building', agent: 'claude', model: 'sonnet', effort: '', fast: false }], roles: { ...NOBODY.roles, build: 'building' } };

@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { boxStand, layoutOf, needsOf } from '@kestrel/factories';
 import { runFromBeforePlans, confirm, keyOf, planDesk, repo, reviewed, rowOf, saved, settle, type PlanDesk } from './plan-test-support.ts';
+import { PLAN_STARTS_ITS_OWN, planHolds } from './plans.ts';
 import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 
 vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
@@ -192,6 +193,36 @@ it.each(['before', 'after'])('starts one orchestrator for a track when Kestrel s
   expect(await leads(again)).toHaveLength(2);
   expect(d.fake.turns.concat(again.fake.turns).some((t) => t.text.includes('You orchestrate the track'))).toBe(true);
   expect(Object.values((await rowOf(again, id)).plan!.orchestrators!).map((o) => o.state)).toEqual(['started', 'started']);
+});
+
+it.each(['the run', 'a track'])('lets the orchestrator of %s delegate work outside the plan, as a child whose report wakes it', async (whose) => {
+  const d = desk();
+  const { id, run } = await (whose === 'the run' ? plannedRun(d) : byTrack(d));
+  await confirm(d, id);
+  const lead = whose === 'the run' ? run : (await leads(d))[0]!;
+  const host = d.runtime.delegation.hostFor(lead);
+  const row = await rowOf(d, id);
+  // The plan's own items stay Kestrel's to start.
+  for (const task of [{ title: 'Schema again', brief: `Do ${keyOf(row, 'Schema')}` }, { title: `Step ${keyOf(row, 'Notes')}`, brief: 'Implement this step.' }, { title: 'Schema', brief: 'Do it.' }]) {
+    expect(await host.delegate({ tasks: [{ project: 'Shop', ...task }] })).toMatchObject({ isError: true, text: PLAN_STARTS_ITS_OWN });
+  }
+  d.fake.hold = true;
+  const answer = await host.delegate({ tasks: [{ project: 'Shop', title: 'Broken runner', brief: 'Find out why the runner is offline.' }] });
+  expect(answer.isError, answer.text).not.toBe(true);
+  const { sessions, links } = await d.workspace.state();
+  const child = sessions.find((s) => s.title === 'Broken runner')!;
+  expect(links).toContainEqual(expect.objectContaining({ parentId: lead, childId: child.id, kind: 'delegate' }));
+  const before = d.fake.turns.length;
+  d.fake.turns.find((t) => t.text.includes('why the runner is offline'))!.done();
+  await settle(d);
+  expect(d.fake.turns.slice(before).some((t) => t.text.includes('Your delegated session "Broken runner"'))).toBe(true);
+});
+
+it('takes a key for an item only when it stands whole, as those of an older list do', () => {
+  const row = { plan: { state: 'ready', picks: { n1: 'go' }, work: {} }, items: [{ key: 'n1', text: 'Schema', checked: false }, { key: 'n10', text: 'Notes', checked: true }] } as unknown as Parameters<typeof planHolds>[0];
+  const isHeld = (title: string, brief = 'Look.') => planHolds(row, [{ title, brief }]) !== null;
+  expect([isHeld('Do n1.'), isHeld('Do', 'Item key: "n1"')]).toEqual([true, true]);
+  expect([isHeld('Do n10'), isHeld('Do', 'See n10, and run-n1.')]).toEqual([false, false]);
 });
 
 /** Where the first step stands, and what the run needs the user for. */

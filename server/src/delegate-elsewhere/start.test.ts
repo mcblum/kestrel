@@ -7,7 +7,7 @@ import type { Attachment } from '@kestrel/agent-contract/sessions';
 import { unknownNestedField, type ConnectOp } from '@kestrel/agent-contract/connect';
 import { userSaidOf } from '@kestrel/agent-contract/sessions';
 import type { RemoteAnswer } from '../connect/link/remote-sessions.ts';
-import { cannotStartFromBase, NO_FROM_BASE, NO_USER_SAID, startThere, type StartThere } from './start.ts';
+import { cannotName, cannotStartFromBase, NO_FROM_BASE, NO_NAMED, NO_USER_SAID, startThere, type StartThere } from './start.ts';
 import { fakeFunnel } from '../held/test-funnel.ts';
 
 const mini = { id: 'mini', name: 'Mac mini' };
@@ -73,4 +73,28 @@ it('never asks an older computer to start without the base it must start from', 
   const link = { parentId: 'parent-1', parentTitle: 'Run', computer: 'MacBook Pro', kind: 'delegate' as const, depth: 1 };
   expect(await run(link, { said: null, fromBase: true })).toEqual({ ok: false, reason: cannotStartFromBase('Mac mini') });
   expect(asked.map((a) => [a.op, a.args.fromBase])).toEqual([['session.start', true]]);
+});
+
+describe('a model named for the part, on a computer from before it', () => {
+  const older = () => attempt((_op, args) => (args.namedModel ? { ok: false, reached: true, reason: NO_NAMED[0] } : { ok: true, result: { sessionId: startId } }));
+  const link = { parentId: 'parent-1', parentTitle: 'Run', computer: 'MacBook Pro', kind: 'delegate' as const, depth: 1 };
+
+  it('is refused for a role, which that computer would run on its own preset’s model', async () => {
+    const { asked, run } = older();
+    expect(await run(link, { said: null, asked: { model: 'sonnet' } })).toEqual({ ok: false, reason: cannotName('Mac mini') });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('is refused with an effort, which a computer from before it may leave out without a word', async () => {
+    const { asked, run } = attempt((_op, args) => (args.namedEffort ? { ok: false, reached: true, reason: NO_NAMED[1] } : { ok: true, result: { sessionId: startId } }));
+    expect(await run(link, { said: null, role: null, asked: { model: 'sonnet', effort: 'high' } })).toEqual({ ok: false, reason: cannotName('Mac mini') });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('goes as the agent’s model without a role', async () => {
+    const { asked, run } = older();
+    expect(await run(link, { said: null, role: null, asked: { model: 'sonnet' } })).toEqual({ ok: true, agent: null });
+    expect(asked[1]!.args).toMatchObject({ agent: 'codex', model: 'sonnet' });
+    expect(asked[1]!.args).not.toHaveProperty('namedModel');
+  });
 });

@@ -810,6 +810,32 @@ describe('what is sent, and when', () => {
     expect(opened(service, keys, 'head|child').session.workstream).toMatchObject({ name: 'Exports', status: 'complete' });
   });
 
+  it('says who started a session apart from its link when that link is out of sight, in the head alone and only of a published session', async () => {
+    const service = new FakeHeldService();
+    const keys = await openKeys(service);
+    const prefs: HeldPrefs = { ...DEFAULT_HELD_PREFS, keptOff: ['p2'] };
+    const s = stubSource({ sessions: [{ id: 'leaf', project: 'p1', messages: msgs(1) }, { id: 'merged', project: 'p1', messages: msgs(1) }, { id: 'secret', project: 'p2', messages: msgs(1) }, { id: 'under-secret', project: 'p1', messages: msgs(1) }] });
+    const source: HeldSource = {
+      ...s.source,
+      async state() {
+        const state = await s.source.state();
+        return { ...state, sessions: state.sessions.filter((x) => x.id !== 'merged'), archived: { ...state.archived, groups: [], projects: [], sessions: state.sessions.filter((x) => x.id === 'merged') } };
+      },
+      everyLink: async () => [
+        { id: 'elsewhere|merged', parentId: 'far-lead', childId: 'merged', kind: 'delegate' },
+        { id: 'l1', parentId: 'merged', childId: 'leaf', kind: 'delegate' },
+        { id: 'l2', parentId: 'secret', childId: 'under-secret', kind: 'delegate' },
+      ],
+    };
+    await uploader(service, keys, source, { prefs: () => prefs }).run();
+    const read = (id: string) => asHeadRecord(opened(service, keys, `head|${id}`))!.head;
+    expect(read('leaf')).toMatchObject({ hiddenParent: 'merged' });
+    expect(read('leaf')).not.toHaveProperty('link');
+    expect(read('merged')).toMatchObject({ archived: true, hiddenParent: 'far-lead' });
+    expect(read('under-secret')).not.toHaveProperty('hiddenParent');
+    expect(opened(service, keys, `index|${MAC}`).sessions.every((x: object) => !('hiddenParent' in x))).toBe(true);
+  });
+
   it('deletes a deleted session, and keeps a kept-off project off, deleting what it held', async () => {
     const service = new FakeHeldService();
     const keys = await openKeys(service);

@@ -1,7 +1,7 @@
 // Every change to the plan of a followup's run (followup-plan.ts has what a plan means): moving, choosing, a box's
 // settings, settling what is in the way, confirming, trying again. One pure function makes the next plan or throws the
 // reason it may not; the server writes what differs, field by field. Started work is never moved or changed.
-import { PLAN_DOERS, Refused, type Agent, type Followup, type FollowupPlan, type PlanBox, type PlanDoer, type RunPolicy } from '@kestrel/agent-contract/core';
+import { PLAN_DOERS, Refused, type Agent, type Followup, type FollowupPlan, type PlanBox, type PlanDoer, type RunPolicy, type RunSettings } from '@kestrel/agent-contract/core';
 import { changedPolicy } from './followup-run-policy.ts';
 import { boxesNowhere, boxesOf, canTroubleshoot, conflictsOf, heldBy, layoutOf, NEW_BOX, NEW_TRACK, nowhereText, planItems, wanted, workStand, type CanTake, type LaidBox, type LaidItem, type PlanConflict, type PlanFacts, type PlanLayout } from './followup-plan.ts';
 
@@ -51,7 +51,7 @@ export type PlanChange =
   | { do: 'track'; track: string; name: string | null };
 
 /** Parts of a policy to change; the rest stays. */
-export type PolicyChange = Partial<Pick<RunPolicy, 'orchestrators' | 'combine' | 'review' | 'open' | 'autopilot' | 'merge'>>;
+export type PolicyChange = Partial<RunSettings>;
 
 export interface ChangeContext extends PlanFacts {
   mint: () => string;

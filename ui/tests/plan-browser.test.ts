@@ -120,7 +120,7 @@ test('work is chosen by item, range, step and all; a prerequisite left out is fl
   await tab.getByRole('checkbox', { name: 'Select #2 Replace the signing token' }).click();
   await tab.locator('.plan-conflicts').getByRole('button', { name: 'Select #2' }).click();
   await count(15);
-  await tab.getByRole('checkbox', { name: 'Select Clear old reports' }).click();
+  await tab.getByRole('checkbox', { name: 'Select #17 Archive old audit reports' }).click();
   assert.equal(await tab.locator('.plan-track-head').getByRole('checkbox').count(), 0);
   await count(14);
   await tab.getByRole('checkbox', { name: 'Select Brief support' }).click();
@@ -463,16 +463,62 @@ test('the plan shows what its orchestrator may do beside the user’s own words,
   await panel.getByText('From your instructions: “When everything is green, merge it”').waitFor();
   await panel.getByText(/Starting this run lets agents .* merge them/).waitFor();
   // Shown at once, and what stood on it goes with it.
-  await panel.getByRole('button', { name: 'Change' }).click();
+  await panel.getByText('Matches the instructions').waitFor();
+  await panel.getByRole('button', { name: 'Edit run settings' }).click();
   await panel.getByRole('combobox', { name: 'Autopilot' }).selectOption('no');
   await panel.getByRole('button', { name: 'Done' }).click();
-  await panel.getByText('No permission to merge').waitFor();
+  await panel.getByText('No permission to merge', { exact: true }).waitFor();
+  await panel.getByText('2 settings differ from the instructions').waitFor();
+  await panel.getByText('Instructions read as “Allowed without asking again”. This run is set to “No permission to merge”.').waitFor();
   const start = tab.getByRole('button', { name: 'Start and allow opening PRs' });
   await start.click();
   const { policy } = await asked(all, 'start');
   assert.deepEqual([policy.open, policy.autopilot, policy.merge], [true, false, false]);
   await tab.getByRole('navigation', { name: 'Views of this run' }).getByRole('button', { name: 'Instructions' }).click();
-  await tab.getByRole('region', { name: 'How this run will work' }).or(tab.getByRole('region', { name: 'How this run works' })).getByText('No permission to merge').waitFor();
+  await tab.getByRole('region', { name: 'How this run will work' }).or(tab.getByRole('region', { name: 'How this run works' })).getByText('No permission to merge', { exact: true }).waitFor();
+}));
+
+test('the instructions stand on the plan with their edit button, and edited run settings can be saved as the default', { skip }, () => withPlan('ready', async (tab) => {
+  const puts: string[] = [];
+  tab.on('console', (m: any) => { if (m.text().startsWith('fixture defaults|')) puts.push(m.text().slice(17)); });
+  const words = tab.getByRole('region', { name: 'Run instructions' });
+  await words.getByText(/^Use one orchestrator and as few workers/).waitFor();
+  const panel = tab.getByRole('region', { name: 'How this run will work' });
+  // Edited for this run alone, nothing is saved.
+  await panel.getByRole('button', { name: 'Edit run settings' }).click();
+  await panel.getByRole('combobox', { name: 'Review' }).selectOption('no');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await panel.getByText('1 setting differs from the instructions').waitFor();
+  assert.deepEqual(puts, []);
+  await panel.getByRole('button', { name: 'Edit run settings' }).click();
+  await panel.getByRole('checkbox', { name: /^Save as my default for new runs/ }).check();
+  await panel.getByRole('button', { name: 'Save as default' }).click();
+  await panel.getByRole('button', { name: 'Edit run settings' }).click();
+  await panel.getByText('These are your default settings for new runs.').waitFor();
+  assert.deepEqual(puts.map((p) => JSON.parse(p)), [{ settings: { orchestrators: 'run', combine: 'repository', review: false, open: false, autopilot: false, merge: false } }]);
+  // They are shown, and removed, where the default instructions are.
+  await words.getByRole('button', { name: 'Edit instructions' }).click();
+  await tab.getByRole('button', { name: 'Edit defaults' }).click();
+  const usual = tab.getByRole('region', { name: 'Default run settings' });
+  await usual.getByText('Run checks without a review').waitFor();
+  // Other default instructions leave them as they are.
+  await tab.getByRole('textbox', { name: 'Instructions for every new run' }).fill('Review everything twice.');
+  await tab.getByRole('button', { name: 'Save changes' }).click();
+  await tab.getByText('No changes to save.').waitFor();
+  await usual.getByText('Run checks without a review').waitFor();
+  await tab.getByRole('button', { name: 'Remove default settings' }).click();
+  await tab.getByRole('region', { name: 'Default run settings' }).waitFor({ state: 'detached' });
+}));
+
+test('saved settings that allow more than the instructions say so on each line, beside what Start allows', { skip }, () => withPlan('ready', async (tab) => {
+  await tab.goto(`${url}&plan=contrary`);
+  await tab.getByRole('region', { name: 'Run instructions' }).getByText('Never open or merge anything yourself. I do that.').waitFor();
+  const panel = tab.getByRole('region', { name: 'How this run will work' });
+  await panel.getByText('3 settings differ from the instructions').waitFor();
+  await panel.getByText('Instructions read as “No permission to merge”. This run is set to “Allowed without asking again”.').waitFor();
+  await panel.getByText(/Starting this run lets agents .* merge them/).waitFor();
+  assert.equal(await panel.getByRole('alert').count(), 0);
+  await tab.getByRole('button', { name: 'Start and allow automatic merges' }).waitFor();
 }));
 
 test('a plan from before runs had a policy starts without one, and says nothing of authority', { skip }, () => withPlan('ready', async (tab) => {
@@ -546,7 +592,7 @@ test('a list is run by words of its own, which stay after a reload; the default 
   await field().fill('Only the receipts, please.');
   await tab.reload();
   assert.equal(await field().inputValue(), 'Only the receipts, please.');
-  await tab.getByRole('button', { name: 'Manage defaults' }).click();
+  await tab.getByRole('button', { name: 'Edit defaults' }).click();
   const mine = tab.getByRole('textbox', { name: 'Instructions for every new run' });
   await mine.fill('Ask me before anything is combined.');
   await tab.getByRole('button', { name: /^Save/ }).click();
@@ -639,6 +685,28 @@ test('a track is one card in every state: its header, its steps and Add work are
   });
   for (const [which, n] of [['running', 4], ['needs', 4], ['tracks', 5], ['quiet', 5]] as const) await withPlan(which, async (tab) => isOne(await cards(tab), n));
   await withPlan('single', async (tab) => isOne(await cards(tab), 3), 430);
+});
+
+test('a step of one item is that item’s row alone, with the step’s icon, settings and mark on it', { skip }, async () => {
+  await withPlan('ready', async (tab) => {
+    const step = tab.getByRole('region', { name: 'Clear old reports' });
+    assert.equal(await step.locator('.inbox-row').count(), 1);
+    assert.equal(await step.locator('.plan-head').count(), 0);
+    assert.equal(await step.getByRole('checkbox').count(), 1);
+    assert.equal(await step.locator('.plan-grip').count(), 1);
+    await step.locator('.plan-doer').waitFor();
+    await step.getByRole('button', { name: 'Settings of Clear old reports' }).click();
+    await step.locator('.plan-settings').waitFor();
+    // Dropped on another step of one item it stands beside it, not in it.
+    await tab.locator('[data-grip="item:item-17"]').dragTo(tab.locator('[data-plan-item="item-16"]'), { targetPosition: { x: 40, y: 3 } });
+    await until(tab, '1,4,7 10 11,14 | 2,8 5,9,12 15,18 | 3 6,13 17 16');
+  });
+  await withPlan('running', async (tab) => {
+    const step = tab.getByRole('region', { name: 'Clear old reports' });
+    await step.locator('.plan-item .plan-chip').getByText('Stopped').waitFor();
+    assert.equal(await step.locator('.plan-doer').count(), 0);
+    assert.match(await step.locator('[data-started]').getAttribute('title'), /On This computer|On Studio/);
+  });
 });
 
 test('while running, the mark beside a track’s count says what its steps need', { skip }, () => withPlan('running', async (tab) => {

@@ -5,7 +5,7 @@
 import type { Session } from '@kestrel/agent-contract/core';
 import { Refused } from '@kestrel/agent-contract/core';
 import { abilityWords, lacking, type Ability, type Machine, type MachineOffersView } from '@kestrel/agent-contract/computers';
-import { cannotStartOn, cloneOn, projectOn } from '@kestrel/agent-contract/delegation';
+import { askedRun, cannotStartOn, cloneOn, offersRun, projectOn, type RemoteStartChoices } from '@kestrel/agent-contract/delegation';
 import type { MachineStatus } from '@kestrel/agent-contract/connect';
 import type { Project } from '@kestrel/agent-contract/core';
 import { leastBusyFirst, routedLoad, type RoutedLoad } from '../load-routing/route.ts';
@@ -59,6 +59,21 @@ interface Account {
   placed(id: string): number;
 }
 
+/**
+ * Whether load may send a task to a computer that names what the user asked it to run on: only when that computer is known
+ * to run it, since the caller's branch is pushed before the start there is checked. Which agent and model a role runs
+ * on is decided there and not known here, so such a task is not sent by load.
+ */
+function offersAsked(offered: RemoteStartChoices, caller: Session, task: ElsewhereBrief): boolean {
+  const asked = askedRun(task);
+  if (!asked) return true;
+  if (task.role) return false;
+  const provider = offered.providers.find((p) => p.agent === (task.agent || caller.agent));
+  return provider !== undefined && offersRun(provider, asked);
+}
+
+const notKnownToRun = (names: readonly string[]): string => `Kestrel cannot tell that ${names.join(' or ')} would run the model or effort named, so it sent nothing there. Name the computer with machine to ask it.`;
+
 async function routeOne(deps: RouteDeps, caller: Session, task: ElsewhereBrief, a: Account): Promise<Routed> {
   const found = matchProject(task.project ?? '', a.projects);
   // A project nobody knows is refused where every task's is.
@@ -71,11 +86,12 @@ async function routeOne(deps: RouteDeps, caller: Session, task: ElsewhereBrief, 
   const own = candidate(a.here);
   // Before this computer has measured its own load there is nothing to compare with.
   if (hereCan && !own.status?.live) return HERE;
-  const eligible = a.others.filter((m) => {
+  const able = a.others.filter((m) => {
     const offered = a.offers[m.id]?.offers;
     return offered && (projectOn(found.project, m.id) !== undefined || cloneOn(found.project, offered) !== undefined)
       && cannotStartOn(m.name, { state: 'ready', choices: offered }) === null && lacking(needs, offered.can ?? []).length === 0;
   });
+  const eligible = able.filter((m) => offersAsked(a.offers[m.id]!.offers, caller, task));
   let stayed: string | undefined;
   // This computer first: equally busy, work stays where it is.
   for (const c of leastBusyFirst([...(hereCan ? [own] : []), ...eligible.map(candidate)])) {
@@ -88,7 +104,7 @@ async function routeOne(deps: RouteDeps, caller: Session, task: ElsewhereBrief, 
       stayed ??= error.message;
     }
   }
-  if (!hereCan && needs.length > 0) throw new Refused(stayed ?? `No computer that is online, has ${found.project.name} and takes work now has ${abilityWords(needs)}.`);
+  if (!hereCan && needs.length > 0) throw new Refused(stayed ?? (able.length > 0 && eligible.length === 0 ? notKnownToRun(able.map((m) => m.name)) : undefined) ?? `No computer that is online, has ${found.project.name} and takes work now has ${abilityWords(needs)}.`);
   return { ...HERE, ...(stayed ? { stayed } : {}) };
 }
 

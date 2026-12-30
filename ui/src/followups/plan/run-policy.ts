@@ -23,6 +23,8 @@ export interface PolicyLine {
   off: string | null;
   /** The user's own words that ask for it. */
   because: string | null;
+  /** What the instructions were read as, where that is another choice. */
+  read: string | null;
   /** It lets agents reach outside the user's computers. */
   isAuthority: boolean;
 }
@@ -32,13 +34,15 @@ const NO = 'no';
 
 /** The policy a line at a time, in the order things happen. `tracks`: how many the work chosen is in. */
 export function policyLines(policy: RunPolicy, terms: HostTerms, tracks: number): PolicyLine[] {
+  const readAs = (part: 'orchestrators' | 'combine', choices: readonly PolicyChoice[]): string | null =>
+    policy.read && policy.read[part] !== policy[part] ? choices.find((c) => c.value === policy.read![part])?.label ?? null : null;
   const pick = (part: 'orchestrators' | 'combine', label: string, run: string, track: string, more: string | null = null): PolicyLine => {
     const [first, value] = part === 'orchestrators' ? ['run', policy.orchestrators] : ['repository', policy.combine];
     const choices = [{ value: first!, label: run, set: { [part]: first } }, { value: 'track', label: track, set: { [part]: 'track' } }];
-    return { part, label, choices, value, says: value === 'track' ? more ?? track : run, off: null, because: null, isAuthority: false };
+    return { part, label, choices, value, says: value === 'track' ? more ?? track : run, off: null, because: null, read: readAs(part, choices), isAuthority: false };
   };
   const flag = (part: 'review' | RunAuthority, label: string, yes: string, no: string, off: string | null = null): PolicyLine => ({
-    part, label, choices: [{ value: NO, label: no, set: { [part]: false } }, { value: YES, label: yes, set: { [part]: true } }], value: policy[part] ? YES : NO, says: policy[part] ? yes : no, off,
+    part, label, choices: [{ value: NO, label: no, set: { [part]: false } }, { value: YES, label: yes, set: { [part]: true } }], read: policy.read && policy.read[part] !== policy[part] ? (policy.read[part] ? yes : no) : null, value: policy[part] ? YES : NO, says: policy[part] ? yes : no, off,
     because: part === 'review' || !policy[part] ? null : policy.because?.[part] ?? null, isAuthority: part !== 'review' && policy[part],
   });
   return [
@@ -49,6 +53,13 @@ export function policyLines(policy: RunPolicy, terms: HostTerms, tracks: number)
     flag('autopilot', 'Autopilot', 'Watch CI and fix what fails', 'Off', policy.open ? null : `It looks after ${terms.plural} that Kestrel opens itself.`),
     flag('merge', 'Merge', 'Allowed without asking again', 'No permission to merge', policy.autopilot ? null : 'Only Autopilot merges by itself.'),
   ];
+}
+
+/** How the settings stand to what the instructions were read as, for the user to know: both hold as they are. Null when a plan does not say what was read. */
+export function differsWords(policy: RunPolicy, lines: readonly PolicyLine[]): string | null {
+  if (!policy.read) return null;
+  const n = lines.filter((l) => l.read !== null).length;
+  return n === 0 ? 'Matches the instructions' : n === 1 ? '1 setting differs from the instructions' : `${n} settings differ from the instructions`;
 }
 
 /** What starting lets agents do without asking; null when it lets them do nothing of the kind. */

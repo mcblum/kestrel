@@ -6,6 +6,7 @@ import type { Followup, FollowupPlan } from '@kestrel/agent-contract/core';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
 
 export const FOLLOWUP_DESCRIPTION_MAX = 500;
+export const FOLLOWUP_ITEM_MAX = 500;
 
 /** Empty descriptions are valid on manual and older lists. New agent-authored lists require context. */
 export function followupDescription(value: unknown, required: true): string;
@@ -30,7 +31,7 @@ export function parseFollowupItems(raw: unknown): Followup['items'] {
       throw new Error('Item context must be text of up to 1000 characters.');
     }
     const context = rawContext?.trim();
-    if (!text || text.length > 500) throw new Error('Each item needs 1–500 characters.');
+    if (!text || text.length > FOLLOWUP_ITEM_MAX) throw new Error(`Each item needs 1–${FOLLOWUP_ITEM_MAX} characters.`);
     if (!Number.isInteger(depth) || depth < 0 || depth > maxDepth) {
       throw new Error('Start at depth 0 and increase by at most one level per item.');
     }

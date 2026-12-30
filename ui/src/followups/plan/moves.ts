@@ -25,6 +25,13 @@ export function spotOf(layout: PlanLayout, moving: Moving): Spot | null {
   return null;
 }
 
+/** Its only item stands for the whole step: the page draws the two as one row. */
+export const isAlone = (box: Pick<LaidBox, 'items'>): boolean => box.items.length === 1;
+/** A step in a sentence, as the page shows it: its name, or its only item's number. */
+const stepWords = (box: LaidBox): string => (isAlone(box) ? `#${box.items[0]!.number}` : `“${box.name}”`);
+const LABEL_MAX = 60;
+const short = (text: string): string => (text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX - 1).trimEnd()}…` : text);
+
 const change = (moving: Moving, to: Move['to']): Move => ({ do: 'move', ...moving, to });
 const toTrack = (track: string, before?: LaidBox): Move['to'] => ({ track, ...(before ? { before: before.id } : {}) });
 
@@ -48,7 +55,7 @@ export function moveToTrack(layout: PlanLayout, moving: Moving, track: string, b
   const from = spotOf(layout, moving);
   if (!from || !canMove(from)) return null;
   // An item alone in its box moves with the box.
-  const whole = !from.item || from.box.items.length === 1;
+  const whole = !from.item || isAlone(from.box);
   if (track === ANOTHER_TRACK) return whole && from.track.boxes.length === 1 ? null : change(moving, { track });
   const target = layout.tracks.find((t) => t.id === track);
   if (!target) return null;
@@ -77,6 +84,8 @@ export function keyMove(layout: PlanLayout, moving: Moving, key: MoveKey): Move 
   const other = box.items[itemAt + (up ? -1 : 1)];
   if (other && !box.started) return change(moving, { box: box.id, ...(up ? { before: other.key } : box.items[itemAt + 2] ? { before: box.items[itemAt + 2]!.key } : {}) });
   const next = track.boxes[boxAt + (up ? -1 : 1)];
+  // Two steps of one item each change places; an item joins a step of several.
+  if (next && !next.started && isAlone(box) && isAlone(next)) return change(moving, toTrack(track.id, up ? next : track.boxes[boxAt + 2]));
   if (next && !next.started) return change(moving, { box: next.id, ...(up || !next.items[0] ? {} : { before: next.items[0].key }) });
   // Past the last box of the track: a box of its own after it.
   return !up && !next && box.items.length > 1 ? change(moving, toTrack(track.id)) : null;
@@ -109,7 +118,7 @@ export function boxPlaces(layout: PlanLayout, box: LaidBox): PlaceChoice[] {
 export function itemPlaces(layout: PlanLayout, item: string): PlaceChoice[] {
   const from = spotOf(layout, { item });
   if (!from) return [];
-  const into = boxesOf(layout).filter((b) => b.id !== from.box.id).map((b): PlaceChoice => ({ value: `box/${b.id}`, label: `With “${b.name}”`, move: moveInto(layout, { item }, b.id) }));
+  const into = boxesOf(layout).filter((b) => b.id !== from.box.id).map((b): PlaceChoice => ({ value: `box/${b.id}`, label: `With ${stepWords(b)}${isAlone(b) ? ` ${short(b.items[0]!.text)}` : ''}`, move: moveInto(layout, { item }, b.id) }));
   const own = layout.tracks.map((t): PlaceChoice => ({ value: `track/${t.id}`, label: `On its own, last in ${trackName(t)}`, move: moveToTrack(layout, { item }, t.id) }));
   return [...into, ...own, { value: ANOTHER_TRACK, label: 'On its own, in a new track', move: moveToTrack(layout, { item }, ANOTHER_TRACK) }].filter((c) => c.move);
 }
@@ -119,6 +128,7 @@ export function placeWords(layout: PlanLayout, moving: Moving): string {
   const at = spotOf(layout, moving);
   if (!at) return '';
   if (!at.item) return `${at.box.name}, ${trackName(at.track)}, step ${at.boxAt + 1} of ${at.track.boxes.length}`;
+  if (isAlone(at.box)) return `${at.item.text}, ${trackName(at.track)}, step ${at.boxAt + 1} of ${at.track.boxes.length}`;
   return `${at.item.text}, in ${at.box.name}, ${trackName(at.track)}, item ${at.itemAt + 1} of ${at.box.items.length}`;
 }
 
@@ -155,7 +165,8 @@ export function bridgesOf(layout: PlanLayout, track: LaidTrack, box: LaidBox): B
   if (above) {
     const own = waits.filter((w) => w.at!.box === above);
     const free = above.items.some((i) => !i.checked) && above.items.every((i) => i.checked || box.skip?.includes(i.key));
-    out.push(free ? { text: `Does not wait for “${above.name}”` } : own.length ? { text: own[0]!.why, more: own.map(waitWords).join('\n') } : { text: `After “${above.name}”` });
+    const more = isAlone(above) ? { more: above.items[0]!.text } : {};
+    out.push(free ? { text: `Does not wait for ${stepWords(above)}`, ...more } : own.length ? { text: own[0]!.why, more: own.map(waitWords).join('\n') } : { text: `After ${stepWords(above)}`, ...more });
   }
   for (const w of waits) if (w.at!.track !== track && !w.on.checked) out.push({ text: `Waits for #${w.on.number} in ${trackName(w.at!.track)}`, more: waitWords(w) });
   return out;

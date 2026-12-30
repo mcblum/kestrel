@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { MachineStatus } from '@kestrel/agent-contract/connect';
 import type { Ability, MachineOffersView } from '@kestrel/agent-contract/computers';
 import { Refused, type Project, type Session } from '@kestrel/agent-contract/core';
+import type { RemoteStartProvider } from '@kestrel/agent-contract/delegation';
 import type { ElsewhereBrief } from './delegate.ts';
 import { checkNeeds, notStartedNotice, pushedNotice, routeTasks, sentNotice, type RouteDeps } from './route.ts';
 
@@ -10,12 +11,12 @@ const status = (cpu: number, live = true, memAvailable = 50): MachineStatus => (
 const caller = {} as Session;
 const task = (over: Partial<ElsewhereBrief> = {}): ElsewhereBrief => ({ project: 'Shop', brief: 'Do it.', ...over });
 
-interface Computer { cpu: number | null; can?: Ability[]; allowed?: boolean; has?: boolean; live?: boolean; memoryFree?: number }
+interface Computer { cpu: number | null; can?: Ability[]; allowed?: boolean; has?: boolean; live?: boolean; memoryFree?: number; providers?: RemoteStartProvider[] }
 
 function world(o: { on?: boolean; here?: number | null; hereCan?: Ability[]; computers: Record<string, Computer>; refuse?: Record<string, string>; folders?: { id: string; path: string }[] }) {
   const loads = new Map(Object.entries(o.computers).map(([id, c]) => [id, c.cpu === null ? null : status(c.cpu, c.live ?? true, c.memoryFree)]));
   const project = { id: 'shop', name: 'Shop', folders: o.folders ?? [], alsoOn: Object.entries(o.computers).filter(([, c]) => c.has !== false).map(([id]) => ({ id, name: id, projectId: `${id}-shop` })) } as unknown as Project;
-  const offers = Object.fromEntries(Object.entries(o.computers).map(([id, c]) => [id, { machine: { id, name: id }, made: 0, offers: { allowed: c.allowed ?? true, providers: [{}], missing: [], projects: [], can: c.can ?? ['linux'] } }])) as unknown as MachineOffersView;
+  const offers = Object.fromEntries(Object.entries(o.computers).map(([id, c]) => [id, { machine: { id, name: id }, made: 0, offers: { allowed: c.allowed ?? true, providers: c.providers ?? [{}], missing: [], projects: [], can: c.can ?? ['linux'] } }])) as unknown as MachineOffersView;
   const deps: RouteDeps = {
     port: { here: () => ({ id: 'laptop', name: 'laptop' }), computers: () => Object.keys(o.computers).map((id) => ({ id, name: id })) } as RouteDeps['port'],
     routing: {
@@ -83,6 +84,15 @@ describe('routeTasks', () => {
     expect(await world({ here: 0.9, computers, refuse: { node1: 'Codex is not signed in on node1.' } }).names()).toEqual(['node2']);
     const none = world({ here: 0.9, computers, refuse: { node1: 'It is on a base branch.', node2: 'It is on a base branch.' } });
     expect(await routeTasks(none.deps, caller, [task()], [false])).toEqual([{ machine: null, stayed: 'It is on a base branch.' }]);
+  });
+  it('sends work that names an effort only where the model saved there takes it, and none with a role, which is filled there', async () => {
+    const provider = (saved: string): RemoteStartProvider => ({ agent: 'claude', name: 'Claude', default: saved, models: [{ id: 'a', name: 'A', efforts: ['low'] }, { id: 'b', name: 'B', efforts: ['high'] }] });
+    const computers = { node1: { cpu: 0.1, providers: [provider('a')] }, node2: { cpu: 0.2, providers: [provider('b')] } };
+    const w = world({ here: 0.9, computers });
+    expect(await w.names([task({ agent: 'claude', effort: 'high' })])).toEqual(['node2']);
+    expect(await w.names([task({ agent: 'codex', effort: 'high' })])).toEqual(['here']);
+    expect(await w.names([task({ agent: 'claude', role: 'build', effort: 'high' })])).toEqual(['here']);
+    await expect(world({ hereCan: [], computers }).names([task({ role: 'build', model: 'b', needs: ['linux'] })])).rejects.toThrow(/cannot tell that node1 or node2 would run the model or effort named.*Name the computer with machine/);
   });
   it('refuses work that no computer can do, saying what is missing', async () => {
     await expect(world({ here: 0.1, computers: { node1: { cpu: 0.1 } } }).names([task({ needs: ['xcode'] })])).rejects.toThrow(/No computer .* has Xcode/);

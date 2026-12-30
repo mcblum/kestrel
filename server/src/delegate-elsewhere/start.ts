@@ -5,10 +5,10 @@
 // taken back when the start is refused or not answered.
 import { randomUUID } from 'node:crypto';
 import { isSelectableAgent, type Agent, type Project } from '@kestrel/agent-contract/core';
-import { unknownNestedField } from '@kestrel/agent-contract/connect';
+import { unknownNestedField, type ConnectOpArgs } from '@kestrel/agent-contract/connect';
 import { askStart } from '../remote-starts/start-elsewhere.ts';
 import type { AccountHead, Machine } from '@kestrel/agent-contract/computers';
-import type { ElsewhereFrom, ElsewhereLink } from '@kestrel/agent-contract/delegation';
+import type { AskedRun, ElsewhereFrom, ElsewhereLink } from '@kestrel/agent-contract/delegation';
 import type { Attachment } from '@kestrel/agent-contract/sessions';
 import { imagesLeftOn, saidImages, toWire, withoutKeyLines, type UserSaid, type WireUserSaid } from '@kestrel/agent-contract/sessions';
 import type { HeldFunnel } from '@kestrel/held';
@@ -32,6 +32,8 @@ export interface StartThere {
   presetId?: string;
   /** The effort and fast mode chosen with `model` (an empty model is then the agent's Default, chosen too). */
   settings?: { effort: string; fast: boolean };
+  /** The model and effort the user asked for this session, as they were named: checked there. Never with `model` or `presetId`. */
+  asked?: AskedRun;
   /** The role by id: a built-in role or one the user added, which the other computer holds too. */
   role: string | null;
   mode: 'ask' | 'auto';
@@ -50,6 +52,10 @@ export const NO_USER_SAID = 'session.start takes no userSaid.';
 /** What an older computer answers a start that must be from the base. It is never asked without: it would start from its checkout. */
 export const NO_FROM_BASE = 'session.start takes no fromBase.';
 export const cannotStartFromBase = (machine: string): string => `${machine} has an older Kestrel, which cannot start work from the project’s base branch, so nothing was started there. Update Kestrel there, or choose another computer.`;
+
+/** What an older computer answers a start that names what the user asked for. It is never asked without: something else would run. */
+export const NO_NAMED = ['session.start takes no namedModel.', 'session.start takes no namedEffort.'] as const;
+export const cannotName = (machine: string): string => `${machine} has an older Kestrel, which cannot start a session on the model or effort you name, so nothing was started there. Update Kestrel there, or choose another computer.`;
 
 /**
  * The user's words as they leave this computer: each line with a key shape left out, and their pictures sent ahead into
@@ -114,7 +120,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<S
     ...(s.link ? { link: { parentId: s.link.parentId, kind: 'delegate' as const } } : {}),
   };
   await deps.started(s.machine, head);
-  const args = {
+  const args: Omit<ConnectOpArgs['session.start'], 'startId'> & { startId: string } = {
     text: s.text,
     ...(s.timeoutMinutes !== undefined ? { timeoutMinutes: s.timeoutMinutes } : {}),
     projectId: s.projectThere,
@@ -125,6 +131,8 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<S
     ...(s.role ? { role: s.role } : {}),
     // Without a role, or for a role with no preset there, it runs on the agent named here.
     ...(s.presetId ? { presetId: s.presetId } : { agent: s.agent, ...(s.settings ? { model: s.model ?? '', modelPicked: true, ...s.settings } : s.model ? { model: s.model } : {}) }),
+    ...(s.asked?.model ? { namedModel: s.asked.model } : {}),
+    ...(s.asked?.effort ? { namedEffort: s.asked.effort } : {}),
     ...(s.link ? { link: s.link } : {}),
     ...(s.from ? { from: s.from } : {}),
     ...(s.fromBase ? { fromBase: true } : {}),
@@ -140,6 +148,11 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<S
       if (went.ok) break;
       const reason = (went.answer.body as { error?: string } | undefined)?.error;
       if (said && reason?.includes(NO_USER_SAID)) said = null;
+      // A model alone, without a role, it knows as the agent's `model`, which it checks itself. An effort it may leave out unsaid.
+      else if (args.namedModel && !args.namedEffort && !s.role && reason?.includes(NO_NAMED[0])) {
+        args.model = args.namedModel;
+        delete args.namedModel;
+      }
       else if (args.link?.inheritsCommands && reason?.includes(unknownNestedField('link', 'inheritsCommands'))) {
         const { inheritsCommands, ...olderLink } = args.link;
         args.link = olderLink;
@@ -149,6 +162,7 @@ export async function startThere(s: StartThere, deps: StartThereDeps): Promise<S
       await deps.withdraw(s.startId);
       const reason = (went.answer.body as { error?: string } | undefined)?.error;
       if (s.fromBase && reason?.includes(NO_FROM_BASE)) return no(cannotStartFromBase(s.machine.name));
+      if (s.asked && NO_NAMED.some((unknown) => reason?.includes(unknown))) return no(cannotName(s.machine.name));
       return no(reason ?? `${s.machine.name} did not start it, and did not say why.`);
     }
     const answered = went.result as { sessionId?: unknown; agent?: unknown } | null;

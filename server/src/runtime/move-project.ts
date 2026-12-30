@@ -40,13 +40,16 @@ export async function moveToProject(host: BringUpHost, session: Session, rec: Li
       throw new Refused(`The agent could not carry the conversation over: ${error instanceof Error ? error.message : String(error)}`);
     });
     // With no project it could only read; in one it works as a new session there would.
-    const runner = assignment?.runner;
+    // A model or effort the user asked for stays: only the role comes from the project, with no other preset to fall back on.
+    const isChosen = rec.modelChosen && !rec.roleRun;
+    const runner = isChosen ? undefined : assignment?.runner;
+    const roleRun = assignment && isChosen ? { ...assignment.roleRun, tried: [] } : assignment?.roleRun;
     const permission = assignment && !kindWrites(partKind(assignment.roleRun)) ? 'readonly'
       : rec.settings.permission === 'readonly' ? DEFAULT_PERMISSION : rec.settings.permission;
     const settings = { ...rec.settings, permission, ...(runner ? { model: runner.model, effort: runner.effort, fast: runner.fast } : {}) };
     // One write: the project, its worktree, and the conversation as copied there. Stopped before it, the session has
     // not moved; after it, it has moved whole, and its next turn resumes the copy in the new folder.
-    await host.workspace.moveToProject(session.id, { projectId: project.id, folderId: source.id, ...(assignment ? { ranBy: assignment.ranBy ?? null } : {}), worktree: made ? { path: made.path, branch: made.branch } : null }, { agentSessionId, settings, ...(assignment ? { roleRun: assignment.roleRun, modelChosen: true } : {}) });
+    await host.workspace.moveToProject(session.id, { projectId: project.id, folderId: source.id, ...(assignment ? { ranBy: assignment.ranBy ?? null } : {}), worktree: made ? { path: made.path, branch: made.branch } : null }, { agentSessionId, settings, ...(assignment ? { roleRun, modelChosen: true } : {}) });
     // The agent is started again from the copy, in the new folder, with its next turn.
     void rec.handle?.close?.().catch(() => undefined);
     rec.handle = null;
@@ -54,7 +57,7 @@ export async function moveToProject(host: BringUpHost, session: Session, rec: Li
     rec.base = made?.base ?? null;
     rec.settings = settings;
     if (assignment) {
-      rec.roleRun = assignment.roleRun;
+      rec.roleRun = roleRun!;
       rec.modelChosen = true;
     }
     host.endRunning(session.id);

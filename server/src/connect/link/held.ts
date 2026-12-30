@@ -17,7 +17,7 @@ import { heldLists, heldPullRequests } from '../../shared/connect-lists.ts';
 import type { ConnectLists } from '../lists.ts';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import type { ChatMessage, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
+import type { ChatMessage, Link, SessionSettings, SessionView, WorkspaceState } from '@kestrel/agent-contract/core';
 import { Refused } from '@kestrel/agent-contract/core';
 import { ASIDE_REFUSAL } from '@kestrel/agent-contract/connect';
 import type { ContextShown, SessionRuntime } from '../../runtime.ts';
@@ -29,7 +29,7 @@ import { projectOfSession } from '@kestrel/agent-contract/projects';
 import { awaitsContinuing, sendOrder } from '@kestrel/agent-contract/sessions';
 import { lacksCardKinds, namesOthers, openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
 import { asOpenCards, HEAD_MARKS_MAX, headKindOf, heldImportOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
-import { headLinkOf, headWorkstreamOf, namedElsewhere } from '@kestrel/agent-contract/delegation';
+import { headLinkOf, headWorkstreamOf, hiddenParentOf, namedElsewhere } from '@kestrel/agent-contract/delegation';
 import type { Workspace } from '../../workspace.ts';
 import { withoutKeyedFollowups } from '../../shared/account-followups.ts';
 import { openRecord, tagOf } from '../account-key.ts';
@@ -101,6 +101,8 @@ export interface HeldSource {
   lists: ConnectLists;
   /** Who took each archived session along: session id -> the top session whose archive took it (shared/archive.ts); none when left out. */
   archivedWith?(): Promise<ReadonlyMap<string, string>>;
+  /** Every link between sessions, also those the state leaves out as one of the two is out of sight; the state's when left out. */
+  everyLink?(): Promise<readonly Link[]>;
   /** The sessions of other computers a workstream's heads name too (`namedElsewhere`); none when left out. */
   childrenElsewhere?(): Promise<ReadonlySet<string>>;
   /** The repository keys of a project (repo-keys.ts), for its sessions' heads; none when left out. */
@@ -118,6 +120,7 @@ export function heldSource(workspace: Workspace, runtime: SessionRuntime, lists:
     lists,
     state: () => workspace.state(),
     archivedWith: () => workspace.archivedWith(),
+    everyLink: () => workspace.everyLink(),
     childrenElsewhere: async () => namedElsewhere(await workspace.elsewhere()),
     async messages(sessionId) {
       const overlay = runtime.overlay(sessionId);
@@ -811,6 +814,7 @@ export class HeldConversations {
   private async entries(state: WorkspaceState, want: readonly SessionView[], published: ReadonlySet<string>, elsewhere: ReadonlySet<string>): Promise<HeldEntries> {
     const workstreams = [...state.workstreams, ...state.archivedWorkstreams];
     const projects = new Map(state.projects.map((p) => [p.id, p.name]));
+    const everyLink = (await this.deps.source.everyLink?.()) ?? state.links;
     const contexts: Record<string, ContextUsage> = {};
     const repos = new Map<string, string[]>();
     for (const id of new Set(want.flatMap((s) => projectOfSession(s) ?? []))) repos.set(id, (await this.deps.source.repos?.(id)) ?? []);
@@ -827,16 +831,17 @@ export class HeldConversations {
         // From the session's row, not the queue's file, which holds no conversation text.
         ...(s.lastReply ? { lastReply: s.lastReply } : {}),
         ...(s.requestRef ? { requestRef: s.requestRef } : {}),
-        ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, workstreams, published, elsewhere), ...this.contextOf(s, contexts) };
+        ...(held?.settings ? { settings: held.settings } : {}), ...this.treeOf(s.id, state, everyLink, workstreams, published, elsewhere), ...this.contextOf(s, contexts) };
     });
     return { sessions, contexts };
   }
 
   /** How a session was started and the workstream it is in, for its head only (issue 83): what another computer draws its tree and workstream from. */
-  private treeOf(sessionId: string, state: WorkspaceState, workstreams: WorkspaceState['workstreams'], published: ReadonlySet<string>, elsewhere: ReadonlySet<string>): { link?: object; workstream?: object } {
+  private treeOf(sessionId: string, state: WorkspaceState, everyLink: readonly Link[], workstreams: WorkspaceState['workstreams'], published: ReadonlySet<string>, elsewhere: ReadonlySet<string>): { link?: object; hiddenParent?: string; workstream?: object } {
     const link = headLinkOf(sessionId, state.links, published);
     const workstream = headWorkstreamOf(sessionId, workstreams, published, elsewhere);
-    return { ...(link ? { link } : {}), ...(workstream ? { workstream } : {}) };
+    const hiddenParent = link ? null : hiddenParentOf(sessionId, everyLink, published);
+    return { ...(link ? { link } : hiddenParent ? { hiddenParent } : {}), ...(workstream ? { workstream } : {}) };
   }
 
   /**
@@ -927,7 +932,7 @@ export class HeldConversations {
   /** The whole list in one record, which the iPhone app reads until it reads heads. */
   private indexContent(desk: { id: string; name: string }, { sessions }: HeldEntries): { content: object; h: string } {
     // The model and mode, the link and the workstream are for the other computers' heads only: the index a phone reads is as it was.
-    const content = { v: 1, kind: 'index', desk, sessions: phoneHeld(sessions).map(({ settings: _settings, link: _link, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, lastReply: _reply, requestRef: _ref, ...entry }) => entry), deliveries: this.q.deliveries };
+    const content = { v: 1, kind: 'index', desk, sessions: phoneHeld(sessions).map(({ settings: _settings, link: _link, hiddenParent: _hiddenParent, workstream: _workstream, marks: _marks, openCards: _cards, pendingInputIds: _inputs, lastReply: _reply, requestRef: _ref, ...entry }) => entry), deliveries: this.q.deliveries };
     return { content, h: hash(JSON.stringify(content)) };
   }
 

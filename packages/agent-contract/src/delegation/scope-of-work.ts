@@ -70,6 +70,9 @@ export interface QueuedPart {
    * preset or not at all (`queuedRouteGone`). Absent: the configured routing, as approved.
    */
   presetId?: string;
+  /** The model and the effort named for it because the user asked for them, by id: it starts on those or not at all. Never with `presetId`. */
+  model?: string;
+  effort?: string;
 }
 
 export interface ScopeProblem {
@@ -142,6 +145,8 @@ function asPart(id: string, value: FieldValue | undefined): QueuedPart | null {
     ...(design ? { design } : {}),
     ...(typeof o.removed === 'number' ? { removed: o.removed } : {}),
     ...(typeof o.presetId === 'string' && o.presetId ? { presetId: o.presetId } : {}),
+    ...(typeof o.model === 'string' && o.model ? { model: o.model } : {}),
+    ...(typeof o.effort === 'string' && o.effort ? { effort: o.effort } : {}),
   };
 }
 

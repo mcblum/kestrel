@@ -33,7 +33,12 @@ import { ARTIFACT_DESCRIPTION_MAX, ARTIFACT_FOLDERS_MAX, ARTIFACT_LIST_PAGE, ART
 import { FACTORIES_OFF, isFactoryTool } from '@kestrel/factories';
 
 const roleField = z.string().max(ROLE_NAME_MAX).optional().describe(`Choose a listed role (design only for visual decisions). Omit \`agent\` when using a role. ${designBriefingText()}`);
-const agentField = z.enum(SELECTABLE_AGENTS as [Agent, ...Agent[]]).optional().describe("Which agent runs it. Defaults to the agent you are.");
+const agentField = z.enum(SELECTABLE_AGENTS as [Agent, ...Agent[]]).optional().describe("Which agent runs it. Defaults to yours.");
+/** What the user asked a session to run on: the same two fields, in the same words, for delegate, spawn and handoff. */
+const askedFields = {
+  model: z.string().optional().describe('If the user asked for a model, pass it exactly as asked, never your own or a cheaper choice. Otherwise omit. If refused, tell the user.'),
+  effort: z.string().optional().describe('The same for a reasoning effort: exactly as the user asked, or omit.'),
+};
 const titleField = z
   .string()
   .optional()
@@ -53,6 +58,11 @@ const needsField = z
   .array(z.enum(ABILITIES))
   .optional()
   .describe('Only what the work cannot run without: xcode for iOS builds, tests and simulators; or the system it is tied to.');
+
+const spawnMachineField = z
+  .string()
+  .optional()
+  .describe('Only when the user or project directs it: a computer from list_projects. Otherwise omit it: it starts here, or with load-based routing on, on the least busy one. If refused, report why; never fall back here.');
 
 const handoffMachineField = z
   .string()
@@ -131,7 +141,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       tool(
         'handoff',
         'The whole task MOVES to another project (or another directory of your project) and you are finished with it: the new session takes it over and you will not hear back. Use it only when the user asks you to hand the task over or move it, or when this conversation as a whole belongs there and nothing is left to tell the user here. If the user expects the result here, keep this conversation and report back. Use delegate for new work in another project and ask_session for follow-ups on an existing delegated branch. Kestrel starts the session there (in its own worktree) with your summary as its first message, and links it to you; a project only another computer of the account has starts it on that computer. Write a self-contained summary: the goal, what you found, what is left, and give the new session a title of a few words. After it succeeds, stop working on this task.',
-        { project, folder, summary: z.string().describe('Everything the new session needs; it sees nothing else of this conversation.'), title: titleField, agent: agentField, machine: handoffMachineField, archive_self: z.boolean().optional().describe('true when this session is in the wrong project altogether and has nothing left to do here: the user is asked whether to hand the task off and archive this session, and on a yes it is archived when this turn ends.') },
+        { project, folder, summary: z.string().describe('Everything the new session needs; it sees nothing else of this conversation.'), title: titleField, agent: agentField, ...askedFields, machine: handoffMachineField, archive_self: z.boolean().optional().describe('true when this session is in the wrong project altogether and has nothing left to do here: the user is asked whether to hand the task off and archive this session, and on a yes it is archived when this turn ends.') },
         (args) => guarded(() => host.handoff(args)),
       ),
       tool(
@@ -142,7 +152,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'delegate',
-        `Start linked sessions and report their results here. Give each a different title. For multiple projects include this one, with a workstream name and objective. Follow up on existing branches via ask_session. Kestrel applies the configured approval and delegation limits. To review a child, send just role "review" and its session id. ${OWN_WORKTREE_USE}`,
+        `Start linked sessions and report their results here. For multiple projects include this one, with a workstream name and objective. Follow up on existing branches via ask_session. Kestrel applies the configured approval and delegation limits. To review a child, send just role "review" and its session id. ${OWN_WORKTREE_USE}`,
         {
           tasks: z
             .array(
@@ -153,6 +163,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
                 title: titleField,
                 brief: z.string().optional().describe('A self-contained brief for that project. Required, except in a review task that names `session`.'),
                 agent: agentField,
+                ...askedFields,
                 role: roleField,
                 machine: machineField,
                 needs: needsField,
@@ -163,7 +174,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
                 session: z
                   .string()
                   .optional()
-                  .describe('Only with role "review", as the call\'s only task: the id of one of YOUR sessions (one you started, or one in a workstream you lead; session_status gives the ids), here or on another computer of the account, whose finished work is to be reviewed. The review starts at once, with no card, in that session\'s worktree, on the computer it runs on and by that computer\'s reviewers, in rounds with it as the author; project and brief may be left out, machine is left out, and you are told once how it ended. Naming this session itself asks the user whether to review your own work, as a review task without session does.'),
+                  .describe('Only with role "review", as the call\'s only task: the id of one of YOUR sessions (one you started, or one in a workstream you lead; see session_status), on any computer of the account. Its finished work is reviewed there at once, with no card, by that computer\'s reviewers, in rounds with it as the author; you are told once how it ended. Leave out project, brief, machine, model and effort. Naming this session itself asks the user whether to review your own work.'),
               }),
             )
             .describe('One entry per session to start: usually one per project.'),
@@ -174,8 +185,8 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'spawn',
-        'Start an UNRELATED new session in a project: a separate task, not part of your own work. It is not linked to you. Give it a short title naming the task. Kestrel asks unless in Auto or Bypass.',
-        { project, folder, title: titleField, brief: z.string().describe('A self-contained brief.'), agent: agentField, role: roleField, machine: machineField, needs: needsField },
+        'Start an UNRELATED new session in a project: not part of your own work. It is not linked to you. Kestrel asks unless in Auto or Bypass.',
+        { project, folder, title: titleField, brief: z.string().describe('A self-contained brief.'), agent: agentField, ...askedFields, role: roleField, machine: spawnMachineField, needs: needsField },
         (args) => guarded(() => host.spawn(args)),
       ),
       tool(

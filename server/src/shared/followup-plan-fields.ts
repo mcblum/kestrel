@@ -23,7 +23,7 @@
 // The last part never holds a `|`, which is how a Kestrel from before plans files a field under its followup
 // (`followupOfField`): it carries these along, sends them on and drops them with the followup, without knowing them.
 // Pure.
-import { PLAN_DOERS, RUN_AUTHORITIES, type RunInstructions, type RunPolicy, type ByHand, type CombineAside, type CombinePart, type FollowupPlan, type PlanBox, type PlanCheck, type PlanCombine, type PlanNeed, type PlanPick, type PlanState, type PlanWork, type TrackOrchestrator } from '@kestrel/agent-contract/core';
+import { PLAN_DOERS, RUN_AUTHORITIES, type RunInstructions, type RunPolicy, type RunSettings, type ByHand, type CombineAside, type CombinePart, type FollowupPlan, type PlanBox, type PlanCheck, type PlanCombine, type PlanNeed, type PlanPick, type PlanState, type PlanWork, type TrackOrchestrator } from '@kestrel/agent-contract/core';
 import { stampSet, type FieldValue, type Fields } from '@kestrel/agent-contract/sidebar';
 import { isSelectableAgent } from '@kestrel/agent-contract/core';
 
@@ -69,13 +69,18 @@ const asWork = (raw: unknown): PlanWork[] => (Array.isArray(raw) ? raw : []).fla
 });
 
 /** A grant is read strictly: a part of it that cannot be read is not granted. */
+function asSettings(o: Record<string, unknown>): RunSettings {
+  const [open, autopilot] = [o.open === true, o.open === true && o.autopilot === true];
+  return { orchestrators: o.orchestrators === 'track' ? 'track' : 'run', combine: o.combine === 'track' ? 'track' : 'repository', review: o.review === true, open, autopilot, merge: autopilot && o.merge === true };
+}
+
 function asPolicy(raw: unknown): RunPolicy | null {
   const o = object(raw);
   if (!o) return null;
-  const [open, autopilot] = [o.open === true, o.open === true && o.autopilot === true];
+  const read = object(o.read);
   const because = Object.fromEntries(Object.entries(object(o.because) ?? {}).filter(([k, v]) => (RUN_AUTHORITIES as readonly string[]).includes(k) && typeof v === 'string')) as RunPolicy['because'];
   return {
-    orchestrators: o.orchestrators === 'track' ? 'track' : 'run', combine: o.combine === 'track' ? 'track' : 'repository', review: o.review === true, open, autopilot, merge: autopilot && o.merge === true,
+    ...asSettings(o), ...(read ? { read: asSettings(read) } : {}), ...(o.configured === true ? { configured: true as const } : {}),
     ...(because && Object.keys(because).length ? { because } : {}), ...(strings(o.notes).length ? { notes: strings(o.notes) } : {}), ...(typeof o.granted === 'number' ? { granted: o.granted } : {}),
   };
 }

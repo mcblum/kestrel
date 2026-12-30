@@ -232,14 +232,14 @@ it('is refused to a session that is no part of a run', async () => {
 });
 
 it('lets a track’s own orchestrator bring together its track and no other', async () => {
-  const { s, id } = await shop(['Schema', 'Notes'], { orchestrators: 'track', combine: 'track' });
-  await start(s, id);
+  const { s, id } = await shop(['Schema', 'Notes', 'Later'], { orchestrators: 'track', combine: 'track' });
+  await start(s, id, ['Schema', 'Notes']);
   const { plan } = await rowOf(s, id);
   const [one, two] = Object.keys(plan!.orchestrators!);
   const lead = plan!.orchestrators![one!]!;
   expect(await call(s, lead.id, { track: two })).toMatchObject({ isError: true, text: expect.stringMatching(/another track/) });
-  // It judges and does none of the work itself.
-  expect(await s.runtime['toolHost'](lead.id).delegate({ tasks: [{ project: 'Shop', brief: 'Do more.' }] }).catch((e: Error) => ({ isError: true, text: e.message }))).toMatchObject({ isError: true, text: expect.stringMatching(/Kestrel starts the work/) });
+  // It judges, and starts no item the plan still holds open.
+  expect(await s.runtime['toolHost'](lead.id).delegate({ tasks: [{ project: 'Shop', brief: 'Later' }] }).catch((e: Error) => ({ isError: true, text: e.message }))).toMatchObject({ isError: true, text: expect.stringMatching(/Kestrel starts the work/) });
   expect((await call(s, lead.id)).isError).toBeUndefined();
   expect(await combines(s, id)).toMatchObject([{ track: one, state: 'offered', parts: [{}] }]);
 });

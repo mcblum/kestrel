@@ -1,7 +1,8 @@
 // The tracks of a plan side by side, each one card: its header, then its boxes in order with what stands between them
 // (docs/designs/kestrel.md, "The plan of a followup's run"). A box is one Listing: its header is the first row, so checkboxes, names, icons and grips share one set of
-// columns, and what stands in a checkbox's place while work runs moves nothing.
-import { useEffect, useRef } from 'react';
+// columns, and what stands in a checkbox's place while work runs moves nothing. A box of one item has no header: the item's
+// row holds what the header would.
+import { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowDown, ArrowUpRight, CalendarDays, ChevronRight, Factory, GripVertical, MessagesSquare, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
 import { ANOTHER_TRACK, boxStand, canTroubleshoot, NEW_TRACK, dayOf, itemStand, itemsToStart, mainStarted, ownItem, startedByItem, startedBySession, startedByWork, trackName, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanStand, type StartedWork } from '@kestrel/factories';
 import { InboxPick } from '../../components/InboxList.tsx';
@@ -12,7 +13,7 @@ import { useFactories } from '../../factories/factoryData.ts';
 import { actionClick, openSession } from '../../route.ts';
 import { useApp } from '../../store.ts';
 import { BoxSettings } from './BoxSettings.tsx';
-import { bridgesOf, itemPlaces, moveInto, moveToTrack, waitsOf, type Moving } from './moves.ts';
+import { bridgesOf, isAlone, itemPlaces, moveInto, moveToTrack, spotOf, waitsOf, type Moving } from './moves.ts';
 import { StandChip, StandDot } from './PlanStand.tsx';
 import { needsId, Said, TroubleshootButton } from './RunNeeds.tsx';
 import { ItemRequest } from './RunResults.tsx';
@@ -142,11 +143,12 @@ function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: Laid
   </li>;
 }
 
-function Item({ p, track, box, item, stand }: { p: TracksProps; track: LaidTrack; box: LaidBox; item: LaidItem; stand: BoxStand }) {
+/** `whole`: the item is all of its step, so its row has the step's mark, and `status`, what the step's header would hold. */
+function Item({ p, track, box, item, stand, whole }: { p: TracksProps; track: LaidTrack; box: LaidBox; item: LaidItem; stand: BoxStand; whole?: { stand: PlanStand; status: ReactNode } }) {
   const { layout } = p.view;
   const started = mainStarted(startedByItem(box, item, p.view.needs.items[item.key]?.session ?? null, useStartedFrom()));
   const expanded = p.opened.has(item.key);
-  const at = itemStand(box, item, stand.stand);
+  const at = whole ? whole.stand : itemStand(box, item, stand.stand);
   const checkbox = p.editing && !item.locked;
   const mark = p.moving.mark?.on === `item:${item.key}` ? p.moving.mark.side : undefined;
   const drop = p.moving.drop((moving, e) => {
@@ -156,8 +158,11 @@ function Item({ p, track, box, item, stand }: { p: TracksProps; track: LaidTrack
     return move && { move, mark: { on: `item:${item.key}`, side: upper ? 'before' : 'after' } };
   });
   const later = item.pick === 'off' && !item.locked;
+  const remove = isGoing(p) && !item.locked && <button type="button" className="icon-button inbox-row-menu" title="Remove from this run…" aria-label={`Remove #${item.number} ${item.text} from this run`} onClick={() => p.remove(item, `${trackName(track)} · ${box.name}`)}><Trash2 aria-hidden /></button>;
+  const doer = whole && <Doer box={box} computers={p.computers} />;
+  const link = !p.editing && started && <StartedIcon started={started} item={`#${item.number} ${item.text}`} {...(whole ? { where: box.by === 'session' ? p.computers.whereOf(box) : null, gone: doer } : {})} />;
   return <>
-    <li className="inbox-row plan-item" data-target={mark} data-later={later || undefined} data-done={item.checked || undefined} {...('item' in (p.moving.dragging ?? {}) ? drop : {})}>
+    <li className={`inbox-row plan-item${whole ? ' plan-whole' : ''}`} data-target={mark} data-later={later || undefined} data-done={item.checked || undefined} {...('item' in (p.moving.dragging ?? {}) && !swaps(p, box) ? drop : {})}>
       {checkbox ? <ListingCheckbox id={item.key} label={`#${item.number} ${item.text}`} checked={item.pick !== 'off'} toggle={p.toggle} /> : <StandDot stand={at} />}
       <button type="button" className="inbox-open" aria-expanded={expanded} data-plan-item={item.key} onClick={() => p.open(item.key, !expanded)}>
         <span className="plan-number">#{item.number}</span>
@@ -166,12 +171,18 @@ function Item({ p, track, box, item, stand }: { p: TracksProps; track: LaidTrack
         {item.date && !item.checked && <span className="inbox-meta"><CalendarDays aria-hidden />{dayWords(item.date)} or later</span>}
         {!p.editing && later && <span className="inbox-meta">For later</span>}
       </button>
+      {whole ? <span className="inbox-status">{!link && doer}{whole.status}{remove}{link}</span> : <>{remove}{link}</>}
       {p.editing && <Grip moving={p.moving} of={{ item: item.key }} name={`#${item.number} ${item.text}`} />}
-      {isGoing(p) && !item.locked && <button type="button" className="icon-button inbox-row-menu" title="Remove from this run…" aria-label={`Remove #${item.number} ${item.text} from this run`} onClick={() => p.remove(item, `${trackName(track)} · ${box.name}`)}><Trash2 aria-hidden /></button>}
-      {!p.editing && started && <StartedIcon started={started} item={`#${item.number} ${item.text}`} />}
     </li>
     {expanded && <ItemDetail p={p} box={box} item={item} />}
   </>;
+}
+
+/** What is dragged and this box are both a single item: they change places, and are put together from the item's own menu. */
+function swaps(p: TracksProps, box: LaidBox): boolean {
+  const { dragging } = p.moving;
+  const from = dragging && 'item' in dragging ? spotOf(p.view.layout, dragging) : null;
+  return from !== null && isAlone(from.box) && isAlone(box);
 }
 
 function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox }) {
@@ -193,7 +204,7 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
   const next = track.boxes[track.boxes.indexOf(box) + 1];
   const mark = p.moving.mark?.on === `box:${box.id}` ? p.moving.mark.side : undefined;
   const drop = p.moving.drop((moving, e) => {
-    if ('item' in moving) {
+    if ('item' in moving && !swaps(p, box)) {
       const move = moveInto(layout, moving, box.id);
       return move && { move, mark: { on: `box:${box.id}`, side: 'in' } };
     }
@@ -202,19 +213,20 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
     return move && { move, mark: { on: `box:${box.id}`, side: upper ? 'before' : 'after' } };
   });
   const close = () => { p.setSettings(null); gear.current?.focus(); };
+  const only = isAlone(box) ? box.items[0] : undefined;
+  const status = <>
+    {chip && <StandChip stand={stand.stand} {...(place ? { open: place.open, openLabel: place.label } : {})} />}
+    {p.editing && <button ref={gear} type="button" className="icon-button inbox-row-menu" aria-expanded={settings} title="Settings" aria-label={`Settings of ${box.name}`} onClick={() => p.setSettings(settings ? null : box.id)}><Settings2 aria-hidden /></button>}
+  </>;
   return <section className="plan-box" aria-label={box.name} data-plan-box={box.id} tabIndex={-1} data-stand={chip ? stand.stand : undefined} data-target={mark} {...drop}>
     {chip && (stand.stand === 'working' || stand.stand === 'needs') && <span className="working-trace" aria-hidden />}
     <Listing layout="list">
-      <li className="inbox-row plan-head">
+      {only ? <Item p={p} track={track} box={box} item={only} stand={own} whole={{ stand: stand.stand, status }} /> : <li className="inbox-row plan-head">
         {p.editing && items.length ? <SelectAll label={`Select ${box.name}`} selection={{ keys: items.map((i) => i.key), state: stateOf(items) }} onChange={p.view.pick} /> : <StandDot stand={stand.stand} />}
         <h3>{box.name}</h3>
-        <span className="inbox-status">
-          <Doer box={box} computers={p.computers} />
-          {chip && <StandChip stand={stand.stand} {...(place ? { open: place.open, openLabel: place.label } : {})} />}
-          {p.editing && <button ref={gear} type="button" className="icon-button inbox-row-menu" aria-expanded={settings} title="Settings" aria-label={`Settings of ${box.name}`} onClick={() => p.setSettings(settings ? null : box.id)}><Settings2 aria-hidden /></button>}
-        </span>
+        <span className="inbox-status"><Doer box={box} computers={p.computers} />{status}</span>
         {p.editing && <Grip moving={p.moving} of={{ box: box.id }} name={box.name} />}
-      </li>
+      </li>}
       {settings && <li className="plan-detail"><BoxSettings view={p.view} box={box} computers={p.computers} move={(to) => p.moving.move({ box: box.id }, to)} done={close} /></li>}
       {chip && (stand.note || failed || stand.stand === 'room') && <li className="plan-detail plan-note" role={failed ? 'status' : undefined}>
         <small>{stand.note ?? (stand.stand === 'room' ? 'It starts by itself when a session is free.' : null)}</small>
@@ -222,7 +234,7 @@ function Box({ p, track, box }: { p: TracksProps; track: LaidTrack; box: LaidBox
           {canTroubleshoot(box.open!, facts) && <TroubleshootButton view={p.view} box={box} />}
           <button type="button" className="secondary-button small" disabled={p.view.busy} onClick={() => void act({ do: 'retry', box: box.id })}>Try again</button></span>}
       </li>}
-      {box.items.map((item) => <Item key={item.key} p={p} track={track} box={box} item={item} stand={own} />)}
+      {!only && box.items.map((item) => <Item key={item.key} p={p} track={track} box={box} item={item} stand={own} />)}
       {isGoing(p) && nothing && <li className="plan-detail plan-note"><small>No code changes · No {p.termsOf(box.project).short} needed</small></li>}
       {asks && <li className="plan-detail plan-note"><small>Waiting for your answer</small><button type="button" className="secondary-button small" onClick={() => showNeeds(box.id)}>Answer</button></li>}
       {yours && <li className="plan-detail plan-note"><small>#{yours.number} is yours to do</small><button type="button" className="secondary-button small" data-plan-done={yours.key} aria-label={`Mark #${yours.number} done`} onClick={() => void p.markDone(yours)}>Mark done</button></li>}

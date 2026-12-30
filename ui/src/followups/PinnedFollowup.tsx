@@ -15,6 +15,7 @@ import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { openSource, pinFollowup } from './actions.ts';
 import { FollowupActions, FollowupItems, FollowupProgress, ProjectName, type ItemMenuOf } from './FollowupCard.tsx';
+import { AddItem } from './AddItem.tsx';
 import { ItemDialog, type ItemAction } from './ItemDialog.tsx';
 
 const blank: FollowupRow = { id: NEW_FOLLOWUP, sessionId: null, turn: '', replyId: null, at: 0,
@@ -26,6 +27,7 @@ export const usePinnedFollowup = (): FollowupRow | null =>
 
 export function PinnedFollowup({ row, width, children }: { row: FollowupRow; width: number; children?: React.ReactNode }) {
   const editing = useApp(s => s.editingFollowup === row.id);
+  const body = useRef<HTMLElement>(null);
   const [action, setAction] = useState<ItemAction | null>(null);
   // One menu per item, from its ··· and a right-click alike (FollowupItems adds Copy text).
   const actionsOf = (item: number): ItemMenuOf => {
@@ -44,13 +46,14 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
     <ResizeEdge width={width} limits={FOLLOWUP_WIDTH} onResize={tabActions.setFollowupWidth} label="Resize followup sidebar" />
     {editing ? <Editor row={row} header={(onClose, busy) => <PinnedHeader editing={row === blank ? "New Followup" : "Edit followup"} onClose={onClose} busy={busy} />} /> : <>
     <PinnedHeader onClose={() => void pinFollowup(null)} />
-    <section className="fu-railbody">
+    <section ref={body} className="fu-railbody">
       <h2 className="rc-title"><FollowupPicker current={row} /></h2>
       <FollowupProgress followup={row} row={row} />
       <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
         menu={actionsOf}
         trailing={(text, menu) => <ItemMenu text={text} menu={menu} />} />
     </section>
+    {!row.followupArchived && <AddItem row={row} list={body} />}
     <footer className="fu-origin">
       {/* The project where the editor has it, and under it the session the list came from. */}
       <div className="fu-origin-lines">

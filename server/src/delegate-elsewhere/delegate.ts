@@ -13,7 +13,7 @@ import type { Arrival, SessionRuntime } from '../runtime.ts';
 import { matchProject } from '../shared/projects.ts';
 import { defaultFolder } from '@kestrel/agent-contract/projects';
 import { childPermission, type PermissionLevel } from '@kestrel/agent-contract/core';
-import { cannotStartOn, cloneOn, doesNotHave, projectOn, remoteMode } from '@kestrel/agent-contract/delegation';
+import { askedRun, cannotStartOn, cloneOn, type AskedRun, doesNotHave, projectOn, remoteMode } from '@kestrel/agent-contract/delegation';
 import { modeOfRole, type WhoDoesWhat } from '@kestrel/agent-contract';
 import { partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type RolePart } from '@kestrel/agent-contract/core';
 import { projectComputers, ELSEWHERE_PROJECTS_MAX, type ComputerRow } from '@kestrel/agent-contract/delegation';
@@ -52,6 +52,9 @@ export interface ElsewhereBrief {
   folder?: string;
   brief: string;
   agent?: string;
+  /** The model and effort the user asked for, by id or name. */
+  model?: string;
+  effort?: string;
   role?: string;
   title?: string;
   machine?: string;
@@ -77,6 +80,8 @@ export interface RemoteTask {
   presetId?: string;
   /** With `model` and no preset: its effort and fast mode, in place of what that computer remembers for the agent. */
   settings?: { effort: string; fast: boolean };
+  /** The model and effort named for it in the call, which that computer checks. */
+  asked?: AskedRun;
   /** The part's role: a built-in role, or one the user added (the account's, so the other computer holds it too); sent by id. */
   role: RolePart | null;
   plan: CallerPlan & { kind: 'base' | 'push' };
@@ -255,7 +260,8 @@ export class ElsewhereDelegation {
         problems.push(ownWorktreeRefusal({ role: role !== null, writes: role !== null && kindWrites(partKind(role)), sameProject, project: found.project.name, plainFolder: false, worktree: true }) ?? 'worktree "own" is for a design or build part in your own project: leave worktree out.');
         continue;
       }
-      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, role, plan, completion: t.completion, wasGuest: role !== null && sameProject, part });
+      const asked = askedRun(t);
+      out.push({ machine: m, project: found.project, projectThere: there, brief, agent, ...(asked ? { asked } : {}), role, plan, completion: t.completion, wasGuest: role !== null && sameProject, part });
     }
     if (problems.length > 0) throw new Refused([...new Set(problems)].join(' '));
     return out;
@@ -272,7 +278,7 @@ export class ElsewhereDelegation {
   /** The approval card's line for a task sent to another computer. */
   line(t: RemoteTask, title: string | null): string {
     const from = t.plan.kind === 'push' ? ` · from \`${t.plan.branch}\`${t.plan.commit ? ' (changed files committed first)' : ''}` : '';
-    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name}${routedWords(t)} · ${t.role ? `${partLabel(t.role)} (as set up there)` : t.agent}${from}\n  ${t.brief}`;
+    return `• ${title ? `${title} · ` : ''}${t.project.name} · on ${t.machine.name}${routedWords(t)} · ${t.role ? `${partLabel(t.role)} (as set up there)` : t.agent}${t.asked?.model ? ` · model ${t.asked.model}` : ''}${t.asked?.effort ? ` · effort ${t.asked.effort}` : ''}${from}\n  ${t.brief}`;
   }
 
   /**
@@ -343,7 +349,7 @@ export class ElsewhereDelegation {
       const joined = await this.ws.delegateElsewhere(callerId, [{ childId: startId, timeoutMinutes, projectId: t.project.id, machine: t.machine, title, project: t.project.name, startedAt: Date.now(), ...(part ? { part } : {}) }], named);
       if (joined.workstream) workstream = { name: joined.workstream.name, created: workstream?.created === true || joined.created };
       const went = await startThere(
-        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, ...(t.folderThere ? { folderId: t.folderThere } : {}), agent: t.agent, ...(t.model ? { model: t.model } : {}), presetId: t.presetId, ...(t.settings ? { settings: t.settings } : {}), role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, ...(assignment?.fromBase && !from ? { fromBase: true as const } : {}), said: this.saidOut(callerId, said) },
+        { timeoutMinutes, machine: t.machine, project: t.project, projectThere: t.projectThere, repos: t.project.away ? (t.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(t.project), startId, title, text: t.brief, ...(t.folderThere ? { folderId: t.folderThere } : {}), agent: t.agent, ...(t.model ? { model: t.model } : {}), presetId: t.presetId, ...(t.settings ? { settings: t.settings } : {}), ...(t.asked ? { asked: t.asked } : {}), role: t.role?.role ?? null, mode: remoteMode(permission, t.machine.name).mode, link, from, ...(assignment?.fromBase && !from ? { fromBase: true as const } : {}), said: this.saidOut(callerId, said) },
         this.startDeps(),
       ).catch(async (error: unknown) => {
         await this.ws.dropChildElsewhere(startId);
@@ -370,7 +376,7 @@ export class ElsewhereDelegation {
     const shown = title ?? titleFrom(task.brief);
     const startId = randomUUID();
     const went = await startThere(
-      { timeoutMinutes: await this.ws.sessionTimeoutMinutes(), machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, role: task.role?.role ?? null, mode: remoteMode(childPermission(await this.rt.permissionOf(callerId)), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
+      { timeoutMinutes: await this.ws.sessionTimeoutMinutes(), machine: task.machine, project: task.project, projectThere: task.projectThere, repos: task.project.away ? (task.project.elsewhere?.repos ?? []) : await this.ws.repos.ofProject(task.project), startId, title: shown, text: task.brief, agent: task.agent, ...(task.asked ? { asked: task.asked } : {}), role: task.role?.role ?? null, mode: remoteMode(childPermission(await this.rt.permissionOf(callerId)), task.machine.name).mode, from: null, said: this.saidOut(callerId, said) },
       this.startDeps(),
     );
     void caller;

@@ -58,7 +58,7 @@ import { Refused } from '@kestrel/agent-contract/core';
 import { FeedHidden } from './feed/feed-hidden.ts';
 import { SeenStore } from './seen.ts';
 import { AccountReplica, MACHINE, machineCards } from './account-replica.ts';
-import { remoteLinks } from '@kestrel/agent-contract/delegation';
+import { hiddenParentLinks, remoteLinks } from '@kestrel/agent-contract/delegation';
 import { archivedOnAccountOf, takenOnAccount, withRemote } from './account-view.ts';
 import { archiveScope, MORE_UNDER_IT } from '@kestrel/navigation';
 import { TIMEOUT_NOTE } from '@kestrel/agent-contract/core';
@@ -1289,6 +1289,22 @@ export class Workspace {
   }
 
   /**
+   * Every delegation link and workstream known here, on any computer of the account. The view alone leaves out a link
+   * that touches a session out of sight (archived, or with its project or group), and with it whatever is under that one.
+   */
+  private async delegationAcross(tx: Persistence, view: WorkspaceState): Promise<{ links: Link[]; workstreams: Pick<Workstream, 'sessionIds'>[] }> {
+    const [sessions, stored, workstreams, heads, record] = await Promise.all([tx.listSessions(), tx.listLinks(), tx.listWorkstreams(), tx.listAccountSessions(), settings.readElsewhere(tx)]);
+    const own = new Set(sessions.map((s) => s.id));
+    const folded = new Set(record.children.filter((c) => c.foldId).map((c) => c.childId));
+    // As `view()`: of a session folded under one here, this computer's record says where it is, not a head that may be older.
+    const said = heads.filter((h) => !folded.has(h.id) && !(h.link?.foldId && own.has(h.link.parentId)));
+    return {
+      links: [...stored, ...parentLinks(record, own), ...childLinks(record), ...view.links, ...remoteLinks(said, own), ...hiddenParentLinks(said, own)],
+      workstreams: [...withChildrenElsewhere(workstreams, record), ...view.workstreams, ...view.archivedWorkstreams, ...heads.flatMap((h) => h.workstream ?? [])],
+    };
+  }
+
+  /**
    * Pin or unpin a session, a project or a group. Pinning one already pinned keeps its place. Unpinning a session
    * unpins the sessions under it too (Matt, 2026-11-28): one with a pin of its own was drawn under its parent's row,
    * and would otherwise stay behind under PINNED as a row by itself.
@@ -1299,10 +1315,14 @@ export class Workspace {
       const removed = await this.db.transaction(async (tx) => {
         let ids = [id];
         if (view) {
-          const links = [...await tx.listLinks(), ...view.links];
-          const workstreams = [...await tx.listWorkstreams(), ...view.workstreams];
-          const members = workstreams.filter((w) => w.sessionIds[0] === id).flatMap((w) => w.sessionIds);
-          ids = [...new Set([id, ...members].flatMap((member) => subtreeIds(member, links)))];
+          const { links, workstreams } = await this.delegationAcross(tx, view);
+          // Grows as it is walked: a part on another computer may lead a workstream of its own there.
+          const under = new Set([id]);
+          for (const each of under) {
+            for (const below of subtreeIds(each, links)) under.add(below);
+            for (const w of workstreams) if (leadOf(w) === each) for (const member of w.sessionIds) under.add(member);
+          }
+          ids = [...under];
         }
         return this.takePinsOff(tx, ids.map((each) => ({ kind, id: each })));
       });
@@ -1855,6 +1875,12 @@ export class Workspace {
       await settings.saveElsewhere(tx, withoutChild(await settings.readElsewhere(tx), childId));
     });
     this.changed();
+  }
+
+  /** Every link of this computer's sessions, also those touching a session out of sight, which `state()` leaves out; with those to parents on other computers. */
+  async everyLink(): Promise<Link[]> {
+    const [sessions, links, record] = await Promise.all([this.db.listSessions(), this.db.listLinks(), this.elsewhere()]);
+    return [...links, ...parentLinks(record, new Set(sessions.map((s) => s.id)))];
   }
 
   /** Delegation across computers, as stored (shared/delegate-elsewhere.ts). */

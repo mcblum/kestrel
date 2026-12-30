@@ -9,7 +9,7 @@ import { Refused } from '@kestrel/agent-contract/core';
 import type { ConnectOpArgs } from '@kestrel/agent-contract/connect';
 import { remoteStartsOff } from './prefs.ts';
 import { agentModels } from './offers.ts';
-import { remoteStartRun, type AgentModels, type RemoteStartPick } from '@kestrel/agent-contract/delegation';
+import { askedRun, namedRun, remoteStartRun, type AgentModels, type RemoteStartPick } from '@kestrel/agent-contract/delegation';
 import { checkClone } from '../project-clone/checks.ts';
 import { cloneStart } from '../project-clone/clone-start.ts';
 import { cloneTargetOf } from '@kestrel/agent-contract/projects';
@@ -62,7 +62,7 @@ export class StartReceiver {
     if (!startId) return this.startOnce(args);
     let first: StartAnswer | null = null;
     // The start id is the session's id here (Option A): the starting device has listed it under that id already.
-    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await (args.link || args.role || args.title !== undefined || args.userSaid ? this.startDelegated(device, args, startId) : this.startOnce(args, startId))).sessionId);
+    const { sessionId } = await this.deps.runtime.remoteStarts.ids.once(startId, async () => (first = await (args.link || args.role || args.title !== undefined || args.userSaid || args.namedModel || args.namedEffort ? this.startDelegated(device, args, startId) : this.startOnce(args, startId))).sessionId);
     return first ?? (await this.answerFor(sessionId));
   }
 
@@ -84,8 +84,11 @@ export class StartReceiver {
     const filled = await this.bookAgentFor(a, role, who, where.projectId);
     const pick: RemoteStartPick = filled?.pick ?? this.delegatedPick(a, role, who);
     const agents = pick.agent !== undefined ? await agentModels(this.deps.runtime, pick.agent) : [];
-    const run = remoteStartRun(pick, who.presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
-    await this.refuseAgentThatCannotRun(run.agent, agents);
+    const usual = remoteStartRun(pick, who.presets, await this.deps.workspace.getUiState(), this.deps.here, agents);
+    await this.refuseAgentThatCannotRun(usual.agent, agents);
+    // What the user asked for, in place of what the role or the agent runs on here.
+    const asked = askedRun({ model: a.namedModel, effort: a.namedEffort });
+    const run = asked ? { agent: usual.agent, permission: usual.permission, ...namedRun(usual.agent, (await agentModels(this.deps.runtime, usual.agent))[0], asked, usual, this.deps.here), modelChosen: true as const } : usual;
     // A project cloned for this start has every branch `origin` has: its worktree is cut from the commit once it arrives.
     const start = !a.from ? undefined : where.clone ? { head: a.from.sha, base: a.from.sha, baseRef: a.from.branch } : await startAt(await this.repoOf(where.projectId, a.folderId), a.from, this.deps.here);
     if (a.link) {
@@ -99,7 +102,7 @@ export class StartReceiver {
       // A role's own opening and, for a Design part, the user's words (shared/design-work.ts) are said here, where the child starts, as for one started here.
       const text = withRoleOpening(role?.kind ?? null, a.text, said);
       const prompt = a.link ? `${startLine(a.link, a.from ?? null)}\n\n${ASSIGNMENT_GUIDANCE}\n\n${text}` : text;
-      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : a.fromBase ? { fromBase: true as const } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: role?.kind === 'design' } } : {}), ...(role ? { roleRun: { ...partOf(role), brief: a.text, tried: pick.presetId ? [pick.presetId] : [], ...(filled ? { agent: filled.ranBy } : {}) } } : {}), ...(filled ? { ranBy: filled.ranBy } : {}) });
+      const session = await this.deps.runtime.start({ ...run, dispatchedTimeoutMinutes: a.timeoutMinutes, id, projectId: where.projectId, folderId: where.clone ? null : (a.folderId ?? null), prompt, byUser: false, ...(a.title ? { title: a.title } : {}), ...(start ? { start } : a.fromBase ? { fromBase: true as const } : {}), ...(where.clone ? { clone: where.clone } : {}), ...(said ? { userSaid: { said, show: role?.kind === 'design' } } : {}), ...(role ? { roleRun: { ...partOf(role), brief: a.text, tried: pick.presetId && !asked ? [pick.presetId] : [], ...(filled ? { agent: filled.ranBy } : {}) } } : {}), ...(filled ? { ranBy: filled.ranBy } : {}) });
       return { sessionId: session.id, title: session.title, agent: session.agent, note: session.note };
     } catch (error) {
       for (const p of pictures) this.deps.runtime.attachments.removeFile(id, p.id);

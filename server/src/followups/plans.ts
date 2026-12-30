@@ -8,8 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { EMPTY_PLAN, Refused, RUN_AUTHORITIES, statusOf, type Followup, type FollowupPlan, type RunInstructions, type SessionView } from '@kestrel/agent-contract/core';
 import type { ToolResult } from '@kestrel/agent-contract';
-import { asPlanAsk, changeRun, DEFAULT_POLICY, isRunning, itemsToPlan, planFromProposal, planSessionOf, policyFromReview, reviewContext, runInstructions, dayOf, type FollowupRow, type PlanAsk, type PlanFacts, type PlanSession, type PlanSessionOf, type RunChange, type RunState } from '@kestrel/factories';
-import { usualRunInstructions } from './run-instructions.ts';
+import { asPlanAsk, changeRun, DEFAULT_POLICY, isRunning, itemsToPlan, planFromProposal, planSessionOf, keptSettings, policyFromReview, proposedPolicy, settingsOf, reviewContext, runInstructions, dayOf, type FollowupRow, type PlanAsk, type PlanFacts, type PlanSession, type PlanSessionOf, type RunChange, type RunState } from '@kestrel/factories';
+import { usualRunInstructions, usualRunSettings } from './run-instructions.ts';
 import { Runner } from '../background/runner.ts';
 import type { SessionRuntime } from '../runtime.ts';
 import type { Workspace } from '../workspace.ts';
@@ -22,13 +22,31 @@ export const NOTHING_TO_RUN = 'There are no unchecked, unassigned items.';
 export const PLAN_NOT_ASKED = 'followup_plan is only for a session Kestrel started to review a followup’s list.';
 export const PLAN_WITH_USER = 'The user has the plan now and changes it on its page. Do not send another. Kestrel starts the work once they confirm it.';
 export const PLAN_CANCELLED = 'The user cancelled this review. Do nothing more for it and end your turn.';
-export const PLAN_STARTS_ITS_OWN = 'Kestrel starts the work of this plan itself, once the user confirms it. Do not delegate it. When the user wants something changed or tried again, they do it on the plan’s page.';
+export const PLAN_STARTS_ITS_OWN = 'Kestrel starts the work of this plan itself, once the user confirms it. Do not delegate or spawn it. When the user wants something changed or tried again, they do it on the plan’s page. Once the plan is confirmed, work that is not on it can be delegated.';
 export const REVIEW_NO_PLAN = 'The agent finished without proposing a plan. Open its session to see what it said.';
 export const REVIEW_DID_NOT_START = 'The review did not start. Try again.';
 
 export const LIST_IS_FULL = 'This list is as long as a followup can be. Finish or remove some items first.';
 
 const SETTLE_MS = 100;
+
+/** Whether these words name a key whole: `n1` is not in `n10`. */
+function namesKey(words: string | undefined, key: string): boolean {
+  return words !== undefined && words.split(/[^\w-]+/).includes(key);
+}
+
+/**
+ * Why the orchestrator of a planned run may not delegate these tasks; null when it may. Until the plan is confirmed it
+ * starts nothing, and an open item, named by its key or its words, is the plan's to start. Other work is an ordinary
+ * child: refused too, it would be started with `spawn`, which has no parent and reports to nobody.
+ */
+export function planHolds(row: Pick<FollowupRow, 'plan' | 'items'>, tasks: readonly { title?: string; brief?: string }[]): string | null {
+  if (row.plan?.state !== 'ready' || !isRunning(row.plan)) return PLAN_STARTS_ITS_OWN;
+  const open = row.items.filter((item) => !item.checked);
+  const isItem = ({ title, brief }: { title?: string; brief?: string }): boolean =>
+    open.some((item) => [title, brief].some((words) => (item.key !== undefined && namesKey(words, item.key)) || words?.trim() === item.text.trim()));
+  return tasks.some(isItem) ? PLAN_STARTS_ITS_OWN : null;
+}
 
 /** Every session of the account as a plan reads it, archived ones too. */
 export async function planSessions(workspace: Pick<Workspace, 'view'>): Promise<PlanSessionOf> {
@@ -98,7 +116,7 @@ export class FollowupPlans {
         if (!current || current.state === 'ready') throw new Refused(PLAN_WITH_USER);
       };
       wanted(row.plan ?? null);
-      const [world, facts, chosen] = await Promise.all([planWorld(this.runtime, this.workspace, row), this.facts(row), this.runs.chosenFor(sessionId)]);
+      const [world, facts, chosen, usual] = await Promise.all([planWorld(this.runtime, this.workspace, row), this.facts(row), this.runs.chosenFor(sessionId), usualRunSettings(this.workspace.settings)]);
       const made = (followup: Followup): FollowupPlan => planFromProposal(raw, followup, world.places, { ...facts, mint: randomUUID });
       // Asked before the write, which waits for nothing: the other computers are asked what they take now.
       const computers = row.plan?.computers ?? (chosen === undefined ? await planComputers(this.runtime, world, made(row)) : [chosen ?? world.me?.id ?? []].flat());
@@ -107,7 +125,7 @@ export class FollowupPlans {
         const next = made(followup);
         checkPlaces(next, world);
         // What the user asked of the run is read from the plan as it was started, never from what the agent hands in.
-        return { ...next, ...(current?.instructions ? { instructions: current.instructions } : {}), policy: current?.instructions ? policyFromReview(raw.policy, current.instructions) : DEFAULT_POLICY, ...(computers?.length ? { computers } : {}) };
+        return { ...next, ...(current?.instructions ? { instructions: current.instructions } : {}), policy: current?.instructions ? proposedPolicy(policyFromReview(raw.policy, current.instructions), current.policy?.configured ? settingsOf(current.policy) : usual) : DEFAULT_POLICY, ...(computers?.length ? { computers } : {}) };
       });
       const boxes = Object.keys(plan!.boxes).length;
       const notes = plan!.policy?.notes?.length ? ` About the run: ${plan!.policy.notes.join(' ')}` : '';
@@ -213,7 +231,7 @@ export class FollowupPlans {
       const brief = await this.brief(row, instructions);
       await this.lists.plan(row.id, (plan) => {
         if (plan && isRunning(plan)) throw new Refused('Work of this plan has started, so it is not reviewed again. Change the plan instead.');
-        return { ...EMPTY_PLAN, at: Date.now(), instructions, ...(plan?.computers ? { computers: plan.computers } : {}) };
+        return { ...EMPTY_PLAN, at: Date.now(), instructions, ...keptSettings(plan), ...(plan?.computers ? { computers: plan.computers } : {}) };
       });
       await this.runs.reviewIn(row, brief).catch(async (error: unknown) => {
         await this.failed(row.id, error instanceof Refused ? error.message : REVIEW_DID_NOT_START);

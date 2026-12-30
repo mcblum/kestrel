@@ -45,6 +45,12 @@ describe('toOptions', () => {
       { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
     ]);
   });
+
+  it('offers no effort level the SDK cannot be given, so one is refused rather than left out of the start', () => {
+    const [, opus] = toOptions([{ value: 'default', displayName: 'Default' }, { value: 'opus', displayName: 'Opus 5', supportsEffort: true, supportedEffortLevels: ['low', 'beyond' as 'max', 'high'] }]);
+    expect(opus!.efforts).toEqual(['low', 'high']);
+    expect(baseOptions({ ...opts, model: 'opus', effort: 'beyond' })).not.toHaveProperty('effort');
+  });
 });
 
 describe('context usage', () => {

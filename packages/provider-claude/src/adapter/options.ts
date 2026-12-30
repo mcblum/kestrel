@@ -35,7 +35,8 @@ export function settingSourcesFor(setup: StartOptions['setup']): NonNullable<Opt
   return setup.inProject ? ['user', 'project', 'local'] : ['user'];
 }
 
-const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'] satisfies EffortLevel[];
+/** The levels the SDK takes; the model list offers no other (models.ts), so none that is offered is left out here. */
+export const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'] satisfies EffortLevel[];
 
 /**
  * Effort and fast mode as the SDK takes them: `effort` is a query option; fast mode is the

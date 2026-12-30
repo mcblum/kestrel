@@ -61,11 +61,13 @@
 /* The stroke that sets a box's name apart from its items: whole, where the lines between them are faint. */
 .kestrel .plan-box .plan-head { border-bottom: 1px solid var(--s-line); }
 .kestrel .plan-head h3 { margin: 0; padding: var(--inbox-open-padding); min-width: 0; font-size: 13px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; }
-.kestrel .plan-head .inbox-status { flex-direction: row; align-items: center; max-width: none; gap: 4px; }
+/* A box of one item is that item's row, with what a header would hold at its end. */
+.kestrel :is(.plan-head, .plan-whole) .inbox-status { flex-direction: row; align-items: center; max-width: none; gap: 4px; }
 /* Without a grip a row's last cells are the status's or the item's. */
-.kestrel .plan-head > .inbox-status:last-child { grid-column: 3 / -1; }
+.kestrel :is(.plan-head, .plan-whole) > .inbox-status:last-child { grid-column: 3 / -1; }
 .kestrel .plan-item > .inbox-open { grid-column: 2 / 4; }
 .kestrel .plan-item > .inbox-open:last-child { grid-column: 2 / -1; }
+.kestrel .plan-whole > .inbox-open { grid-column: 2; }
 .kestrel .plan-doer { display: grid; place-items: center; width: 24px; height: 28px; color: var(--s-muted); }
 .kestrel .plan-doer svg { width: 15px; height: 15px; }
 .kestrel .plan-grip { cursor: grab; }

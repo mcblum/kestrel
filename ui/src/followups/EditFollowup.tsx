@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
-import { FOLLOWUP_DESCRIPTION_MAX, type FollowupRow } from '@kestrel/factories';
+import { FOLLOWUP_DESCRIPTION_MAX, FOLLOWUP_ITEM_MAX, type FollowupRow } from '@kestrel/factories';
 import { messageFor, NEW_FOLLOWUP, setEditingFollowup, useApp } from '../store.ts';
 import { useHereProjects } from '../awayProjects.ts';
 import { ProjectPicker } from '../components/ProjectPicker.tsx';
@@ -146,7 +146,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
       trailing={() => <span className="fu-menu-space" aria-hidden />}
       editing={{
         check: (index, checked) => setItems(items.map((item, i) => i === index ? { ...item, checked } : item)),
-        text: index => <textarea data-slot={items[index]!.slot} rows={1} aria-label={`Todo ${index + 1}`} maxLength={500}
+        text: index => <textarea data-slot={items[index]!.slot} rows={1} aria-label={`Todo ${index + 1}`} maxLength={FOLLOWUP_ITEM_MAX}
           value={items[index]!.text} placeholder="New todo"
           onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
           onKeyDown={e => keys(e, index)} />,

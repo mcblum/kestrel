@@ -438,7 +438,10 @@ export interface CarriedSaid {
  * brief as its first message. Failure is returned, not thrown, so the caller's tool can tell its
  * agent plainly.
  */
-export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: Pick<SessionSettings, 'effort' | 'fast'> = {}, hosted?: Hosted, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
+/** A child's effort and fast mode. `named`: its caller named its model or effort because the user asked for it, so Kestrel never moves it off them. */
+export type ChildSpeed = Pick<SessionSettings, 'effort' | 'fast'> & { named?: true };
+
+export async function launchChild(host: BringUpHost, child: Session, project: Project | null, source: ProjectFolder | null, prompt: string, origin: ChildOrigin, model: string, parentPermission: PermissionLevel | undefined, speed: ChildSpeed = {}, hosted?: Hosted, roleRun: RoleRun | null = null, spawnedBy: string | null = null, carried: CarriedSaid | null = null, parentCompletion?: import('@kestrel/agent-contract').CompletionMode, start?: WorktreeStart): Promise<{ ok: true } | { ok: false; reason: string }> {
   // `start`: where its worktree begins when that is not the project's HEAD (a part in a worktree of its own: shared/own-worktree.ts).
   // `spawnedBy`: the session that spawned it (no link says so), for whether it inherits leaving the sandbox (issue 74).
   // `speed`: the effort and fast mode of the role's preset, when the child was started for a role (shared/who-does-what.ts).
@@ -446,7 +449,7 @@ export async function launchChild(host: BringUpHost, child: Session, project: Pr
   // The user's words its starter had (shared/user-said.ts), their images copied to it as they are.
   const userSaid = carried ? keepingImages(carried.said, host.attachments.copy(carried.from, child.id, saidImages(carried.said))) : null;
   const attachments = carried?.show ? saidImages(userSaid) : [];
-  const rec = newRecord({ settings, spawned: origin === 'spawn', spawnedBy: origin === 'spawn' ? spawnedBy : null, guest: hosted?.guest ?? null, roleRun, userSaid }, null);
+  const rec = newRecord({ settings, spawned: origin === 'spawn', spawnedBy: origin === 'spawn' ? spawnedBy : null, guest: hosted?.guest ?? null, roleRun, userSaid, modelChosen: speed.named === true }, null);
   rec.timeoutMinutes = await host.workspace.sessionTimeoutMinutes();
   rec.parentCompletion = parentCompletion;
   host.records.set(child.id, rec);

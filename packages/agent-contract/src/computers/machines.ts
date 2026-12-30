@@ -104,6 +104,8 @@ export interface AccountHead {
   settings?: SessionSettings;
   /** The session that started it and how, when that session's head is published too (issue 83). Absent from an older machine's head. */
   link?: HeadLink;
+  /** The session that delegated to it, when `link` is absent because one of the two is out of sight there (`hiddenParentOf`). */
+  hiddenParent?: string;
   /** The workstream it is in, as its machine holds it (shared/account-workstreams.ts). */
   workstream?: HeadWorkstream;
 }
@@ -274,10 +276,10 @@ function marksOf(raw: unknown, chunks: number): Pick<AccountHead, 'marks'> {
   return { marks: raw as string[] };
 }
 
-function linkAndWorkstream(r: Record<string, unknown>): Pick<AccountHead, 'link' | 'workstream'> {
+function linkAndWorkstream(r: Record<string, unknown>): Pick<AccountHead, 'link' | 'hiddenParent' | 'workstream'> {
   const link = asHeadLink(r.link);
   const workstream = asHeadWorkstream(r.workstream);
-  return { ...(link ? { link } : {}), ...(workstream ? { workstream } : {}) };
+  return { ...(link ? { link } : headId(r.hiddenParent) ? { hiddenParent: r.hiddenParent } : {}), ...(workstream ? { workstream } : {}) };
 }
 
 /** A sidebar's mark as another machine sent it, each part within what a sidebar of this one may hold; or null. */

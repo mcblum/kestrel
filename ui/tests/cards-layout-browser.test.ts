@@ -400,6 +400,46 @@ for (const theme of ['light', 'dark']) test(`Followups shares a draggable split 
   }
 });
 
+for (const theme of ['light', 'dark']) test(`an item is added to the sidebar's followup without the editor (${theme})`, { skip }, async () => {
+  const tab = await browser!.newPage({ viewport: { width: 1280, height: 640 } });
+  try {
+    await tab.goto(`${origin}/design/scope-of-work/pane-built.html?followups&theme=${theme}`);
+    const column = tab.locator('.fu-pinned');
+    const input = column.getByRole('textbox', { name: 'Add an item' });
+    const items = column.locator('.fu-item-text');
+    const top = async () => (await input.boundingBox()).y;
+    await input.waitFor();
+    const resting = await top();
+    // Enter adds each at the end, and the line is ready for the next, in place while the list grows past its space.
+    for (let i = 1; i <= 12; i++) {
+      await input.pressSequentially(`Added ${i}`);
+      await tab.keyboard.press('Enter');
+      await column.getByText(`Added ${i}`, { exact: true }).waitFor();
+      assert.equal(await input.inputValue(), '');
+    }
+    assert.equal(await items.last().innerText(), 'Added 12');
+    assert.equal(await column.locator('.fu-count').first().innerText(), '0 of 15 complete');
+    assert.equal(await top(), resting);
+    const last = await items.last().boundingBox();
+    assert.ok(last.y + last.height <= resting, 'the new item is scrolled into view');
+    // The + stands under the checkboxes and the words under the items' words.
+    assert.ok(Math.abs((await input.boundingBox()).x - last.x) <= 1);
+    // Empty adds nothing. Refused words come back, and stay after a reload.
+    await input.fill('   ');
+    await input.press('Enter');
+    assert.equal(await items.count(), 15);
+    await input.fill('Refuse this');
+    await column.getByRole('button', { name: 'Add', exact: true }).click();
+    await tab.getByText('Restore this followup before editing it.').waitFor();
+    assert.equal(await input.inputValue(), 'Refuse this');
+    await tab.reload();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), 'Refuse this');
+  } finally {
+    await tab.close();
+  }
+});
+
 for (const view of VIEWS) {
   for (const theme of ['light', 'dark']) {
     for (const width of WIDTHS) {

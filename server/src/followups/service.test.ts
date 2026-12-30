@@ -271,6 +271,19 @@ describe('FollowupsService', () => {
     expect(view.rows[0]).toMatchObject({ replyId: 'r1', items: [{ checked: true }, { checked: false }] });
   });
 
+  it('puts items added one after another at the end in that order, over a list the window has not seen since', async () => {
+    const { service, save } = setup();
+    await save({ sessionId: 's1', turn: 'turn', replyId: 'r1', followup: merge });
+    const id = followupId('s1', 'turn');
+    for (const addItem of [' First ', 'Second']) await service.patch({ id }, { addItem }, false);
+    const row = (await service.view()).rows.find((r) => r.id === id)!;
+    expect(row.items.map((i) => i.text)).toEqual(['Merge the schema migration', 'Merge the server changes', 'First', 'Second']);
+    expect(new Set(row.items.map((i) => i.key)).size).toBe(4);
+    await expect(service.patch({ id }, { addItem: ' ' }, false)).rejects.toThrow('Each item needs');
+    await service.patch({ id }, { followupArchived: true }, false);
+    await expect(service.patch({ id }, { addItem: 'Third' }, false)).rejects.toThrow('Restore this followup');
+  });
+
   it('keeps launch links and context on the same item across an edit and reload', async () => {
     const { deps, save } = setup();
     const original = { ...merge, items: [{ ...merge.items[0]!, context: 'Wait for CI before editing release.yml.' }, merge.items[1]!] };

@@ -401,7 +401,7 @@ export interface KestrelToolHost {
   /** Register a folder the agent found on disk as a project, after the user approves. */
   addProject(args: { path: string; name?: string }): Promise<ToolResult>;
   /** The caller is finished with this work and all of it belongs in another project: start a linked session there and stop here. It does not report back. */
-  handoff(args: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult>;
+  handoff(args: { project: string; folder?: string; summary: string; agent?: string; model?: string; effort?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult>;
   /** A session with no project moves itself into one, keeping its conversation, after the user approves. */
   moveToProject(args: { project: string; folder?: string; reason?: string }): Promise<ToolResult>;
   /** `start`: the user asked in a message they typed since the card was offered to start the waiting workflow. */
@@ -409,9 +409,9 @@ export interface KestrelToolHost {
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */
   startReview(args: { pull_request: string }): Promise<ToolResult>;
   /** Work for one or more sessions of their own, which report back: one child session each; the caller stays as the orchestrator. `name` and `objective` describe the workstream a split across projects makes. A review task's `session` names one of the caller's own sessions, here or on another computer, whose work is reviewed, at once (issues 140, 141). */
-  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; role?: string; title?: string; machine?: string; needs?: import('../computers/abilities.ts').Ability[]; session?: string; worktree?: string; completion?: import('./turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
+  delegate(args: { tasks: { project?: string; folder?: string; brief?: string; agent?: string; model?: string; effort?: string; role?: string; title?: string; machine?: string; needs?: import('../computers/abilities.ts').Ability[]; session?: string; worktree?: string; completion?: import('./turn-reports.ts').CompletionMode }[]; name?: string; objective?: string }): Promise<ToolResult>;
   /** An unrelated new task in a project. No link. */
-  spawn(args: { project: string; folder?: string; brief: string; agent?: string; role?: string; title?: string; machine?: string; needs?: import('../computers/abilities.ts').Ability[] }): Promise<ToolResult>;
+  spawn(args: { project: string; folder?: string; brief: string; agent?: string; model?: string; effort?: string; role?: string; title?: string; machine?: string; needs?: import('../computers/abilities.ts').Ability[] }): Promise<ToolResult>;
   /** Send work to a session that already exists (the one whose worktree needs the change); the caller is told when it finishes its turn. */
   askSession(args: { session: string; message: string; completion?: import('./turn-reports.ts').CompletionMode }): Promise<ToolResult>;
   /** A note for a session of the same workstream, or one linked to this one: information for the turn it is on (shared/notes.ts). */

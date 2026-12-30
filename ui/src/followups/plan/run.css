@@ -116,6 +116,12 @@
 .kestrel .run-policy dd[data-authority] > span { font-weight: 600; }
 .kestrel .run-policy dd > .form-control { width: 100%; max-width: 420px; height: 30px; font-size: 12px; }
 .kestrel .run-policy dl[data-changing] dt { line-height: 30px; }
+.kestrel .run-policy .run-differs { color: var(--s-ink); font-weight: 500; }
+.kestrel .run-policy .run-default { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; }
+.kestrel .run-default small { display: block; }
+/* The whole of the instructions, however long: past a few lines they scroll. */
+.kestrel .plan-panel .run-words { max-height: 180px; overflow-y: auto; margin-top: 6px; color: var(--s-ink); line-height: 1.55; white-space: pre-wrap; }
+.kestrel .run-words:focus-visible { outline: 2px solid var(--s-ink); outline-offset: 2px; }
 .kestrel .run-notes { margin: 12px 0 0; padding-inline-start: 18px; font-size: 12px; overflow-wrap: anywhere; }
 .kestrel .run-notes li + li { margin-top: 4px; }
 .kestrel .run-grant { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; }
@@ -126,7 +132,7 @@
 
 /* The pages where a run's instructions are written. */
 .kestrel .run-text textarea.form-control { width: 100%; max-width: none; height: auto; box-sizing: border-box; padding-block: 9px; resize: vertical; line-height: 1.55; font-weight: 400; }
-.kestrel .run-text .page-section > p, .kestrel .run-words > p { margin: 0; color: var(--s-muted); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kestrel .run-text .page-section > p { margin: 0; color: var(--s-muted); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* In Settings the built-in text belongs to the row above it, not to a setting of its own. */
 .kestrel .run-text-setting { display: grid; gap: 12px; }
 .kestrel .run-text-setting .page-section .page-section-header > h2 { font-size: 12px; font-weight: 500; }

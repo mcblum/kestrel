@@ -200,10 +200,11 @@ export interface ConnectOpArgs {
    * `startId`), `from` (the branch and exact commit on `origin` its worktree starts at), `role` (by id, a built-in role or one the
    * user added, the account's on every computer; resolved by that computer's agents and Who does what, both the account's, unless the caller supplies the preset the user picked), `title`, and `userSaid` (the user's own words its starter had, shared/user-said.ts,
    * each line with a key shape left out before it left; with it, `draftId` and `attachments` are their pictures, in
-   * order). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
+   * order), and `namedModel` and `namedEffort` (what the user asked for this session, by id or by name, in place of what the role or
+   * the agent would run on; checked there, and refused by a computer from before them). A phone's start never carries them (`DELEGATE_FROM_PHONE`).
    */
   'project.stash': { projectId: string; folderId: string; revision: string };
-  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; effort?: string; fast?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; fromBase?: boolean; role?: string; title?: string; userSaid?: WireUserSaid };
+  'session.start': { localWork?: 'ask' | { revision: string; local: boolean }; timeoutMinutes?: number; projectId?: string; folderId?: string; presetId?: string; agent?: Agent; model?: string; modelPicked?: boolean; effort?: string; fast?: boolean; mode?: 'ask' | 'auto'; text: string; draftId?: string; attachments?: string[]; startId?: string; base?: string; link?: ElsewhereLink; from?: ElsewhereFrom; fromBase?: boolean; role?: string; namedModel?: string; namedEffort?: string; title?: string; userSaid?: WireUserSaid };
   /** What `session.start` may pick from here: this computer's switch, its agents and presets, and what its New session box starts with. */
   'session.startChoices': Record<string, never>;
   /** What "/" offers in a New session box aimed at this computer: its agent's commands, in its project and folder (by its own ids). */
@@ -1020,7 +1021,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
     mapsTo: 'POST /api/sessions (A8: this computer\'s switch, never Bypass)',
     // `userSaid`: the user's own words a session started by another session is given (shared/user-said.ts, issue 145);
     // with it, the draft's pictures are theirs, in order, not the first message's.
-    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'effort', 'fast', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'fromBase', 'role', 'title', 'userSaid', 'timeoutMinutes'],
+    fields: ['projectId', 'folderId', 'presetId', 'agent', 'model', 'modelPicked', 'effort', 'fast', 'mode', 'text', 'draftId', 'attachments', 'startId', 'base', 'localWork', 'link', 'from', 'fromBase', 'role', 'namedModel', 'namedEffort', 'title', 'userSaid', 'timeoutMinutes'],
     check: (a) => {
       if (a.mode === 'bypass') return fail(BYPASS_FROM_ELSEWHERE);
       if (a.presetId !== undefined && (a.agent !== undefined || a.model !== undefined)) return fail('Give a preset or an agent, not both.');
@@ -1031,6 +1032,7 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
       // A spawn on another computer carries a role and a title without a link; a branch and commit go only with one.
       if (a.from !== undefined && a.link === undefined) return fail('from goes with link: it is a delegated start\'s.');
       if (a.fromBase !== undefined && (a.link === undefined || a.from !== undefined)) return fail('fromBase goes with link, and without from: it says where a delegated start begins.');
+      if ((a.namedModel !== undefined || a.namedEffort !== undefined) && (a.startId === undefined || a.presetId !== undefined || a.model !== undefined)) return fail('namedModel and namedEffort go with startId, and without presetId or model: they are a start by another session\'s.');
       if (a.role !== undefined && a.presetId !== undefined && a.link === undefined) return fail('A role with an explicit preset needs a delegation link.');
       if (a.userSaid !== undefined && a.startId === undefined) return fail('userSaid goes with startId: it is a start by another session\'s.');
       const said = a.userSaid === undefined ? undefined : checkWireSaid(a.userSaid);
@@ -1044,6 +1046,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
         fromBase: optional(a, 'fromBase', flag),
         // By id: a built-in role, or one the user added, which every computer of the account holds the same (shared/account-agents.ts).
         role: optional(a, 'role', id),
+        namedModel: optional(a, 'namedModel', modelId),
+        namedEffort: optional(a, 'namedEffort', text(40)),
         title: optional(a, 'title', text(200)),
         projectId: optional(a, 'projectId', id),
         folderId: optional(a, 'folderId', id),
@@ -1772,7 +1776,7 @@ export function checkRequest(raw: unknown): Checked<ConnectRequest> {
 }
 
 /** The fields of `session.start` only a computer of the keyring may send: a delegated start's. */
-const DELEGATED_FIELDS = ['localWork', 'link', 'from', 'fromBase', 'role', 'title', 'userSaid'];
+const DELEGATED_FIELDS = ['localWork', 'link', 'from', 'fromBase', 'role', 'namedModel', 'namedEffort', 'title', 'userSaid'];
 /**
  * The fields only a computer of the keyring may send: one session acting on another (`stop_session`,
  * `compact_session`). A phone asks these as the user, with none of them.

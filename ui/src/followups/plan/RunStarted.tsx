@@ -1,6 +1,6 @@
 // The links from a run's step or item to what it started (@kestrel/factories followup-run-started.ts), each with the
 // icon of its kind: a session, a workstream, a workflow run, or a request at a factory.
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ArrowUpRight, Factory, MessagesSquare, Waypoints, Workflow, type LucideIcon } from 'lucide-react';
 import type { StartedFrom, StartedWork } from '@kestrel/factories';
 import { actionClick, openSession, openView } from '../../route.ts';
@@ -39,11 +39,12 @@ function useStartedName(started: StartedWork): string | null {
 }
 
 /** At the end of an item's row: the icon alone, its name in the tooltip. */
-export function StartedIcon({ started, item }: { started: StartedWork; item: string }) {
+/** `where`: the computer, for the tooltip. `gone`: what stands there when what was started is no longer known. */
+export function StartedIcon({ started, item, where, gone = null }: { started: StartedWork; item: string; where?: string | null; gone?: ReactNode }) {
   const name = useStartedName(started);
-  if (name === null) return null;
+  if (name === null) return gone;
   const { Icon, words } = KINDS[started.kind];
-  return <button type="button" className="icon-button inbox-row-menu" title={started.kind === 'request' ? 'Open the factory request' : `Open the ${words} “${name}”`} aria-label={`${openStartedLabel(started)}, ${item}`} data-started={started.kind}
+  return <button type="button" className="icon-button inbox-row-menu" title={[started.kind === 'request' ? 'Open the factory request' : `Open the ${words} “${name}”`, where].filter(Boolean).join(' · ')} aria-label={`${openStartedLabel(started)}, ${item}`} data-started={started.kind}
     {...actionClick((newTab) => openStarted(started, newTab))}><Icon aria-hidden /></button>;
 }
 

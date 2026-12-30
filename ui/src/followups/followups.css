@@ -100,14 +100,21 @@
 .kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
 .kestrel .fu-origin { flex: none; }
+/* Adds an item without the editor (AddItem.tsx): its + and words stand where an item's checkbox and text do. */
+.kestrel .fu-add { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 16px; border-top: 1px solid var(--s-line); }
+.kestrel .fu-add > svg { flex: none; width: 13px; height: 24px; color: var(--s-muted); }
+.kestrel .fu-add textarea { flex: 1; box-sizing: border-box; min-width: 0; min-height: 24px; max-height: calc(5lh + 4px); margin: 0; padding: 2px 0; border: 0; outline: 0; box-shadow: none; background: transparent; color: var(--s-ink); font: inherit; field-sizing: content; resize: none; overflow-y: auto; }
+.kestrel .fu-add textarea::placeholder { color: var(--s-muted); }
+/* The button is taller than a line: its margin keeps the row from growing when it appears. */
+.kestrel .fu-add .secondary-button { flex: none; margin-block: -4px; }
 /* The column's foot: the project, then the session the list came from, each on one line that ends in an ellipsis. */
 .kestrel .fu-origin-lines { display: grid; justify-items: start; min-width: 0; }
 .kestrel .fu-origin-lines > .fu-source { min-width: 0; max-width: 100%; }
 .kestrel .fu-origin-lines svg { flex: none; }
 .kestrel .fu-origin-project { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--s-ink); }
 .kestrel .fu-edit-footer .fu-origin-project { margin-inline-end: auto; }
-/* At the bottom of the window, its Edit button and menu stay clear of a toast (app.css), so several can be archived in a row. */
-.kestrel .fu-pinned:not(:has(> .fu-split-lower)) > .fu-origin { anchor-name: --followup-foot; }
+/* At the bottom of the window, the line that adds an item, its Edit button and menu stay clear of a toast (app.css), so several can be archived in a row. */
+.kestrel .fu-pinned:not(:has(> .fu-split-lower)) > :is(.fu-add, .fu-origin:not(.fu-add + *)) { anchor-name: --followup-foot; }
 .kestrel .fu-edit-footer { display: block; }
 .kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 

@@ -1,7 +1,7 @@
 // What a run's orchestrator may do (agent-contract core/followup-plan.ts `RunPolicy`): the narrow default, and the grant
 // Start makes of it. Pure.
 import type { FollowupRow } from './followups.ts';
-import { Refused, RUN_AUTHORITIES, type FollowupPlan, type RunPolicy } from '@kestrel/agent-contract/core';
+import { Refused, RUN_AUTHORITIES, type FollowupPlan, type RunPolicy, type RunSettings } from '@kestrel/agent-contract/core';
 
 /** Combine each repository's finished work once, reviewed, and show the user the card that opens the pull request. */
 export const DEFAULT_POLICY: RunPolicy = { orchestrators: 'run', combine: 'repository', review: true, open: false, autopilot: false, merge: false };
@@ -14,8 +14,27 @@ export const policyInForce = (plan: Pick<FollowupPlan, 'policy'> | null | undefi
   plan?.policy ? (plan.policy.granted === undefined ? withoutAuthority(plan.policy) : plan.policy) : DEFAULT_POLICY;
 
 /** Whether two records let the orchestrator do the same: their words and when they were granted say nothing of that. */
-export const samePolicy = (a: RunPolicy, b: RunPolicy): boolean =>
+export const samePolicy = (a: RunSettings, b: RunSettings): boolean =>
   a.orchestrators === b.orchestrators && a.combine === b.combine && a.review === b.review && RUN_AUTHORITIES.every((x) => a[x] === b[x]);
+
+/** Its choices alone. */
+export const settingsOf = ({ orchestrators, combine, review, open, autopilot, merge }: RunSettings): RunSettings => ({ orchestrators, combine, review, open, autopilot, merge });
+
+/**
+ * The policy a reviewed plan has. Settings are configuration and instructions are free words, each on its own: `set`,
+ * what the user configured, is the policy whatever the instructions say. Without it, it is what the review read. What was
+ * read is kept beside it, only to be shown.
+ */
+export function proposedPolicy(read: RunPolicy, set: RunSettings | null): RunPolicy {
+  if (!set) return { ...read, read: settingsOf(read) };
+  if (samePolicy(read, set)) return { ...read, read: settingsOf(read), configured: true };
+  const because = Object.fromEntries(RUN_AUTHORITIES.flatMap((a) => (set[a] && read[a] && read.because?.[a] ? [[a, read.because[a]]] : [])));
+  return { ...settingsOf(set), ...(Object.keys(because).length ? { because } : {}), read: settingsOf(read), configured: true };
+}
+
+/** What a plan keeps when its list is reviewed again: settings the user set, never granted. */
+export const keptSettings = (plan: Pick<FollowupPlan, 'policy'> | null | undefined): Pick<FollowupPlan, 'policy'> =>
+  plan?.policy?.configured ? { policy: { ...settingsOf(plan.policy), configured: true } } : {};
 
 export const NOT_SHOWN = 'The run was started from a window that did not show what the orchestrator may do, so it may not open or merge anything by itself.';
 
@@ -35,7 +54,7 @@ export function changedPolicy(plan: Pick<FollowupPlan, 'policy' | 'picks'>, set:
   // Words of the instructions stand behind an authority only as long as nobody changed it by hand.
   const kept = Object.fromEntries(RUN_AUTHORITIES.flatMap((a) => (next[a] && before[a] && because?.[a] ? [[a, because[a]]] : [])));
   const isUnderWay = granted !== undefined || Object.values(plan.picks).includes('go');
-  return { ...next, ...(Object.keys(kept).length ? { because: kept } : {}), ...(isUnderWay ? { granted: now } : {}) };
+  return { ...next, configured: true, ...(Object.keys(kept).length ? { because: kept } : {}), ...(isUnderWay ? { granted: now } : {}) };
 }
 
 type Led = Pick<FollowupRow, 'plan' | 'runSessionId' | 'followupArchived'>;

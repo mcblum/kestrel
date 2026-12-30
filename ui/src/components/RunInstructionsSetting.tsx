@@ -1,5 +1,5 @@
 // Settings → Workflow → Followup runs: the user's default instructions for a run, one setting of the account. The same
-// editor as Manage defaults on a run's page (followups/plan/RunInstructions.tsx).
+// editor as Edit defaults on a run's page (followups/plan/RunInstructions.tsx).
 import { DefaultsForm } from '../followups/plan/RunInstructions.tsx';
 import { useRunDefaults } from '../followups/plan/run-instructions.ts';
 import { OLDER_SERVER, RESTART_REASON } from '../store.ts';
@@ -9,8 +9,9 @@ import '../followups/plan/run.css';
 const HELP = (
   <p className="settings-help">
     How a followup's run is to go when you press Run list: how the finished work is combined and reviewed, and whether
-    agents may open pull requests, watch them with Autopilot and merge. What was understood is shown on the plan before
-    anything starts. Existing plans keep their instructions, and a run can have its own.
+    agents may open pull requests, watch them with Autopilot and merge. Instructions are free text. Run settings, saved
+    from a plan, are set apart from them and apply whatever the instructions say. Both are shown on the plan before
+    anything starts. Existing plans keep theirs, and a run can have its own.
   </p>
 );
 

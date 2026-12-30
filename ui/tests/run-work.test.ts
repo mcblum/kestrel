@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hostTerms, type RunPolicy, type SessionView } from '@kestrel/agent-contract/core';
 import { FIELD_TEXT_MAX } from '@kestrel/agent-contract/workflows';
-import type { ItemWork, LaidItem, RunNeed, RunWork } from '@kestrel/factories';
+import { settingsOf, type ItemWork, type LaidItem, type RunNeed, type RunWork } from '@kestrel/factories';
 import { draftOfChange, editProblem, editsOf, proposalWords, runChangeOf } from '../src/followups/plan/run-change-card.ts';
-import { grantWords, policyLines, startLabel } from '../src/followups/plan/run-policy.ts';
+import { differsWords, grantWords, policyLines, startLabel } from '../src/followups/plan/run-policy.ts';
 import { groupFacts, groupHead, isWorkNeed, requestOfItem, workGroups, workLine } from '../src/followups/plan/run-work.ts';
 import { withoutPutAway } from '../src/followups/plan/run-words.ts';
 
@@ -25,6 +25,16 @@ test('Start says what else it allows, and only opening, Autopilot and merging ar
   assert.deepEqual(policyLines(merges, terms, 2).filter((l) => l.isAuthority).map((l) => [l.part, l.because]), [['open', 'open it'], ['autopilot', 'use Autopilot'], ['merge', 'merge when green']]);
   // Words of an authority that is not given are not shown beside "Off".
   assert.deepEqual(policyLines({ ...merges, open: false, autopilot: false, merge: false }, terms, 2).map((l) => l.because), [null, null, null, null, null, null]);
+});
+
+test('a setting that is not what the instructions were read as says so, and a plan that does not know says nothing', () => {
+  const read = settingsOf(asks);
+  const words = (policy: RunPolicy) => differsWords(policy, policyLines(policy, terms, 1));
+  assert.equal(words(asks), null);
+  assert.equal(words({ ...asks, read }), 'Matches the instructions');
+  const changed = { ...asks, combine: 'track' as const, open: true, read };
+  assert.equal(words(changed), '2 settings differ from the instructions');
+  assert.deepEqual(policyLines(changed, terms, 1).filter((l) => l.read).map((l) => [l.part, l.read]), [['combine', 'One branch per repository across all tracks'], ['open', 'Ask before opening a PR']]);
 });
 
 test('Autopilot and merging can only be chosen on top of what they need', () => {

@@ -25,6 +25,14 @@ export function readChecklist(edit: unknown): Followup {
   }
 }
 
+function readItem(text: unknown): Followup['items'][number] {
+  try {
+    return parseFollowupItems([{ text }])[0]!;
+  } catch (error) {
+    throw new BadRequest((error as Error).message);
+  }
+}
+
 type Availability = ReturnType<typeof sessionAvailability>;
 
 /**
@@ -39,7 +47,7 @@ function checkLaunch(holder: string | undefined, expected: unknown, availability
   if (holder && availability(holder) !== 'archived') throw new Refused('That item already has an assigned session.');
 }
 
-function updateChecklist(current: Followup, { item: place, itemKey, checked, edit, original, outline, followupArchived, itemOrigins, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion, planLaunch, planDone }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
+function updateChecklist(current: Followup, { item: place, itemKey, checked, edit, original, outline, followupArchived, itemOrigins, addItem, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion, planLaunch, planDone }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
   if (internal && typeof runSessionId === 'string') return { ...current, runSessionId,
     items: current.items.map(entry => ({ ...entry, launchKey: entry.launchKey ?? randomUUID() })) };
   // A box of the run's plan was given to a session: all its items are that session's now, over an earlier try's (`tries`),
@@ -84,6 +92,8 @@ function updateChecklist(current: Followup, { item: place, itemKey, checked, edi
     return { ...current, items: current.items.map(entry => entry.launchKey === launchKey ? { ...entry, launchedSessionId } : entry) };
   }
   if (current.followupArchived) throw new Refused('Restore this followup before editing it.');
+  // Put after what the list ends with in this very write, so items added one after another keep their order.
+  if (addItem !== undefined) return { ...current, items: [...current.items, { ...readItem(addItem), ...(current.runSessionId ? { launchKey: randomUUID() } : {}) }] };
   if (edit !== undefined) return mergedEdit(current, { original, edit: readChecklist(edit), editsDescription: edit !== null && typeof edit === 'object' && 'description' in edit, itemOrigins });
   // An agent names an item by its key, read in this very write, so a list that shifted never moves its check.
   const item = internal && typeof itemKey === 'string' ? current.items.findIndex((entry) => entry.key === itemKey) : place;

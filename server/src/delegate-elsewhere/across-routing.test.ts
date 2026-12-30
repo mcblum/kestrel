@@ -43,6 +43,38 @@ describe('load-based routing (worker-nodes.md section 19)', () => {
     expect(notices(w, parent.id)).toContain(`committed the changed files and pushed ${branch} to origin, to send work`);
   });
 
+  it('passes over a less busy computer that does not offer the model named for the part', async () => {
+    const w = await routing(0.9, 0.1);
+    w.laptop.fake.models = { fromSdk: true, models: [{ id: 'sonnet', label: 'Sonnet 5', efforts: ['high'] }] };
+    let result: ToolResult | undefined;
+    await caller(w, async (turn) => {
+      // The part starts on this computer too, so its first turn runs this as well.
+      if (turn.text === 'go') result = await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Run the tests.', title: 'Tests', model: 'sonnet', effort: 'high' }] });
+    });
+    expect(result?.isError, result?.text).toBeFalsy();
+    expect((await w.laptop.workspace.elsewhere()).children).toHaveLength(0);
+    await quiet(() => w.laptop.fake.starts.length === 2, 'the part starts here');
+    expect(w.laptop.fake.starts[1]!.options).toMatchObject({ model: 'sonnet', effort: 'high' });
+  });
+
+  it.each([['an effort the model saved there does not take', {}], ['an effort with a role, filled there', { role: 'build' }]])('commits and pushes nothing for %s', async (_what, over) => {
+    const w = await routing(0.9, 0.1);
+    const models = [{ id: 'a', label: 'A', efforts: ['low'] }, { id: 'b', label: 'B', efforts: ['high'] }];
+    w.laptop.fake.models = { fromSdk: true, models: [{ id: '', label: 'Default', efforts: ['high'] }, ...models] };
+    const { [w.mini.id()]: mini } = await w.laptop.workspace.accountOffers.view();
+    vi.spyOn(w.laptop.workspace.accountOffers, 'view').mockResolvedValue({ [w.mini.id()]: { ...mini!, offers: { ...mini!.offers, providers: [
+      { agent: 'claude', name: 'Claude', default: 'a', models: models.map(({ id, label, efforts }) => ({ id, name: label, efforts })) },
+    ] } } });
+    const parent = await caller(w, async (turn) => {
+      if (turn.text !== 'go') return;
+      writeFileSync(join(turn.options.directory, 'new.txt'), 'work\n');
+      await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Run the tests.', title: 'Tests', effort: 'high', ...over }] });
+    });
+    expect((await w.laptop.workspace.elsewhere()).children).toHaveLength(0);
+    expect(git(w.r.origin, 'branch', '--format=%(refname:short)')).toBe('main');
+    expect(notices(w, parent.id)).not.toContain('pushed');
+  });
+
   it('keeps the part here, and pushes nothing, when this computer is the less busy one or routing is off', async () => {
     const w = await routing(0.1, 0.9);
     const delegate = async (turn: Turn) => void (await turn.options.tools.delegate({ tasks: [{ project: 'Shop', brief: 'Run the tests.', title: 'Tests' }] }));

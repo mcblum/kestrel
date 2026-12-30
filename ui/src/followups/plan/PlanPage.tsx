@@ -10,7 +10,6 @@ import { ANOTHER_TRACK, boxesNowhere, boxesOf, conflictsOf, conflictText, hasUna
 import { DELEGATION_LIMITS_PATH } from '../../components/DelegationLimitsSetting.tsx';
 import { ListingActionButton } from '../../components/ListingActionButton.tsx';
 import { ListingControls } from '../../components/ListingSelection.tsx';
-import { PageSection } from '../../components/PageSection.tsx';
 import { ComputerControl, ComputersControl } from '../../components/controls/ComputerControl.tsx';
 import { useResource } from '../../data/resources.ts';
 import { PageHeader, PageHeaderTab } from '../../pages/PageHeader.tsx';
@@ -29,7 +28,7 @@ import { useListRun } from '../RunFollowup.tsx';
 import { DefaultInstructions, RunInstructionsPage } from './RunInstructions.tsx';
 import { RunNeeds, SessionLink } from './RunNeeds.tsx';
 import { StartedLinks, useStartedFrom } from './RunStarted.tsx';
-import { PolicyPanel } from './RunPolicy.tsx';
+import { InstructionsPanel, PolicyPanel } from './RunPolicy.tsx';
 import { RunResults } from './RunResults.tsx';
 import { RunWork, useProjectName } from './RunWork.tsx';
 import { planCounts, startLabel } from './run-policy.ts';
@@ -272,17 +271,17 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     <button type="button" className="secondary-button small" disabled={draft !== null && draft.track === null} onClick={() => setDraft(draftFor(null))}><Plus aria-hidden />Add track</button>
   </>;
 
-  const panel = policy && <PolicyPanel policy={policy} instructions={view.plan.instructions} tracks={tracksChosen} terms={terms} set={view.setPolicy}
-    actions={running ? <button type="button" className="secondary-button small" onClick={() => edit('defaults')}>Manage defaults</button> : <button type="button" className="secondary-button small" onClick={() => edit('run')}>Edit instructions</button>} />;
+  const { instructions } = view.plan;
+  const panel = policy && <>
+    {instructions && <InstructionsPanel instructions={instructions} action={<button type="button" className="secondary-button small" onClick={() => edit(running ? 'defaults' : 'run')}>{running ? 'Edit default instructions' : 'Edit instructions'}</button>} />}
+    <PolicyPanel policy={policy} tracks={tracksChosen} terms={terms} set={view.setPolicy} />
+  </>;
   const summary = <Summary view={view} stands={stands} groups={groups} termsOf={termsOf} opened={opened.has('activity')} open={(on) => open('activity', on)} />;
   const runs = <RunsOn view={view} here={runsOn === null} computers={computers} />;
   const frame = (children: ReactNode) => <Frame title={row.title} line={running ? runLine(layout, stands, view.needs.needs.length) : 'Run plan · No work has started'} actions={actions}
     views={running && !changing && <RunViews shown={shown} show={setShown} done={progressOf(layout).done} />}>{children}</Frame>;
 
-  if (shown === 'instructions') return frame(<>
-    {view.plan.instructions && <PageSection title="Run instructions" className="run-words"><p>{view.plan.instructions.text}</p></PageSection>}
-    {panel ?? <p className="plan-hint">This run was planned before runs had instructions. Its orchestrator does nothing by itself. You can still combine the finished work.</p>}
-  </>);
+  if (shown === 'instructions') return frame(panel ?? <p className="plan-hint">This run was planned before runs had instructions. Its orchestrator does nothing by itself. You can still combine the finished work.</p>);
   if (shown === 'results') return frame(<>{summary}<RunResults view={view} stands={stands} termsOf={termsOf} /></>);
   return frame(<>
     <div className="visually-hidden" role="status" aria-live="polite">{moving.spoken}</div>

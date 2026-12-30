@@ -75,6 +75,22 @@ export function headWorkstreamOf(sessionId: string, workstreams: readonly Workst
   return { id: w.id, name: w.name, objective: w.objective, createdAt: w.createdAt, sessionIds: w.sessionIds.filter(named), status: w.status ?? 'active', archivedAt: w.archivedAt ?? null, ...(left.length ? { left } : {}), ...(removals.length ? { removals } : {}) };
 }
 
+/**
+ * The session that delegated to `sessionId` when its link is not drawn on its computer (one of the two is archived, or
+ * out of sight with its project or group), so `headLinkOf` says none. Said apart from the link, which the drawing and the
+ * account's archive rule go by. `links`: every link kept there. Null when that session's
+ * head is not published; one on another computer is published there.
+ */
+export function hiddenParentOf(sessionId: string, links: readonly Pick<Link, 'id' | 'parentId' | 'childId' | 'kind'>[], published: ReadonlySet<string>): string | null {
+  const link = links.find((l) => l.childId === sessionId && isChildLink(l));
+  return link && (published.has(link.parentId) || isElsewhereLink(link)) ? link.parentId : null;
+}
+
+/** The delegate links the heads say are out of sight (`hiddenParentOf`): for what reaches a whole subtree, never drawn. */
+export function hiddenParentLinks(heads: readonly Pick<AccountHead, 'id' | 'hiddenParent'>[], own: ReadonlySet<string>): Link[] {
+  return heads.flatMap((h) => (h.hiddenParent && !own.has(h.id) ? [{ id: `account|${h.id}`, parentId: h.hiddenParent, childId: h.id, kind: 'delegate' as const }] : []));
+}
+
 /** A head's link as opened, or null when it is not one. */
 export function asHeadLink(raw: unknown): HeadLink | null {
   const r = obj(raw);

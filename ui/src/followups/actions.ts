@@ -68,6 +68,22 @@ export async function editFollowup(sessionId: string | null, turn: string, origi
   await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit, itemOrigins, ...(projectId === undefined ? {} : { projectId }) }) });
 }
 
+/** The last addition to each followup, which the next one waits for: requests sent at once may arrive in any order. */
+const adding = new Map<string, Promise<void>>();
+
+/** Add an item at the end of a list as it is then, after those added before it. Throws why it was refused. */
+export async function addItem(row: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'>, text: string): Promise<void> {
+  const add = () => call<void>(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ addItem: text }) });
+  // One that was refused is told where it was added; those after it still go.
+  const added = (adding.get(row.id) ?? Promise.resolve()).then(add, add);
+  adding.set(row.id, added);
+  try {
+    await added;
+  } finally {
+    if (adding.get(row.id) === added) adding.delete(row.id);
+  }
+}
+
 /** Make a followup from a finished reply; null when the reply has none. */
 export async function createFollowup(sessionId: string, turn: string): Promise<Followup | null> {
   return (await call<{ followup: Followup | null }>(endpoint(sessionId, turn), { method: 'POST', body: '{}' })).followup;

@@ -55,7 +55,9 @@ import { shouldFlush, type SessionQueue } from '@kestrel/agent-contract/sessions
 import { fixAllMessage, highestNumber, newFindings, newOpenNotes, markRepeatedFixes, carryForward, checkEarlier, earlierUnknown, owedFindings, passedOverText, isReviewEndNote, reviewEndId, reviewEndNote, undecidedFindings, roundFindingsText, roundNews, roundNotice, roundVerdict, unstructuredFinding, type EarlyEnd, type ReviewEnd, type ReviewedBy, type RoundFindings } from '@kestrel/agent-contract/reviews';
 import type { PermissionLevel } from '@kestrel/agent-contract/core';
 import { matchProject, type Match } from './shared/projects.ts';
-import { boundFeedback, defaultComputer, findingsFeedbackText, type ElsewhereFrom } from '@kestrel/agent-contract/delegation';
+import type { ChildSpeed } from './runtime/bring-up.ts';
+import { agentModels } from './remote-starts/offers.ts';
+import { askedRun, boundFeedback, defaultComputer, modelNamed, namedRun, type AskedRun, findingsFeedbackText, type ElsewhereFrom } from '@kestrel/agent-contract/delegation';
 import { type ExpectElsewhere, ALREADY_COMPLETE, completeRefusal, isComplete, lastRemoval, RESTORED_NOTICE, stillCompleteNotice, isOpenWork, workstreamNotice, workstreamOf } from '@kestrel/agent-contract/delegation';
 import { checkWait, waitsOnTarget } from '@kestrel/agent-contract/sessions';
 import { mayNote, noteRefusal, noteSent, noteText, type NoteOutcome } from '@kestrel/agent-contract/sessions';
@@ -96,7 +98,7 @@ const NO_LONGER_ASKS = 'This no longer asks for your approval, so nothing was do
 
 import { COMPLETE_ITEM } from './followups/words.ts';
 import { PLAN_PERMISSION } from './followups/plan-permission.ts';
-import { PLAN_STARTS_ITS_OWN } from './followups/plans.ts';
+import { planHolds } from './followups/plans.ts';
 import { recordScopeChanges } from './scope-of-work/recorded.ts';
 
 export type ChildOrigin = 'handoff' | 'delegate' | 'spawn';
@@ -160,14 +162,15 @@ const SUMMARY_ASK = (project: string) =>
 
 /** A `delegate` task as the agent gives it: `session` names the session whose work a review task reads (issue 140), and then project and brief may be left out. */
 type DelegateTask = Omit<Brief, 'project' | 'brief'> & { project?: string; brief?: string; session?: string };
+const REVIEW_TAKES_NONE = 'A review of a session\'s work runs on the reviewers the user set in Who does what: leave model and effort out. Tell the user; they can change the reviewers in Settings → Models & roles.';
 const CONTINUE_HERE = 'Nothing was delegated. Continue the requested work in this session. Do not propose another delegation for this work.';
 const DELEGATION_DECLINED = 'The user declined the delegation. No sessions were started. Do not propose it again.';
 
-type Brief = { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** What the computer it runs on must have (computers/abilities.ts). */ needs?: readonly Ability[]; /** `own`: a role part in the caller's own project works in a worktree of its own, branched from the caller's commit (shared/own-worktree.ts); a guest in the caller's worktree when absent. */ worktree?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null; /** A run's stage: the Who does what preset its "Runs on" names, used first when it can run (shared/workflow.ts `WorkflowStage.preset`). */ stagePreset?: string };
+type Brief = AskedRun & { completion?: CompletionMode; project: string; folder?: string; brief: string; agent?: string; /** What the part is, as the user reads it in the sidebar (shared/agent-title.ts); the brief titles it when absent. */ title?: string; /** design, build or review: the agent and model the user chose for that kind of work (shared/who-does-what.ts). */ role?: string; /** Another computer of the account to run it on, by name (shared/delegate-elsewhere.ts); this one when absent. */ machine?: string; /** What the computer it runs on must have (computers/abilities.ts). */ needs?: readonly Ability[]; /** `own`: a role part in the caller's own project works in a worktree of its own, branched from the caller's commit (shared/own-worktree.ts); a guest in the caller's worktree when absent. */ worktree?: string; /** A workflow's agent stage: this agent of the account's book runs it, whatever else fills its role. */ agentId?: string; /** A run's stage: the run's factory, which its agent is looked for in (shared/account-factories.ts `factoryForPart`). */ factory?: string | null; /** A run's stage: the Who does what preset its "Runs on" names, used first when it can run (shared/workflow.ts `WorkflowStage.preset`). */ stagePreset?: string };
 /** What a task runs on: the agent, and the model, effort and fast mode when a role's preset names them. */
 type Runner = { agent: Agent; preset: ModelPreset | null; /** The role the task was given for (shared/roles.ts), resolved from its name. */ role: RolePart | null; /** The agent of the account's book that fills the role (`whoDoes`), the version of its instructions and its factory. */ agentOf?: PartAgent & { name: string }; /** The factory the part was resolved in (`factoryForPart`); absent with none. */ factory?: string; /** The user set this role to start only after they approve. */ ask: boolean; /** The role's first choice, when it cannot run and the work goes to a later one. */ passed?: ModelPreset | null; /** The role's presets tried so far, the one used last. */ tried?: string[]; /** Routing by remaining usage put this preset before the user's top choice. */ moved?: RoutedRunners['moved']; /** The user's own choice for this part (a followup's plan), before any other. */ picked?: PickedRun };
 /** The model, effort and fast mode the user chose, or has as their default, for a part Kestrel starts itself. */
-export interface PickedRun { model: string; effort?: string; fast?: boolean; /** The account's preset these are, which another computer reads by its id. */ presetId?: string }
+export interface PickedRun { model: string; effort?: string; fast?: boolean; /** The account's preset these are, which another computer reads by its id. */ presetId?: string; /** Named in the call because the user asked for it (`askedRun`): the session never goes to another model or effort. */ named?: true }
 /** A stage's "Runs on" preset first, then the runners it would have had, each once: those are what it falls back to. */
 const stageFirst = (staged: ModelPreset, runners: readonly ModelPreset[]): RoutedRunners => ({ runners: [staged, ...runners.filter((p) => p.id !== staged.id)], top: staged });
 /** A task that runs in its caller's worktree, as its guest (shared/worktree-guests.ts). */
@@ -188,10 +191,13 @@ function titleGiven(given: string | undefined): string | null {
 }
 
 /** What the approval card says runs a task: the agent, and the role's preset when there is one. */
-const runnerText = (r: Runner, words: (preset: ModelPreset) => string): string => (r.preset && r.role ? `${partLabel(r.role)}: ${r.agentOf && r.agentOf.name !== r.preset.name ? `${r.agentOf.name} on ` : ''}${r.preset.name} (${words(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
+const runnerText = (r: Runner, words: (preset: Pick<ModelPreset, 'agent' | 'model' | 'effort' | 'fast'>) => string): string => (r.picked?.named ? `${r.role ? `${partLabel(r.role)}: ` : ''}${words({ agent: r.agent, model: r.picked.model, effort: r.picked.effort ?? '', fast: r.picked.fast === true })}, as asked for` : r.preset && r.role ? `${partLabel(r.role)}: ${r.agentOf && r.agentOf.name !== r.preset.name ? `${r.agentOf.name} on ` : ''}${r.preset.name} (${words(r.preset)})${r.passed ? `, because "${r.passed.name}" ${NOT_CONNECTED}` : ''}` : r.agent);
 /** The role's part a child is started for, kept with it so the part can go to the role's next choice. */
 // With no preset for the role, still a role's part (a Design part is known as one), with nothing tried to fall back from.
-const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.role ? { ...r.role, brief, tried: r.preset ? (r.tried ?? [r.preset.id]) : [], ...(r.agentOf ? { agent: { id: r.agentOf.id, version: r.agentOf.version, ...(r.agentOf.factory ? { factory: r.agentOf.factory } : {}) } } : {}), ...(r.factory ? { factory: r.factory } : {}) } : null);
+// Nor with a model or effort named for it: that part never goes to another preset.
+const roleRunOf = (r: Runner, brief: string): RoleRun | null => (r.role ? { ...r.role, brief, tried: r.preset && !r.picked?.named ? (r.tried ?? [r.preset.id]) : [], ...(r.agentOf ? { agent: { id: r.agentOf.id, version: r.agentOf.version, ...(r.agentOf.factory ? { factory: r.agentOf.factory } : {}) } } : {}), ...(r.factory ? { factory: r.factory } : {}) } : null);
+/** What a queued part keeps of what was asked for it: only what was named, by id. */
+const queuedAsked = (asked: AskedRun, picked: PickedRun): AskedRun => ({ ...(asked.model ? { model: picked.model } : {}), ...(asked.effort && picked.effort ? { effort: picked.effort } : {}) });
 /** The agent of the book that runs a part, as its session row records it (Session.ranBy). */
 const ranByOf = (r: Pick<Runner, 'agentOf'>): { ranBy?: PartAgent } => (r.agentOf ? { ranBy: { id: r.agentOf.id, version: r.agentOf.version, ...(r.agentOf.factory ? { factory: r.agentOf.factory } : {}) } } : {});
 /** Where a part's agent is looked for: the project's repository keys and the factory (`placeOf`). */
@@ -213,7 +219,7 @@ function startProblem(answer: string): string {
   return answer;
 }
 /** The effort and fast mode a role's preset names; nothing without one. */
-const speedOf = (r: Runner): { effort?: string; fast?: boolean } => (r.picked ? { ...(r.picked.effort ? { effort: r.picked.effort } : {}), ...(r.picked.fast ? { fast: true } : {}) } : r.preset ? { effort: r.preset.effort, fast: r.preset.fast } : {});
+const speedOf = (r: Pick<Runner, 'picked' | 'preset'>): ChildSpeed => (r.picked ? { ...(r.picked.named ? { named: true as const } : {}), ...(r.picked.effort ? { effort: r.picked.effort } : {}), ...(r.picked.fast ? { fast: true } : {}) } : r.preset ? { effort: r.preset.effort, fast: r.preset.fast } : {});
 
 /** A queued part asked to start that still waits: not a refusal (`queuePlan`). */
 class StillWaiting extends Error {}
@@ -636,6 +642,40 @@ export class Delegation {
     return runner.preset ? runner.preset.model : this.modelFor(callerId, caller, runner.agent);
   }
 
+  /**
+   * What the user asked a session to run on, as its agent here offers it (`namedRun`), for `delegate`, `spawn` and
+   * `handoff` alike. Refused with what can be named, and with the agent that has the model when another one does.
+   */
+  private async pickedFor(agent: Agent, asked: AskedRun, usual: { model?: string; effort?: string; fast?: boolean }, role: RolePart | null = null): Promise<PickedRun> {
+    const [known] = await agentModels(this.rt, agent);
+    try {
+      return { ...namedRun(agent, known, asked, usual, this.rt.elsewhere?.here()?.name ?? 'this computer'), named: true };
+    } catch (error) {
+      if (!(error instanceof Refused) || !asked.model || modelNamed(known?.models ?? [], asked.model) !== undefined) throw error;
+      const other = (await agentModels(this.rt)).find((a) => a.agent !== agent && a.available && modelNamed(a.models, asked.model!) !== undefined);
+      if (!other) throw error;
+      throw new Refused(`${error.message} ${AGENT_LABEL[other.agent]} offers it: name agent "${other.agent}"${role ? ` and leave role out, if the user agrees: ${partLabel(role)} work is set to run on ${AGENT_LABEL[agent]}` : ''}.`);
+    }
+  }
+
+  /** Each task with a model or effort named for it, resolved on it; every problem refused at once. */
+  private async pickAsked(callerId: string, caller: Session, resolved: readonly Runner[], tasks: readonly AskedRun[]): Promise<void> {
+    const problems: string[] = [];
+    for (const [i, t] of resolved.entries()) {
+      const asked = askedRun(tasks[i]);
+      if (!asked) continue;
+      try {
+        // None of the role's presets can run: the card would only offer other models.
+        if (t.passed && !t.preset) throw new Refused(`${t.role ? partLabel(t.role) : 'This'} work is set to run on "${t.passed.name}" (${this.rt.presetWords(t.passed)}), but ${AGENT_LABEL[t.passed.agent]} is not connected, so it cannot run as asked. Nothing was started. Tell the user.`);
+        t.picked = await this.pickedFor(t.agent, asked, { model: this.modelOf(callerId, caller, t), effort: t.preset?.effort, fast: t.preset?.fast }, t.role);
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        problems.push(error.message);
+      }
+    }
+    if (problems.length > 0) throw new Refused([...new Set(problems)].join(' '));
+  }
+
   /** A child inherits the caller's model only when it runs the same agent. */
   private modelFor(callerId: string, caller: Session, agent: Agent): string {
     return agent === caller.agent ? (this.rt.recordOf(callerId)?.settings.model ?? '') : '';
@@ -837,7 +877,7 @@ export class Delegation {
     return { text: converted(`${named} on ${machine.name}`, sessionId) };
   }
 
-  private async handoff(callerId: string, a: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult> {
+  private async handoff(callerId: string, a: AskedRun & { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult> {
     const caller = await this.session(callerId);
     const named = titleGiven(a.title);
     // A project another computer of the account holds (named by `machine`, or held only there): the task moves there.
@@ -852,15 +892,19 @@ export class Delegation {
     const callerFolder = (await this.ws.state()).sessions.find((s) => s.id === callerId)?.folderId ?? null;
     if (editing && project.id === caller.startedIn && (folder?.id ?? null) === callerFolder) throw new Refused(`You are already working in ${targetName(target)}. Do this work yourself; hand off only when it belongs in a different project or directory.`);
     if (folder) this.rt.checkPlainFolderFree(project, folder, (await this.ws.state()).sessions);
+    const assignment = a.agent ? null : await this.rt.assignmentForMove(caller, project, summary);
+    const runs = assignment?.runner?.agent ?? agent;
+    const usual = { ...assignment?.runner, model: assignment?.runner?.model ?? this.modelFor(callerId, caller, agent) };
+    const asked = askedRun(a);
+    const picked = asked ? await this.pickedFor(runs, asked, usual) : null;
     // In the wrong project altogether: the user is asked whether to hand it off and archive this session.
     if (a.archive_self) {
       const ask = handoffArchiveAsk(targetName(target), caller.title);
       if (!(await this.approve(caller, 'handoff', ask.title, [ask.detail], 'Hand off and archive', true))) return { text: HANDOFF_ARCHIVE_DECLINED };
     }
-    const assignment = a.agent ? null : await this.rt.assignmentForMove(caller, project, summary);
-    const child = await this.ws.handoff(callerId, { projectId: project.id, folderId: folder?.id ?? null, summary, agent: assignment?.runner?.agent ?? agent, ranBy: assignment?.ranBy, title: named ?? titleFrom(summary), markParentDone: false });
+    const child = await this.ws.handoff(callerId, { projectId: project.id, folderId: folder?.id ?? null, summary, agent: runs, ranBy: assignment?.ranBy, title: named ?? titleFrom(summary), markParentDone: false });
     this.noteStarted(callerId, child.id, 'handoff');
-    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', assignment?.runner?.model ?? this.modelFor(callerId, caller, agent), await this.rt.permissionOf(callerId), assignment?.runner ?? {}, undefined, assignment?.roleRun ?? null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
+    const launched = await this.rt.launchChild(child, project, folder, summary, 'handoff', picked?.model ?? usual.model, await this.rt.permissionOf(callerId), picked ? speedOf({ picked, preset: null }) : assignment?.runner ?? {}, undefined, assignment ? { ...assignment.roleRun, ...(picked ? { tried: [] } : {}) } : null, null, carriedOf(await this.userSaidFor(callerId), callerId, null));
     if (!launched.ok) return { isError: true, text: `The handoff session was created (${child.id}) but could not start: ${launched.reason}` };
     if (a.archive_self) {
       this.setAfterTurn(callerId, { archive: { reason: handedOffReason(targetName(target)), replacement: child.id } });
@@ -896,10 +940,10 @@ export class Delegation {
    * here, the caller is finished with the task and hears nothing back (a session on another computer is not linked by
    * a stored link: a handoff carries no report, so none is needed), and `archive_self` asks the user the same question.
    */
-  private async handoffAway(callerId: string, caller: Session, a: { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean }, machine: Machine, named: string | null): Promise<ToolResult> {
+  private async handoffAway(callerId: string, caller: Session, a: AskedRun & { project: string; folder?: string; summary: string; agent?: string; archive_self?: boolean }, machine: Machine, named: string | null): Promise<ToolResult> {
     const summary = (a.summary ?? '').trim();
     if (!summary) throw new Refused('handoff needs a summary: everything the new session must know, since it sees nothing else of this conversation.');
-    const [task] = await this.away.resolve(caller, [{ task: { project: a.project, folder: a.folder, brief: summary, agent: a.agent }, machine }], undefined, true);
+    const [task] = await this.away.resolve(caller, [{ task: { project: a.project, folder: a.folder, brief: summary, agent: a.agent, model: a.model, effort: a.effort }, machine }], undefined, true);
     const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false };
     const where = `${plain.project.name} on ${machine.name}`;
     if (a.archive_self) {
@@ -914,20 +958,27 @@ export class Delegation {
 
   private async delegateOrFollowup(callerId: string, tasks: DelegateTask[], named: { name?: string; objective?: string }): Promise<ToolResult> {
     const runs = this.rt.followupRuns;
+    // A run with a plan: Kestrel starts the plan's own work, and anything else is delegated as from any session.
+    const plan = await runs?.planLedBy(callerId);
+    if (plan) {
+      const refusal = planHolds(plan, tasks);
+      if (refusal) throw new Refused(refusal);
+      return this.delegate(callerId, tasks, named);
+    }
     const run = await runs?.shouldConstrain(callerId);
-    if (runs && !run && await runs.orchestrator.runOf(callerId)) throw new Refused(PLAN_STARTS_ITS_OWN);
     if (!runs || !run) return this.delegate(callerId, tasks, named);
     if (tasks.length !== 1) throw new Refused('Assign one followup item per delegate call.');
     const task = tasks[0]!;
     return runs.assign(run, task.brief, async work => {
       const linked = (id: string) => runs.link(callerId, id, task.brief!);
       const title = titleGiven(task.title) ?? 'Followup item';
-      if (!work.project) return this.delegateScratch(callerId, work.id, title, work.brief, linked, work.validate);
+      const asked = askedRun(task);
+      if (!work.project) return this.delegateScratch(callerId, work.id, title, work.brief, linked, work.validate, undefined, asked);
       const machine = work.machine ? this.rt.elsewhere?.computers().find(computer => computer.id === work.machine) : undefined;
       if (work.machine && !machine) throw new Refused('The selected worker computer is unavailable. Use Check worker computer on the followup to choose an available computer.');
       return this.delegate(callerId, [{
         project: work.project, folder: work.machine ? undefined : work.folder, machine: work.machine,
-        agent: work.agent, title, brief: work.brief,
+        agent: work.agent, title, brief: work.brief, ...asked,
       }], named, { id: work.id, linked, validate: work.validate, machine, projectId: work.projectId! });
     });
   }
@@ -971,8 +1022,9 @@ export class Delegation {
     if (result.isError) throw new Refused(startProblem(result.text));
   }
 
-  private async delegateScratch(callerId: string, id: string, title: string, brief: string, linked: (id: string) => Promise<void>, validate: () => Promise<void>, confirmed?: { agent: Agent; picked: PickedRun }): Promise<ToolResult> {
+  private async delegateScratch(callerId: string, id: string, title: string, brief: string, linked: (id: string) => Promise<void>, validate: () => Promise<void>, confirmed?: { agent: Agent; picked: PickedRun }, asked: AskedRun | null = null): Promise<ToolResult> {
     const caller = await this.session(callerId);
+    const picked = confirmed?.picked ?? (asked ? await this.pickedFor(caller.agent, asked, { model: this.modelFor(callerId, caller, caller.agent) }) : null);
     await this.ws.checkLimits(callerId, 1, { depth: true });
     if (!confirmed && (inReplay() || !(await this.startsWithoutCard(callerId)))) {
       const choice = await this.rt.requestChoice(callerId, {
@@ -986,7 +1038,7 @@ export class Delegation {
     await linked(id);
     this.noteStarted(callerId, id, 'delegate');
     recordScopeChanges(callerId, [addedChange(title, id)]);
-    const result = await this.rt.launchChild(child!, null, null, brief, 'delegate', confirmed ? confirmed.picked.model : this.modelFor(callerId, caller, caller.agent), confirmed ? PLAN_PERMISSION : await this.rt.permissionOf(callerId), confirmed ? { ...(confirmed.picked.effort ? { effort: confirmed.picked.effort } : {}), ...(confirmed.picked.fast ? { fast: true } : {}) } : {}, undefined, null, null, null, confirmed ? 'record' : undefined);
+    const result = await this.rt.launchChild(child!, null, null, brief, 'delegate', picked ? picked.model : this.modelFor(callerId, caller, caller.agent), confirmed ? PLAN_PERMISSION : await this.rt.permissionOf(callerId), picked ? speedOf({ picked, preset: null }) : {}, undefined, null, null, null, confirmed ? 'record' : undefined);
     return result.ok ? { text: `Started “${title}” (${id}). Its reports will reach you automatically.` } : { isError: true, text: result.reason };
   }
 
@@ -1023,6 +1075,9 @@ export class Delegation {
     const awayAt = tasks.flatMap((_, i) => (placed[i] ? [i] : []));
     if (buildHold && (assignment || awayAt.some((i) => kindOf(tasks[i]!.role, roleDefs) === 'build'))) throw new Refused(buildHold.refusal);
     const allResolved = await this.resolveTasks(caller, hereAt.map((i) => tasks[i]!), true, assignment?.projectId, false);
+    if (allResolved.some((t, i) => t.hosted && partKind(t.hosted.guest) === 'review' && askedRun(tasks[hereAt[i]!]))) throw new Refused(REVIEW_TAKES_NONE);
+    // What the user asked for, before anything is shown or started.
+    await this.pickAsked(callerId, caller, allResolved, hereAt.map((i) => tasks[i]!));
     const remote = awayAt.length > 0 ? await this.away.resolve(caller, awayAt.map((i) => ({ task: tasks[i]!, machine: placed[i]! })), assignment?.projectId, assignment?.fromBase === true) : [];
     awayAt.forEach((i, n) => { if (routed[i]!.load) remote[n]!.routedAt = routed[i]!.load; });
     const allTitles = hereAt.map((i) => checked.titles[i] ?? null);
@@ -1082,17 +1137,17 @@ export class Delegation {
       const delegationTasks = [
         ...resolved.map((task, i) => ({
           title: titles[i] || 'New session', brief: task.brief, project: targetName(task),
-          routes: routesFor(task.role, { provider: AGENT_LABEL[task.agent], model: this.rt.modelName(task.agent, this.modelOf(callerId, caller, task)), effort: effortLabel(task.preset?.effort ?? '') || 'Default' }),
+          routes: routesFor(task.role, { provider: AGENT_LABEL[task.agent], model: this.rt.modelName(task.agent, this.modelOf(callerId, caller, task)), effort: effortLabel(speedOf(task).effort ?? '') || 'Default' }),
           ...(task.hosted ? { location: "This session’s worktree" } : task.own ? { location: OWN_LOCATION } : {}),
         })),
         ...queuedTasks.map((q) => ({
           title: q.title, brief: q.resolved.brief, project: targetName(q.resolved),
-          routes: routesFor(q.resolved.role, { provider: AGENT_LABEL[q.resolved.agent], model: this.rt.modelName(q.resolved.agent, this.modelOf(callerId, caller, q.resolved)), effort: effortLabel(q.resolved.preset?.effort ?? '') || 'Default' }),
+          routes: routesFor(q.resolved.role, { provider: AGENT_LABEL[q.resolved.agent], model: this.rt.modelName(q.resolved.agent, this.modelOf(callerId, caller, q.resolved)), effort: effortLabel(speedOf(q.resolved).effort ?? '') || 'Default' }),
           location: `Queued, ${q.behind}`,
         })),
         ...remote.map((task, i) => ({
           title: awayTitles[i] || 'New session', brief: task.brief, project: task.project.name,
-          routes: routesFor(task.role, { provider: task.role ? 'Set on ' + task.machine.name : AGENT_LABEL[task.agent], model: 'Set on ' + task.machine.name, effort: 'Set on ' + task.machine.name }),
+          routes: routesFor(task.role, { provider: task.role ? 'Set on ' + task.machine.name : AGENT_LABEL[task.agent], model: task.asked?.model ?? 'Set on ' + task.machine.name, effort: task.asked?.effort ?? 'Set on ' + task.machine.name }),
           location: task.machine.name + routedWords(task) + (task.plan.kind === 'push' ? ` from ${task.plan.branch}${task.plan.commit ? ' (changed files committed first)' : ''}` : ''),
         })),
       ];
@@ -1104,12 +1159,12 @@ export class Delegation {
       if (preset) {
         for (const task of [...resolved, ...queuedResolved].filter((task) => inAskMode(task.role))) {
           if (!this.rt.availableAgents().includes(preset.agent)) throw new Refused(`${preset.name} cannot run here because its agent is unavailable.`);
-          Object.assign(task, { agent: preset.agent, preset, passed: null, tried: [preset.id] });
+          Object.assign(task, { agent: preset.agent, preset, passed: null, tried: [preset.id], picked: undefined });
         }
         // Kept on each queued part it was chosen for: the queue starts it on that preset, or says it cannot.
         for (const q of queuedTasks) if (inAskMode(q.resolved.role)) chosenPreset.set(q.index, preset.id);
         for (const task of remote.filter((task) => inAskMode(task.role))) {
-          Object.assign(task, { agent: preset.agent, presetId: preset.id });
+          Object.assign(task, { agent: preset.agent, presetId: preset.id, asked: undefined });
         }
       }
     }
@@ -1131,7 +1186,7 @@ export class Delegation {
     // Queued once approved: Kestrel starts each itself when what it waits for clears (scope-of-work/queue.ts).
     const queuedReport: { title: string; id: string; behind: string }[] = [];
     for (const q of queuedTasks) {
-      const part: QueuedPart = { id: randomUUID(), title: q.title, role: q.task.role ?? '', brief: q.resolved.brief, project: q.task.project, at: Date.now(), ...(q.task.folder ? { folder: q.task.folder } : {}), ...(q.resolved.own ? { worktree: 'own' as const } : {}), ...(q.task.completion ? { completion: q.task.completion } : {}), ...(q.design ? { design: q.design } : {}), ...(chosenPreset.has(q.index) ? { presetId: chosenPreset.get(q.index)! } : {}) };
+      const part: QueuedPart = { id: randomUUID(), title: q.title, role: q.task.role ?? '', brief: q.resolved.brief, project: q.task.project, at: Date.now(), ...(q.task.folder ? { folder: q.task.folder } : {}), ...(q.resolved.own ? { worktree: 'own' as const } : {}), ...(q.task.completion ? { completion: q.task.completion } : {}), ...(q.design ? { design: q.design } : {}), ...(chosenPreset.has(q.index) ? { presetId: chosenPreset.get(q.index)! } : q.resolved.picked?.named ? queuedAsked(askedRun(q.task)!, q.resolved.picked) : {}) };
       await this.ws.scopes.queue(callerId, part);
       queuedReport.push({ title: part.title, id: part.id, behind: q.behind });
     }
@@ -1170,7 +1225,7 @@ export class Delegation {
    * session, even if it's across workstations.").
    */
   private async reviewNamed(callerId: string, tasks: readonly DelegateTask[], task: DelegateTask): Promise<ToolResult> {
-    const problem = namedTaskProblem(tasks, task);
+    const problem = namedTaskProblem(tasks, task) ?? (askedRun(task) ? REVIEW_TAKES_NONE : null);
     if (problem) throw new Refused(problem);
     const targetId = namedSession(task)!;
     const hostId = this.rt.recordOf(callerId)?.guest?.hostId ?? callerId;
@@ -1424,7 +1479,9 @@ export class Delegation {
     const machine = byName ?? routed!.machine;
     await this.away.checkNeeds([a], [machine]);
     if (machine) return this.spawnAway(callerId, caller, a, machine, named, routed!.load);
-    const [task] = await this.resolveTasks(caller, [a]);
+    const resolved = await this.resolveTasks(caller, [a]);
+    await this.pickAsked(callerId, caller, resolved, [a]);
+    const [task] = resolved;
     await this.ws.checkLimits(callerId, 1, { depth: false });
     if (!(await this.approve(caller, 'spawn', 'Start a new session', [`• ${named ? `${named} · ` : ''}${targetName(task!)} · ${runnerText(task!, this.rt.presetWords)}\n  ${task!.brief}`]))) return { text: 'The user declined. Nothing was started.' };
     const child = await this.ws.spawn(callerId, { projectId: task!.project.id, folderId: task!.folder?.id ?? null, title: named ?? titleFrom(task!.brief), agent: task!.agent, ...ranByOf(task!) });
@@ -1757,7 +1814,7 @@ export class Delegation {
    * it waits for, unchanged otherwise); or refused with the reason, which the part's row then says.
    */
   async startQueued(orchestratorId: string, part: QueuedPart): Promise<{ started: string } | { waiting: string } | { refused: string }> {
-    const task: DelegateTask = { project: part.project, brief: part.brief, role: part.role, title: part.title, ...(part.folder ? { folder: part.folder } : {}), ...(part.worktree ? { worktree: part.worktree } : {}), ...(part.completion ? { completion: part.completion } : {}) };
+    const task: DelegateTask = { project: part.project, brief: part.brief, role: part.role, title: part.title, ...(part.folder ? { folder: part.folder } : {}), ...(part.worktree ? { worktree: part.worktree } : {}), ...(part.completion ? { completion: part.completion } : {}), ...(part.model ? { model: part.model } : {}), ...(part.effort ? { effort: part.effort } : {}) };
     try {
       const result = await this.delegate(orchestratorId, [task], {}, undefined, part);
       if (result.isError) return { refused: result.text.replace(/\s*\[.*$/s, '') || 'It did not start.' };

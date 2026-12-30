@@ -43,6 +43,16 @@ test('arrow keys take an item through its box, into the next one, and out to a b
   assert.equal(after(plan(), press({ item: 'd' }, 'ArrowLeft')), 'd ab c | e');
 });
 
+test('two steps of one item change places by arrow key, and a step of one item is named by it', () => {
+  const p = plan({ places: { a: { box: 'one', at: 0 }, c: { box: 'two', at: 0 }, d: { box: 'three', at: 0 }, e: { box: 'three', at: 1 }, b: { box: 'three', at: 2 } }, needs: {} });
+  assert.equal(after(p, press({ item: 'a' }, 'ArrowDown', p)), 'c a | deb');
+  assert.equal(after(p, press({ item: 'c' }, 'ArrowUp', p)), 'c a | deb');
+  assert.equal(after(p, press({ item: 'a' }, 'ArrowRight', p)), 'c | a deb');
+  const l = layout(p);
+  assert.deepEqual(bridgesOf(l, l.tracks[0]!, boxesOf(l)[1]!), [{ text: 'After #1', more: 'Do a' }]);
+  assert.equal(placeWords(l, { item: 'c' }), 'Do c, Track 1, step 2 of 2');
+});
+
 test('started work stays, nothing goes before or into it, and what was left of it can still move out', () => {
   const p = plan({ work: { one: [{ id: 's1', kind: 'session', items: ['a'], at: 1, state: 'started' }] } });
   assert.equal(press({ box: 'one' }, 'ArrowDown', p), null);
@@ -61,7 +71,7 @@ test('every place a box or an item can be given by name works, and says which on
   assert.equal(after(plan(), places[1]!.move), 'c ab | de');
   assert.equal(after(plan(), places[4]!.move), 'c | de | ab');
   const own = itemPlaces(layout(), 'a');
-  assert.deepEqual(own.map((p) => p.label), ['With “Box two”', 'With “Box three”', 'On its own, last in Track 1', 'On its own, last in Track 2', 'On its own, in a new track']);
+  assert.deepEqual(own.map((p) => p.label), ['With #3 Do c', 'With “Box three”', 'On its own, last in Track 1', 'On its own, last in Track 2', 'On its own, in a new track']);
   assert.equal(after(plan(), own[0]!.move), 'b ca | de');
 });
 

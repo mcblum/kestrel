@@ -3,6 +3,7 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelList, ModelOption } from '@kestrel/agent-contract';
 import { configuredModel } from './configured-model.ts';
+import { EFFORTS } from './options.ts';
 import { idle, sideQueryOptions } from './side-query.ts';
 
 export const FALLBACK_MODELS: ModelOption[] = [
@@ -47,7 +48,8 @@ export function properName(m: SdkModel): string {
 
 /** One SDK model as a picker entry: its effort levels and fast mode only when the SDK says it has them. */
 function toOption(m: SdkModel, id: string, label: string): ModelOption {
-  const efforts = m.supportsEffort && m.supportedEffortLevels?.length ? [...m.supportedEffortLevels] : undefined;
+  const levels = m.supportsEffort ? (m.supportedEffortLevels ?? []).filter((level) => EFFORTS.includes(level)) : [];
+  const efforts = levels.length ? levels : undefined;
   return {
     id,
     label,

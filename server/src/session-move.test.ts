@@ -73,6 +73,25 @@ describe('a session with no project', () => {
     expect(notices(session.id).join('\n')).toContain(`Moved to configuration-management. This session keeps its conversation and now works in a worktree of its own, on branch ${moved.branch}.`);
   });
 
+  it('keeps the model and effort it was started on when the user asked for them, also where the project would choose', async () => {
+    const { claude, runtime, config, card } = await world();
+    claude.models = { fromSdk: true, models: [{ id: 'opus', label: 'Opus 5', efforts: ['low', 'high'] }, { id: 'sonnet', label: 'Sonnet 5', efforts: ['low', 'high'] }] };
+    await runtime.agentBook.create({ def: {
+      factory: null, scope: 'local:' + config.id, name: 'Config lead', role: 'orchestrator',
+      runner: { agent: 'claude', model: 'opus', effort: 'high' }, fallbacks: [], servers: [], done: '', run: null,
+    }, text: 'Use the configuration release checklist.' });
+    claude.script = async (turn) => {
+      if (turn.text === 'go') await turn.options.tools.moveToProject({ project: 'configuration-management', reason: 'It lives there.' });
+    };
+    const session = await runtime.start({ agent: 'claude', projectId: null, prompt: 'go', model: 'sonnet', effort: 'low', modelChosen: true });
+    await until(() => card(session.id) !== undefined, 'the card');
+    await runtime.answer(session.id, card(session.id)!.id, { optionId: 'allow' });
+    await quiet(() => claude.turns.some((t) => t.text.includes('You are now in configuration-management')), 'the session woken in the project');
+    expect(claude.resumes.at(-1)!.options).toMatchObject({ model: 'sonnet', effort: 'low' });
+    // It has the project's role, and no preset of it to fall back on.
+    expect(runtime.recordOf(session.id)!.roleRun).toMatchObject({ role: 'orchestrator', tried: [] });
+  });
+
   it('stays where it is on a no, and when the conversation cannot be carried over', async () => {
     const no = await world();
     const stays = await no.start(null, (tools) => tools.moveToProject({ project: 'app' }));
