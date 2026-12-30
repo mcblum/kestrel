@@ -46,13 +46,14 @@ tree="$work/tree"
 mkdir -p "$tree"
 
 # ---- the tree: what is committed at HEAD, minus the left-out paths ------------------------------
-git -C "$ROOT" archive HEAD | tar -x -C "$tree"
 excluded=()
 while IFS= read -r line; do
   case "$line" in ""|\#*) continue ;; esac
   excluded+=("${line%/}")
 done < "$EXCLUDE"
-for path in "${excluded[@]}"; do rm -rf "${tree:?}/$path"; done
+# They are never read, not only removed afterwards: a CI checkout does not have every file of design/ (.gitlab-ci.yml).
+# Without --worktree-attributes git looks at each of them first, for a .gitattributes, and reports the ones it lacks.
+git -C "$ROOT" archive --worktree-attributes HEAD -- . "${excluded[@]/#/:(exclude)}" | tar -x -C "$tree"
 
 # ---- the check ----------------------------------------------------------------------------------
 [ -s "$tree/LICENSE" ] || fail "there is no LICENSE"

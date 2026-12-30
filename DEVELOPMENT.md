@@ -323,6 +323,19 @@ ids to read those instead, `--before <id>` to look further back, or `--json` for
 
 Run `node --test scripts/ci/checks.test.mjs scripts/ci/server-test-readers.test.mjs` when changing the selector.
 
+### What a job fetches
+
+`design/` is most of this repository's size, nearly all of it pictures and PDFs, and every job on the k3s runner starts with an
+empty folder. So there the `pre_get_sources_script` hook in `.gitlab-ci.yml` turns the fetch into a partial clone with a sparse
+checkout: `design/**/*.png`, `*.gif` and `*.pdf` are neither downloaded nor written. The rest of `design/` is, because the
+browser tests build pages from it.
+
+- A test or a script that reads one of those files finds it missing in CI. Keep what a test needs outside `design/`.
+- `git` in a job cannot read a file that was left out, or an old version of 16 KiB or more. `git diff --name-only`,
+  `git log` and `git status` work. Give a job that needs more `GIT_DEPTH: "0"`: it gets everything.
+- The VM runner keeps its checkout between jobs and fetches only what is new, so the hook does nothing there. It must not:
+  a later job of a branch without the hook would fail on the files missing from that checkout.
+
 ### CI images
 
 `scripts/ci/images/` has a Dockerfile for each of the two images CI jobs run in. `node.Dockerfile` is Node 24 with

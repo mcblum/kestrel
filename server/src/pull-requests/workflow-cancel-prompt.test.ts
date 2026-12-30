@@ -100,7 +100,8 @@ it('Stop on a session on another computer answers though the agent takes its tim
   const repo = repository(false);
   const project = await mini.runtime.registerProject(repo.cwd, 'slow');
   const session = await mini.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Work', permission: 'auto' });
-  await until(() => mini.runtime.isRunning(session.id), 'the turn runs');
+  // Not only `isRunning`: that is true while the session is still starting, and a Stop then abandons the start without the agent.
+  await until(() => mini.fake.turns.length === 1, 'the agent has the turn');
   await until(async () => (await laptop.workspace.view()).sessions.some((s) => s.id === session.id), 'the laptop lists it');
   let stopped!: () => void;
   mini.fake.onStop = () => new Promise<void>((resolve) => { stopped = resolve; });

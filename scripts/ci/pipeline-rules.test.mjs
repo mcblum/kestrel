@@ -7,7 +7,8 @@
 // API call would get. Where a test needs it, `changes:` is false instead: a merge request that changed no code.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -539,4 +540,53 @@ test('imported code runs in a public image with no cache and nothing from the pr
   assert.deepEqual(resolved(name, 'tags'), ['pr-bridge-isolated']);
   assert.deepEqual(resolved(name, 'before_script'),
     ['corepack enable', 'pnpm config set store-dir "$CI_PROJECT_DIR/.pnpm-store"', 'pnpm install --frozen-lockfile']);
+});
+
+test('a job that starts with an empty folder leaves design/ pictures on the server, and any other fetches everything', () => {
+  const hook = config.default.hooks.pre_get_sources_script.join('\n');
+  // A job's own hooks would replace these, and a job cannot be seen to have lost them.
+  for (const name of Object.keys(config)) assert.equal(name === 'default' ? undefined : config[name]?.hooks, undefined, name);
+  const work = mkdtempSync(join(tmpdir(), 'kestrel-checkout-'));
+  try {
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|KUBERNETES_|CI_)/.test(key)));
+    const git = (cwd, env, ...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim();
+    const source = join(work, 'source');
+    const files = { 'design/a/page.tsx': 100, 'design/a/large.html': 40_000, 'design/a/b/light.png': 40_000, 'design/notes.pdf': 40_000,
+      'server/large.ts': 40_000, 'ui/logo.png': 40_000 };
+    for (const [file, size] of Object.entries(files)) {
+      mkdirSync(dirname(join(source, file)), { recursive: true });
+      writeFileSync(join(source, file), file.padEnd(size, file));
+    }
+    const plain = { ...clean, HOME: work, GIT_CONFIG_NOSYSTEM: '1' };
+    git(source, plain, 'init', '-q');
+    git(source, plain, 'config', 'uploadpack.allowFilter', 'true');
+    git(source, plain, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    git(source, plain, 'add', '-A');
+    git(source, plain, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'files');
+    const sha = git(source, plain, 'rev-parse', 'HEAD');
+
+    /** The files a job has after the runner's commands (shells/abstract.go in GitLab Runner), and what stayed behind. */
+    const checkout = (name, extra) => {
+      const [home, project] = [join(work, name, 'home'), join(work, name, 'project')];
+      mkdirSync(home, { recursive: true });
+      const env = { ...plain, HOME: home, CI_PROJECT_DIR: project, ...extra };
+      execFileSync('sh', ['-ec', hook], { env, stdio: 'pipe' });
+      git(work, env, 'init', '-q', project);
+      git(project, env, 'remote', 'add', 'origin', `file://${source}`);
+      git(project, env, 'fetch', 'origin', '--no-recurse-submodules', `+${sha}:refs/pipelines/1`, '--depth', '20', '--prune', '--quiet');
+      git(project, env, 'checkout', '-f', '-q', sha);
+      // The script runs in another container, without the hook's settings.
+      assert.equal(git(project, plain, 'status', '--porcelain'), '', name);
+      const missing = git(project, plain, 'rev-list', '--objects', '--missing=print', sha).split('\n').filter(line => line.startsWith('?'));
+      return { files: Object.keys(files).filter(file => existsSync(join(project, file))), missing: missing.length };
+    };
+    const everything = { files: Object.keys(files), missing: 0 };
+    const pod = { KUBERNETES_SERVICE_HOST: '192.0.2.1' };
+    assert.deepEqual(checkout('pod', { ...pod, GIT_DEPTH: '20' }),
+      { files: ['design/a/page.tsx', 'design/a/large.html', 'server/large.ts', 'ui/logo.png'], missing: 2 });
+    assert.deepEqual(checkout('vm', {}), everything);
+    assert.deepEqual(checkout('history', { ...pod, GIT_DEPTH: '0' }), everything);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
