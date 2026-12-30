@@ -13,7 +13,8 @@ import { dirname, join, matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { all, RESERVATIONS, variablesOf } from './checks.mjs';
+import { PAGES } from '../../ui/tests/built-pages.ts';
+import { all, RESERVATIONS, select, variablesOf } from './checks.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const reference = { tag: '!reference', collection: 'seq', resolve: seq => seq };
@@ -431,6 +432,25 @@ test('a change to any root file the cached checks depend on is a code change', (
   }
 });
 
+test('every design page the browser tests build starts a pipeline and selects the browser tests by itself, a picture neither', () => {
+  const { regexp } = config['.when-code-changed'].rules.find(rule => rule.changes).changes;
+  const code = new RegExp(regexp.replace('(?m)\\A', '^').replace(/\\z/g, '$'), 's');
+  const pages = PAGES.filter(page => page.startsWith('design/'));
+  assert.ok(pages.includes('design/scope-of-work/pane-built.html') && pages.includes('design/nested-prs/built.html'));
+  for (const page of pages) {
+    assert.ok(code.test(page), page);
+    assert.ok(select([page]).jobs.includes('test-browser'), page);
+  }
+  // The rule and the UI's inputs (ui/package.json) each list the kinds of file a page can load. Each is asked about by itself.
+  for (const kind of ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'css', 'html', 'json', 'svg']) {
+    const file = `design/scope-of-work/helper.${kind}`;
+    assert.ok(code.test(file), file);
+    assert.ok(select([file]).jobs.includes('test-browser'), file);
+  }
+  for (const file of ['design/cluster/cores-in-use-dark.png', 'design/a/b.pdf', 'design/a/notes.md']) assert.ok(!code.test(file), file);
+  assert.ok(code.test('.githooks/pre-commit'));
+});
+
 test('no changes: expression is longer than GitLab accepts, which would refuse every pipeline', () => {
   for (const name of Object.keys(config).filter(name => !reserved.has(name))) {
     for (const { changes } of config[name].rules ?? []) {
@@ -503,7 +523,7 @@ test('a release waits for every part of every check, and the recorded times come
   const needed = name => config[name].needs.map(need => need.job ?? need);
   for (const name of ['release', 'release-notify']) assert.deepEqual(new Set(needed(name)), new Set(VERIFICATION), name);
   assert.deepEqual(new Set(needed('stable-release')), new Set([...VERIFICATION, 'plan-stable-release']));
-  assert.deepEqual(new Set(needed('record-test-times')), new Set(VERIFICATION.filter(name => name.includes('/'))));
+  assert.deepEqual(new Set(needed('record-test-times')), new Set(['choose-checks', ...VERIFICATION.filter(name => name.includes('/'))]));
 });
 
 test('every check runs in one of our images, named by content tag and digest, and installs from the store inside it', () => {

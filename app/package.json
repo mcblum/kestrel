@@ -21,6 +21,21 @@
   "nx": {
     "tags": [
       "type:app"
-    ]
+    ],
+    "targets": {
+      "test": {
+        "inputs": [
+          "default",
+          "suiteRunner",
+          "{workspaceRoot}/scripts/**/*",
+          "{workspaceRoot}/.githooks/**/*",
+          "{workspaceRoot}/whats-new/**/*",
+          "{workspaceRoot}/*/package.json",
+          "{workspaceRoot}/packages/*/package.json",
+          "{workspaceRoot}/server/vitest.config.ts",
+          "{workspaceRoot}/server/src/test-*.ts"
+        ]
+      }
+    }
   }
 }

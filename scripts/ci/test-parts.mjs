@@ -13,6 +13,7 @@ const WORTH_A_PART = 0.1;
 /** The median of the newest runs is used, and never of fewer than MIN_RUNS: one slow runner says nothing about a file. */
 const RECENT_RUNS = 5;
 export const MIN_RUNS = 3;
+const RECORD_EVERY_MS = 24 * 60 * 60 * 1000;
 const STALE_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function median(values) {
@@ -31,6 +32,12 @@ export function runsOf(text) {
   } catch {
     return [];
   }
+}
+
+/** Whether a run of every suite is wanted for its times: none was recorded in the day before this pipeline. */
+export function recordingDue(text, created) {
+  const asked = Date.parse(created);
+  return !runsOf(text).some(run => asked - Date.parse(run.at) < RECORD_EVERY_MS);
 }
 
 /** A suite's recent times, or null when there are too few or they are old. `created` is when the pipeline asking was

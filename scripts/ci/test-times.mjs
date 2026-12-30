@@ -2,7 +2,7 @@
 //
 // While they run on main, the reporters beside this file and ui/tests/run.ts add a line for each file, page and step to
 // the file KESTREL_TEST_TIMES names; GitLab keeps those as artifacts. `record-test-times` then runs
-//   node scripts/ci/test-times.mjs <folder of those files> <history.json>
+//   node scripts/ci/test-times.mjs <folder of those files> <history.json> <chosen-checks.json>
 // which adds the run to the history of the last recorded pipeline and writes the new history, an artifact of its own.
 import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,12 +74,22 @@ export async function lastHistory(env, file, get = fetch) {
 }
 
 if (import.meta.main) {
-  const [folder, file] = process.argv.slice(2);
-  if (!folder || !file) throw new Error('Usage: node scripts/ci/test-times.mjs <folder> <history.json>');
+  const [folder, file, chosen] = process.argv.slice(2);
+  if (!folder || !file || !chosen) throw new Error('Usage: node scripts/ci/test-times.mjs <folder> <history.json> <chosen-checks.json>');
+  const history = await lastHistory(process.env, file);
+  if (JSON.parse(readFileSync(chosen, 'utf8')).accepted === true) {
+    // Its commit had passed as a merge request, so no suite ran. The history goes on, or it would expire. A pipeline that
+    // ran the suites and noted nothing is a failure, which `record` reports.
+    writeFileSync(file, JSON.stringify({ runs: history }));
+    console.log('No suite ran here: the history stays as it was.');
+  } else record(folder, file, history);
+}
+
+function record(folder, file, earlier) {
   const { suites, problems } = collect(folder, testFiles());
   if (problems.length) throw new Error(`The parts did not run every test file exactly once.\n${problems.join('\n')}`);
   const run = { pipeline: Number(process.env.CI_PIPELINE_ID), at: new Date().toISOString(), suites };
-  const history = withRun(await lastHistory(process.env, file), run);
+  const history = withRun(earlier, run);
   writeFileSync(file, JSON.stringify(history));
   for (const [name, { files }] of Object.entries(suites)) {
     const slowest = Object.entries(files).toSorted(([, a], [, b]) => b - a).slice(0, 5);

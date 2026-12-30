@@ -14,7 +14,10 @@
     "workspaceConfig": [
       {
         "json": "{workspaceRoot}/package.json",
-        "excludeFields": ["scripts", "version"]
+        "excludeFields": [
+          "scripts",
+          "version"
+        ]
       },
       "{workspaceRoot}/tsconfig*.json",
       "{workspaceRoot}/{.npmrc,.pnpmfile.cjs,.pnpmfile.mjs}",
@@ -25,6 +28,10 @@
       {
         "runtime": "node scripts/ci/nx-environment.mjs"
       }
+    ],
+    "suiteRunner": [
+      "{workspaceRoot}/.gitlab-ci.yml",
+      "{workspaceRoot}/scripts/ci/{checks,passed,server-test-readers,test-files,test-parts,test-times,time-budget,node-times,vitest-times}.mjs"
     ]
   },
   "targetDefaults": {

@@ -38,7 +38,8 @@ requests stay fast-forward only. On a release line a Maintainer's Run pipeline (
 ## What a merge does
 
 [GitLab CI](.gitlab-ci.yml) runs these checks in parallel after lint. For code changes on
-`main` and release lines, all seven must pass before publishing. Ordinary merge requests
+`main` and release lines, all seven must pass before publishing. On `main`,
+a commit that passed in its merge request is accepted without running the test suites again. Ordinary merge requests
 run the [affected checks](DEVELOPMENT.md#merge-request-checks); a merge request into a release line
 always runs all of them, because a backport goes into a shipping branch.
 

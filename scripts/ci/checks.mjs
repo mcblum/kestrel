@@ -3,15 +3,17 @@
 //   node scripts/ci/checks.mjs            whether this job, or this part of one, has work: prints run or skip
 //   node scripts/ci/checks.mjs --test     runs this part's tests
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { isVersion } from '../../app/release-channel.mjs';
 import { pagesOf } from '../../ui/tests/built-pages.ts';
 import { RELEASE_LINE } from '../release/release-branches.mjs';
+import { passedInMergeRequest, subjectOf } from './passed.mjs';
 import { readersOf } from './server-test-readers.mjs';
 import { testFiles } from './test-files.mjs';
-import { FALLBACK_PARTS, readTimes, split } from './test-parts.mjs';
+import { FALLBACK_PARTS, readTimes, recordingDue, split } from './test-parts.mjs';
 import { note } from './test-times.mjs';
 
 const ui = ['typecheck-ui', 'test-ui', 'test-browser', 'build-ui'];
@@ -32,12 +34,14 @@ const serverSource = path => /^server\/src\/[\w./-]+\.tsx?$/.test(path) && !path
 const layoutTop = /^(server|ui)\/src\/[^/]+\.tsx?$/;
 // The installer's tests, which test-app runs, reach these (scripts/release/install.test.mjs; checks.test.mjs holds the list to it).
 const installerSource = /^(server\/src\/shared\/node-(bundle|sandbox)|packages\/agent-contract\/src\/(computers\/node-(service|update)|core\/shutdown))\.ts$/;
+const APPS = { server: '@kestrel/server', ui: '@kestrel/ui', app: '@kestrel/app' };
 const full = reason => ({ jobs: all, vitest: ['run'], libraries: 'all', pages: true, reason });
 
 /** The checks for a merge request's changes: paths that were edited, or `{ path, status }` with git's A, M or D. A move
  *  is a removal and an addition. What imported a removed file had to change with it, so its importers are in the same
- *  list and bring their tests; the tests that read files without importing them are added by path. */
-export function select(changes) {
+ *  list and bring their tests; the tests that read files without importing them are added by path. A path that no rule here
+ *  narrows is Nx's to answer: every suite of the projects it affects runs whole. */
+export function select(changes, affected = affectedProjects) {
   const jobs = new Set();
   const sources = new Set();
   const providers = new Set();
@@ -45,6 +49,7 @@ export function select(changes) {
   let libraryTests = false;
   let related = false;
   let pages = false;
+  const others = [];
   for (const change of changes) {
     const { path, status } = typeof change === 'string' ? { path: change, status: 'M' } : change;
     const removed = status === 'D';
@@ -78,9 +83,10 @@ export function select(changes) {
       if (!removed) sources.add(path.slice('server/'.length));
       // Its part on a real page runs where there is a browser.
       if (path === 'server/src/browser-contract.test.ts') jobs.add('test-browser');
+    } else if (!serverSource(path)) {
+      // Package manifests, setup files, fixtures, build inputs, what lies outside the projects and new areas.
+      others.push(path);
     } else {
-      // Package manifests, setup files, fixtures, build inputs and new areas all take the full path.
-      if (!serverSource(path)) return full('Unscoped change: ' + path);
       for (const job of server) jobs.add(job);
       related = true;
       if (!removed) sources.add(path.slice('server/'.length));
@@ -94,7 +100,27 @@ export function select(changes) {
     if (readers.length) jobs.add('test-server');
     if (installerSource.test(path) || (status !== 'M' && layoutTop.test(path))) jobs.add('test-app');
   }
-  if (!jobs.size) return full('No recognized code changes');
+  let wholeServer = false;
+  if (others.length) {
+    const projects = affected(others);
+    if (!projects) return full('Nx did not say what these affect: ' + others.join(', '));
+    for (const project of projects) {
+      if (project === APPS.ui) {
+        for (const job of ui) jobs.add(job);
+        pages = true;
+      } else if (project === APPS.app) {
+        // typecheck-server also holds the workspace to its module boundaries, which the desktop shell has no job for.
+        for (const job of ['test-app', 'typecheck-server']) jobs.add(job);
+      } else if (project === APPS.server) {
+        for (const job of [...server, 'test-browser']) jobs.add(job);
+        wholeServer = true;
+      } else if (project !== '@kestrel/spike') {
+        for (const job of server) jobs.add(job);
+        libraryTests = true;
+      }
+    }
+  }
+  if (!jobs.size) return { jobs: [], vitest: [], libraries: 'none', pages: false, reason: 'Nothing affected' };
 
   // Include the whole provider suite even when a subprocess or dynamic import hides
   // an edge. Vitest also follows static imports into tests outside the provider.
@@ -104,9 +130,32 @@ export function select(changes) {
     if (!tests.length) return full('Missing provider tests');
     for (const test of tests) sources.add(dir + '/' + test);
   }
-  const vitest = librarySource ? ['run'] : related || providers.size ? ['related', '--run', ...sources] :
+  const vitest = librarySource || wholeServer ? ['run'] : related || providers.size ? ['related', '--run', ...sources] :
     sources.size ? ['run', ...sources] : [];
+  if (others.some(runsSuites)) return { jobs: [...jobs], vitest, libraries: 'all', pages, reason: 'Affected checks' };
   return { jobs: [...jobs], vitest, libraries: librarySource || libraryTests ? 'affected' : 'none', pages, reason: 'Affected checks' };
+}
+
+/** Whether this file is part of what runs the suites. The libraries' tests go through it too, but do not have it as an input:
+ *  every change to it would empty their cache. */
+const runsSuites = path => JSON.parse(readFileSync(ROOT + 'nx.json', 'utf8')).namedInputs.suiteRunner
+  .some(input => matchesGlob(path, input.replace('{workspaceRoot}/', '')));
+
+/** The projects Nx says these files affect, or null when it cannot say. What a suite reads outside its project is an input of
+ *  that project's `test` target (nx.json, "suiteRunner", and each app's package.json). */
+export function affectedProjects(files) {
+  // Standard output is this script's answer to its job, so nothing else may write there.
+  const options = { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, NX_DAEMON: 'false' } };
+  try {
+    // choose-checks installs nothing unless a change needs this answer.
+    if (!existsSync(ROOT + NX)) execFileSync('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { ...options, stdio: ['ignore', 2, 2] });
+    const answer = execFileSync(process.execPath, [NX, 'show', 'projects', '--affected', '--files=' + files.join(','), '--json'], options);
+    const projects = JSON.parse(answer.slice(answer.indexOf('[')));
+    return Array.isArray(projects) ? projects : null;
+  } catch (error) {
+    console.error('Nx cannot name the affected projects: ' + error.message);
+    return null;
+  }
 }
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
@@ -135,16 +184,29 @@ export function plan(env) {
     let bumped = false;
     for (let i = 0; i < diff.length - 1; i += 2) {
       const path = diff[i + 1];
-      const status = diff[i].match(/^:(?:100644 100644 \S+ \S+ (M)|000000 100644 \S+ \S+ (A)|100644 000000 \S+ \S+ (D))$/)?.slice(1).find(Boolean);
+      const status = diff[i].match(/^:(?:(?:100644 100644|100755 100755) \S+ \S+ (M)|000000 100(?:644|755) \S+ \S+ (A)|100(?:644|755) 000000 \S+ \S+ (D))$/)?.slice(1).find(Boolean);
       if (!status) return full('File mode or type change: ' + path);
       if (path === 'app/package.json' && status === 'M' && versionBump(base, head)) bumped = true;
       else changes.push({ path, status });
     }
     if (bumped && !changes.length) return { jobs: [], vitest: [], reason: 'Version only' };
+    if (!changes.length) return full('No changes to compare');
     return select(changes);
   } catch (error) {
     return full('Cannot determine changes: ' + error.message);
   }
+}
+
+/** What a push to main runs when its commit passed as a merge request: only what Nx caches, because main's pipelines are
+ *  the ones that fill the shared cache. Once a day a push runs everything all the same, which records how long the test
+ *  files take. */
+export const ACCEPTED = { accepted: true, jobs: ['typecheck-ui', 'build-ui', ...server], vitest: [], libraries: 'all', pages: false };
+export async function choose(env, times, passed = passedInMergeRequest) {
+  const push = env.CI_PIPELINE_SOURCE === 'push' && env.CI_COMMIT_BRANCH && env.CI_COMMIT_BRANCH === env.CI_DEFAULT_BRANCH;
+  if (!push || env.KESTREL_FULL_CI === '1') return plan(env);
+  if (recordingDue(times, env.CI_PIPELINE_CREATED_AT)) return full('The test times are due to be recorded');
+  const { iid, reason } = await passed(env);
+  return iid ? { ...ACCEPTED, reason: `This commit passed in merge request !${iid}` } : full(reason);
 }
 
 /** What `choose-checks` decided, where it and the jobs after it run. Each checkout may hold different history, so a part
@@ -162,6 +224,7 @@ function chosenChecks() {
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const NX = 'node_modules/nx/dist/bin/nx.js';
 /** The recorded times a pipeline loads once, for all its parts (`load-test-times`). */
 const TIMES = ROOT + 'test-times.json';
 /** What a suite's jobs do besides its files, and which part does it. */
@@ -271,7 +334,8 @@ function recordTo(suite, env) {
 }
 
 function runServer({ vitest, libraries, start, note: how }, env) {
-  const to = recordTo('server', env);
+  // The libraries' tests alone are no run of the suite.
+  const to = vitest.length ? recordTo('server', env) : undefined;
   if (libraries !== 'none') {
     const targets = libraries === 'all' ? ['run-many', '-t', 'test-unit'] :
       ['affected', '-t', 'test-unit', '--base', env.CI_MERGE_REQUEST_DIFF_BASE_SHA, '--head', env.CI_COMMIT_SHA];
@@ -310,8 +374,9 @@ if (import.meta.main) {
   const env = process.env;
   const times = suite => readTimes(TIMES, suite, env.CI_PIPELINE_CREATED_AT);
   if (process.argv[2] === '--choose') {
-    const chosen = plan(env);
-    writeFileSync(CHOSEN, JSON.stringify(chosen));
+    const recorded = existsSync(TIMES) ? readFileSync(TIMES, 'utf8') : '';
+    const chosen = await choose(env, recorded);
+    writeFileSync(CHOSEN, JSON.stringify({ ...chosen, subject: subjectOf(env) }));
     console.log(chosen.reason, chosen.jobs.join(', '));
     const reserved = reservations(chosen, env, times);
     writeFileSync(RESERVED, reserved);

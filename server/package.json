@@ -80,6 +80,17 @@
           "^default",
           "{workspaceRoot}/packages/*/src/**/*"
         ]
+      },
+      "test": {
+        "inputs": [
+          "default",
+          "^default",
+          "suiteRunner",
+          "{workspaceRoot}/whats-new/**/*",
+          "{workspaceRoot}/scripts/release/**/*",
+          "{workspaceRoot}/app/package.json",
+          "{workspaceRoot}/app/native/**/*"
+        ]
       }
     }
   }

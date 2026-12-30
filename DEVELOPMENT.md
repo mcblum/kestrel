@@ -311,10 +311,20 @@ before creating a new MR pipeline or set `KESTREL_FULL_CI=1` for that pipeline.
 - A deletion is checked like an edit, and a move like a deletion and an addition: what imported the file had to change
   too, and brings its tests. A file that comes or goes at the top of `server/src` or `ui/src` also runs the layout check.
 - Mixed changes combine their checks. A valid version bump by itself adds no checks, nor does Markdown under
-  `agents/` and `docs/`. Fixtures, configuration, the lockfile, what Vitest loads before every test,
-  file mode changes, unknown code and missing diff history trigger full verification.
-  Documentation-only changes keep the existing CI path.
-- Code changes on main and beta release pipelines run everything. Imported GitHub requests keep their
+  `agents/` and `docs/`. File mode changes and missing diff history trigger full verification.
+- Any other file (a manifest, a fixture, configuration, the lockfile, `design/`, `scripts/`) is asked of
+  `nx show projects --affected`, and every suite of the projects it names runs whole. What a suite reads outside its project
+  is an input of that project's `test` target in its `package.json`; `suiteRunner` in `nx.json` is what runs the suites
+  themselves, `.gitlab-ci.yml` included, and a change to it also runs every library's tests. **When a test starts reading a file elsewhere, add it there**, or a change to that
+  file will not run the test. Name what to include: `affected` ignores a `!` pattern outside the project. Nothing reads the
+  pictures and PDFs of `design/`, so they run nothing. `choose-checks` installs the packages only when it has to ask, and
+  without an answer everything runs.
+- A push to main whose commit passed in its merge request is not tested again. Merges are fast-forward only, so it is the same
+  commit; the merge request must also have been into main and from the commit main was at, or it may have tested fewer changes
+  (`scripts/ci/passed.mjs`). Only the cached checks run, because main fills the shared Nx cache. Everything runs when
+  no such pipeline is found, with `KESTREL_FULL_CI=1`, and on the first push after a day without a full run, which records the
+  test times. Release lines always run everything.
+- Imported GitHub requests keep their
   isolated checks without the trusted cache or browser.
 
 `node scripts/ci/timings.mjs` shows where full pipelines spend their time: wall time, then queue, start-up, git, cache,

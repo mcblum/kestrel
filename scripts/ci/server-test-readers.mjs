@@ -26,11 +26,11 @@ export const READERS = {
 const ACCOUNTED = {
   'src/own-node.test.ts': 'runs own-node.ts, which it imports',
   'src/persistence/checkpoints.test.ts': 'runs sqlite.ts, which it imports',
-  'src/node-control/launcher.test.ts': 'reads scripts/release, which runs everything',
+  'src/node-control/launcher.test.ts': 'reads scripts/release, an input of the server\'s tests (server/package.json)',
   'src/pull-requests/host-writes-wait.test.ts': 'writes a program that logs beside itself, in a temp folder',
-  'src/whats-new/whats-new.test.ts': 'reads whats-new/, which runs everything',
-  'src/start-server.ts': 'reads app/package.json and whats-new/, which run everything',
-  'src/sim-helper.ts': 'builds app/native, which runs everything',
+  'src/whats-new/whats-new.test.ts': 'reads whats-new/, an input of the server\'s tests',
+  'src/start-server.ts': 'reads app/package.json and whats-new/, inputs of the server\'s tests',
+  'src/sim-helper.ts': 'builds app/native, an input of the server\'s tests',
   'src/factories/store-launch.ts': 'starts store-command.ts: foreman-flow.test.ts',
   'src/feed/seed-feed.ts': 'copies sample pictures: seed-feed.test.ts',
   'src/feed/seed-feed-reviews.ts': 'copies sample pictures: seed-feed.test.ts',
@@ -43,7 +43,7 @@ export const readersOf = path => /\.test\.tsx?$/.test(path) ? [] :
   Object.keys(READERS).filter(test => READERS[test].test(path));
 
 const OWN_PATH = /\bimport\.meta\.(url|dirname|filename)\b|\b__(dirname|filename)\b/;
-// Fixtures and package manifests run everything when they change. A package's own files are not the repository's.
+// Fixtures and package manifests run every server test when they change. A package's own files are not the repository's.
 const COVERED = /fixtures\b|factory-card-examples\/|package\.json|createRequire\(import\.meta\.url\)/;
 
 /** What is wrong with the lists above, given server/src as a map of path (`src/…`) to text. */

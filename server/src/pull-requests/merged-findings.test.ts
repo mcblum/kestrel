@@ -10,11 +10,15 @@ import { FindingActions } from '../finding-actions.ts';
 import { ReviewEndActions } from '../review-end.ts';
 import { manualTimers } from '../background/runner.ts';
 import { makeRepo } from '../test-repo.ts';
+import { GIT_TEST_TIMEOUT_MS } from '../test-timeouts.ts';
 import { AttentionWatch } from './attention-watch.ts';
 import { mapGhItem } from './github.ts';
 import { mapGlabMergeRequest } from './gitlab.ts';
 import { closeMergedFindings, MergedHistory, mergedRequests, type Contained, type MergedRequest } from './merged-findings.ts';
 import { ReviewedCommits } from './reviewed-commit.ts';
+
+// Builds real git repositories: room under a loaded machine (test-timeouts.ts).
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS });
 
 const WORK = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);

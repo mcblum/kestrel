@@ -64,6 +64,15 @@
           "!{projectRoot}/**/*.{css,html,md,png,svg}",
           "^production"
         ]
+      },
+      "test": {
+        "inputs": [
+          "default",
+          "^default",
+          "suiteRunner",
+          "{workspaceRoot}/server/package.json",
+          "{workspaceRoot}/design/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,css,html,json,svg}"
+        ]
       }
     }
   }

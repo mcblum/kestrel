@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { collect, lastHistory, note, withRun } from './test-times.mjs';
 
 const scratch = t => {
@@ -30,6 +33,26 @@ test('the parts’ notes become one run, and a file no part or two parts ran is 
   const broken = collect(dir, { ...expected, server: [...expected.server, 'src/new.test.ts'] }).problems.join('\n');
   assert.match(broken, /no part ran src\/new\.test\.ts/);
   assert.match(broken, /more than one part ran src\/a\.test\.ts/);
+});
+
+test('the history goes on after a skip that was meant, and a full run without notes fails', async t => {
+  const dir = scratch(t);
+  const kept = '{"runs":[{"pipeline":1,"at":"2026-01-01T00:00:00Z","suites":{}}]}';
+  const server = createServer((_, response) => response.end(kept)).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const record = async (chosen, folder) => {
+    writeFileSync(join(dir, 'chosen.json'), JSON.stringify(chosen));
+    await promisify(execFile)(process.execPath, [fileURLToPath(new URL('./test-times.mjs', import.meta.url)), folder, join(dir, 'h.json'), join(dir, 'chosen.json')],
+      { env: { ...process.env, ...env, CI_API_V4_URL: `http://127.0.0.1:${server.address().port}`, CI_PIPELINE_ID: '2' } });
+  };
+  // Nothing noted: no folder at all, as when no artifact came, or an empty one.
+  for (const folder of [join(dir, 'missing'), mkdtempSync(join(dir, 'empty-'))]) {
+    await assert.rejects(record({ vitest: ['run'] }, folder), folder);
+    assert.equal(existsSync(join(dir, 'h.json')), false);
+  }
+  await record({ accepted: true }, join(dir, 'missing'));
+  assert.equal(readFileSync(join(dir, 'h.json'), 'utf8'), kept);
 });
 
 test('a retried job replaces its own run, and the history stays short', () => {
