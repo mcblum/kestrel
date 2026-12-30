@@ -46,4 +46,5 @@ export * from './workflow-changes.ts';
 export * from './workflow-flow.ts';
 export * from './workflow-gates.ts';
 export * from './workflow-stage-facts.ts';
+export * from './workflow-step-views.ts';
 export * from './worktree-guests.ts';

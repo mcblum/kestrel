@@ -29,7 +29,7 @@ export function registerRunOps(held: HeldFunnel, deps: RunOpsDeps): void {
       if (!run) return null;
       return runIsMine(run, deps.machine()) ? { here: true } : { here: false, machine: run.machine };
     })
-    .handle('run.stop', (args) => deps.runner.control(args.run, { type: 'stop', reason: args.reason?.trim().slice(0, 500) || 'Stopped by you.' }))
+    .handle('run.stop', (args) => deps.runner.control(args.run, { type: 'stop', reason: args.reason?.trim().slice(0, 500) || 'Stopped by you.', ...(args.now ? { now: true as const } : {}) }))
     .handle('run.control', (args) => {
       const event = controlOf(args.control, { ...args });
       if (!event || event.type === 'stop') throw new Refused('That is not a control of a run.');

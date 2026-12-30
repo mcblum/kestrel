@@ -4,11 +4,11 @@
 // Every refusal is a tool error with its reason; a definition that does not parse is refused before any card.
 import { Refused } from '@kestrel/agent-contract/core';
 import { instructionsDiff } from '../agent-book/propose.ts';
-import { WORKFLOW_PROPOSAL_KIND, type AccountWorkflow } from '@kestrel/factories';
+import { closingProgress, stepFacts, stepFactWords, WORKFLOW_PROPOSAL_KIND, type AccountWorkflow } from '@kestrel/factories';
 import { computerWords, NO_ACCOUNT_COMPUTERS, type AccountComputers } from '@kestrel/agent-contract/computers';
-import { shownWorkflowText, isSessionStage, stageKind, type Workflow } from '@kestrel/agent-contract/workflows';
+import { draftOf, shownWorkflowText, isSessionStage, stageKind, type Workflow } from '@kestrel/agent-contract/workflows';
 import { answerWords, checkAnswers, type Field } from '@kestrel/agent-contract/workflows';
-import { runGroup, type Run } from '@kestrel/agent-contract/workflows';
+import { failedSteps, isStopping, runGroup, type Run } from '@kestrel/agent-contract/workflows';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 import type { ToolResult } from '@kestrel/agent-contract';
@@ -51,13 +51,29 @@ export function workflowListText(workflows: readonly { id: string; def: Workflow
   return own.length === 0 ? [...lines, 'The account has no workflows of its own yet. workflow_propose proposes one.'].join('\n') : lines.join('\n');
 }
 
+/** The steps after a workflow's stages, one line each, so what a stage also tells or records is read without the definition. */
+function stepLines(def: Workflow): string[] {
+  const lines = Object.entries(def.stages).flatMap(([id]) => stepFacts(def, id).map((s) => `- after ${id}: ${s.name} · ${stepFactWords(s)}`));
+  return lines.length ? ['Steps after its stages:', ...lines] : [];
+}
+
+/** Where a run is with the steps of a stage that is over, and which steps of it failed. */
+function runSteps(w: Run): string {
+  const at = closingProgress(w);
+  return [
+    ...(at ? [`${isStopping(w) ? 'stopping, ' : ''}finishing its steps (${at.done})`] : []),
+    ...failedSteps(w).map((s) => `the step "${s.name}" after "${s.stage}" failed: ${s.line}`),
+  ].map((line) => `; ${line}`).join('');
+}
+
 /** `workflow_read`: the definition as its canonical text, and its newest runs. */
 export function workflowReadText(f: AccountWorkflow, runs: readonly Run[], computers: AccountComputers = NO_ACCOUNT_COMPUTERS): string {
   const mine = runs.filter((w) => w.workflow.id === f.id).slice(0, RUNS_READ);
-  const lines = mine.map((w) => `- ${w.id} (version ${w.workflow.version}): ${w.state}${w.at ? ` at "${w.at}"` : ''}${w.reason ? ` — ${w.reason}` : ''}`);
+  const lines = mine.map((w) => `- ${w.id} (version ${w.workflow.version}): ${w.state}${w.at ? ` at "${w.at}"` : ''}${w.reason ? ` — ${w.reason}` : ''}${runSteps(w)}`);
   return [
     `${f.def.name} (id ${f.id}), version ${f.version}, in the factory ${f.factory}${f.versions.length ? `; earlier versions kept: ${f.versions.map((v) => v.version).join(', ')}` : ''}.`,
     'Stages: ' + Object.keys(f.def.stages).map((id) => `${id} (${doesText(f.def, id)})`).join(', ') + '.',
+    ...stepLines(f.def),
     ...optionsText(f.def.options),
     '',
     'The definition (what you would change with workflow_propose):',
@@ -107,6 +123,21 @@ export function scriptsLine(text: string): string {
   }
 }
 
+/** The steps after its stages a definition has Kestrel carry out: saving it sends and writes them, so its card says so. '' for none. */
+export function stepsLine(text: string): string {
+  try {
+    const def = draftOf(JSON.parse(text));
+    const names = Object.keys(def.stages ?? {}).flatMap((id) => stepFacts(def, id).map((s) => `${s.name} after ${def.stages[id]!.name ?? id} (${s.when.toLowerCase()})`));
+    if (names.length === 0) return '';
+    const shown = names.slice(0, STEPS_NAMED);
+    return `Steps: ${shown.join(', ')}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ''}.`;
+  } catch {
+    return '';
+  }
+}
+/** Steps a proposal's card names before it counts the rest; its details list them all. */
+const STEPS_NAMED = 6;
+
 const BUTTON_SAVE = 'save';
 const BUTTON_NOT_NOW = 'deny';
 
@@ -121,7 +152,7 @@ export function workflowProposalKind(deps: { save(id: string | null, raw: unknow
         type: 'show',
         draft: {
           title: p.workflowId ? `Change the workflow ${p.name}?` : `Make the workflow ${p.name}?`,
-          reason: [p.workflowId ? `Version ${p.version}, from version ${p.base}.` : 'Version 1.', scriptsLine(p.text), p.why].filter(Boolean).join(' '),
+          reason: [p.workflowId ? `Version ${p.version}, from version ${p.base}.` : 'Version 1.', scriptsLine(p.text), stepsLine(p.text), p.why].filter(Boolean).join(' '),
           detail: p.text,
           payload: { proposal: p, ...(typeof payload.diff === 'string' && payload.diff ? { diff: payload.diff } : {}) },
           buttons: [{ id: BUTTON_NOT_NOW, label: 'Not now' }, { id: BUTTON_SAVE, label: `Save as version ${p.version}`, primary: true }],

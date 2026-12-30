@@ -11,7 +11,8 @@ import { WorkflowsBook } from './book.ts';
 import { WorkflowRunner } from './runner.ts';
 import { WorkflowsService } from './service.ts';
 import { FakeHost } from './test-host.ts';
-import { workflowProposalKind, workflowTools, type WorkflowProposal, type WorkflowTools } from './tools.ts';
+import { newRun, stepUnderWay, workflowStep } from '@kestrel/agent-contract/workflows';
+import { workflowProposalKind, workflowReadText, workflowTools, type WorkflowProposal, type WorkflowTools } from './tools.ts';
 import { Runs } from './runs.ts';
 
 const known = async () => ({ roles: [...BUILT_IN_ROLES], agents: [] });
@@ -92,6 +93,24 @@ describe('the workflow tools', () => {
     expect((await tools.workflowPropose({ workflow: 'Release the app', definition: text })).text).toContain('nothing changed');
     const plain = JSON.stringify({ ...JSON.parse(text), start: 'check' });
     expect((await tools.workflowPropose({ workflow: 'Release the app', definition: plain })).text).toContain('nothing changed');
+  });
+
+  it('names the steps after a stage in what an agent reads and on the card, and a run\'s failed step', async () => {
+    const after = [{ action: 'notify', channel: 'Kestrel', text: 'The release failed: {{this.error}}', on: 'fail' }, { action: 'notify', channel: 'Kestrel', text: 'Over.', name: 'Say it is over', on: 'always', retries: 0 }];
+    const text = JSON.stringify({ name: 'Release the app', stages: { ship: { name: 'Ship it', does: { command: './release' }, retries: 0, after, to: [{ stage: 'end' }] } } });
+    await tools.workflowPropose({ definition: text });
+    const shown = await workflowProposalKind({ save: (id, raw) => service.save(id, raw) }).propose({} as never, suggested[0]!);
+    expect(shown.type === 'show' && shown.draft.reason).toContain('Steps: Notify Kestrel after Ship it (on failure), Say it is over after Ship it (always).');
+    const saved = await service.save(null, text);
+    const read = await tools.workflowRead({ workflow: 'Release the app' });
+    expect(read.text).toContain('Steps after its stages:\n- after ship: Notify Kestrel · On failure\n- after ship: Say it is over · Kestrel · Always');
+    const def = await service.named('Release the app');
+    let run = workflowStep(newRun({ id: 'r1', workflow: { id: saved.id, version: 1, name: def.def.name }, def: def.def, machine: 'm', lead: 'lead', project: null, input: { kind: 'session', text: '', session: 'lead' } }, 0), { type: 'started' }, 1).run;
+    run = workflowStep(run, { type: 'stop', reason: 'Stopped by you.' }, 2).run;
+    expect(workflowReadText(def, [run])).toContain('stopping, finishing its steps (0 of 1 done)');
+    const at = stepUnderWay(run)!;
+    run = workflowStep(run, { type: 'step', stage: 'ship', attempt: at.attempt, step: at.id, try: at.try, result: { outcome: 'failed', reason: 'No answer.' } }, 3).run;
+    expect(workflowReadText(def, [run])).toContain('the step "Say it is over" after "ship" failed: No answer.');
   });
 
   it('refuses a new workflow with a name already taken', async () => {

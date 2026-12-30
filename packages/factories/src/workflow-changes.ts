@@ -1,13 +1,33 @@
 // What changed between two versions of a workflow, in one short line (the Definition & versions tab's list; Factories
 // design, section 15). The whole difference is the diff of their canonical texts; this names the first things that
 // changed, in the definition's order. Pure and browser-safe.
-import { END, workflowText, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
+import { END, stepName, workflowText, type Workflow, type WorkflowStage } from '@kestrel/agent-contract/workflows';
 
 /** How many changes the line names before "and N more". */
 const NAMED = 2;
 
 const wayName = (f: Workflow, stage: string): string => (stage === END ? 'Finish' : (f.stages[stage]?.name ?? stage));
 const wayKey = (t: WorkflowStage['to'][number]): string => `${t.stage}|${t.on ?? ''}`;
+
+/** The steps after a stage that came, went or changed. A step still there word for word is the same one, wherever it stands now. */
+function stepChanges(a: WorkflowStage, b: WorkflowStage): string[] {
+  const was = (a.after ?? []).map((step) => ({ name: stepName(step), text: JSON.stringify(step) }));
+  const is = (b.after ?? []).map((step) => ({ name: stepName(step), text: JSON.stringify(step) }));
+  const gone = [...was];
+  const come = is.filter((step) => {
+    const at = gone.findIndex((old) => old.text === step.text);
+    if (at >= 0) gone.splice(at, 1);
+    return at < 0;
+  });
+  const out: string[] = [];
+  for (const step of come) {
+    const at = gone.findIndex((old) => old.name === step.name);
+    if (at >= 0) gone.splice(at, 1);
+    out.push(`${at >= 0 ? 'Changes' : 'Adds'} the step ${step.name} after ${b.name}`);
+  }
+  for (const step of gone) out.push(`Removes the step ${step.name} after ${b.name}`);
+  return out.length === 0 && was.some((step, i) => step.text !== is[i]?.text) ? [`Reorders the steps after ${b.name}`] : out;
+}
 
 function stageChanges(a: WorkflowStage, b: WorkflowStage, before: Workflow, after: Workflow): string[] {
   const out: string[] = [];
@@ -25,6 +45,7 @@ function stageChanges(a: WorkflowStage, b: WorkflowStage, before: Workflow, afte
   if (a.prompt !== b.prompt) out.push(`Changes ${b.name}'s instructions`);
   if (JSON.stringify(a.outputs) !== JSON.stringify(b.outputs)) out.push(`Changes what ${b.name} hands over`);
   if (JSON.stringify(a.env) !== JSON.stringify(b.env)) out.push(`Changes the environment of ${b.name}`);
+  out.push(...stepChanges(a, b));
   if (a.retries !== b.retries) out.push(`${b.name} retries ${a.retries} → ${b.retries}`);
   if (a.timeoutMinutes !== b.timeoutMinutes) out.push(`${b.name} time limit ${a.timeoutMinutes} → ${b.timeoutMinutes} min`);
   if (a.same !== b.same) out.push(`Changes the session ${b.name} works in`);

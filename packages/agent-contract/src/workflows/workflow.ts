@@ -27,6 +27,7 @@ import { FAIL_WAYS_WORDS, routedByOutputs, waysProblem } from './workflow-ways.t
 import { COMMAND_INPUT_WORDS } from './workflow-command-input.ts';
 import { failedRunKeepProblem, type FailedRunKeepTime } from './failed-run-days.ts';
 import { isStepAction, notifyChannelProblem, readStepParams, STEP_ACTION_WORDS, StepProblem, stepFields, stepSendsPrompt, stepTexts, textRefsProblem, type StepParams } from './workflow-steps.ts';
+import { afterFields, afterNamesProblem, afterOrderProblem, afterTextProblem, afterTexts, AFTER_WORDS, laterKeyProblem, LATER_STAGE_KEYS, LATER_WORKFLOW_KEYS, readAfter, readsAfter, stepOut, thisRefProblem, thisScope, type AfterStep } from './workflow-after.ts';
 import { COMMAND_SECRETS_MAX, COMMAND_SECRETS_WORDS, envNameProblem, vaultKeyProblem } from './command-secrets.ts';
 import { COMMAND_ARTIFACTS_WORDS, commandArtifactsOf } from './command-artifacts.ts';
 import { CARD_EXPIRES_MINUTES_MAX, isCardId, parseDecision, parseTemplates, type CardTemplate, type WayDecision } from '../factories/factory-cards.ts';
@@ -86,7 +87,7 @@ export const CARD_WORDS = 'Optionally cards: { <id>: { title, summary?, slots: {
  * The definition format as an agent is told it, worded once: `workflow_propose`'s description and the drafting session's
  * block (shared/factory-draft.ts) both say this.
  */
-export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end) or as "done" so it ends as a success even though a stage failed on the way (use it where the failure was dealt with, such as a review whose findings were fixed and passed by a second review stage); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on (the computers that may run it, in order, each by its name; Kestrel keeps which computer it is, so renaming it later changes nothing), quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. A scheduled run that ends as failed keeps its worktree so Retry stage can go on in it, for as long as the user set in Settings → Git (7 days unless changed). Set keepFailedRunDays (0 to 90, or "always" to keep it until the user removes it) to override that for this workflow: 0 keeps only the run's report and history, which suits a check that runs often. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }, and each of values { id, label }, its id any one line of text such as "4.1"); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures", what a stage hands over is "stage.output"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ENV_WORDS} ${COMMAND_ARTIFACTS_WORDS} ${OUTPUTS_WORDS} ${FAIL_WAYS_WORDS} ${FORMAT_WORDS}`;
+export const WORKFLOW_FORMAT_WORDS = `The definition is JSON: name, start, stages (each with does: one of role, agent, action, workflow, factory, command or gate; prompt; to: the next stages, each with when, and on "pass" or "fail" where it is a way for a result, and on a way to "end" optionally as "failed" so the run ends as a failure (use it where a handled failure, such as a fail way to an investigation, still reaches the end) or as "done" so it ends as a success even though a stage failed on the way (use it where the failure was dealt with, such as a review whose findings were fixed and passed by a second review stage); retries, minutes, same; and on a role or agent stage optionally preset: the id of a preset from Settings → Models & roles → Who does what that its session runs on, with the agent's or role's instructions unchanged; when that preset cannot run, the stage runs on the agent's own runner and fallbacks, or the role's), limits (stages, minutes), and optionally project, on (the computers that may run it, in order, each by its name; Kestrel keeps which computer it is, so renaming it later changes nothing), quiet and archiveOnSuccess. Set archiveOnSuccess to true to archive sessions created by a successful run. The session that requested it stays open. A scheduled run that ends as failed keeps its worktree so Retry stage can go on in it, for as long as the user set in Settings → Git (7 days unless changed). Set keepFailedRunDays (0 to 90, or "always" to keep it until the user removes it) to override that for this workflow: 0 keeps only the run's report and history, which suits a check that runs often. Set quiet to true to suppress successful completion notices while keeping failures and requests for input. A command can read and write the factory store with kestrel store. Session stages can use the store tools, list tickets with ticket_list, and send run_note to active runs in the same factory. A factory input can collect arrivals into the store for later runs. Optionally options: fields whoever starts a run answers (each { id, label, kind: choice, choices, toggle, text or number, values, default, required }, and each of values { id, label }, its id any one line of text such as "4.1"); a gate may carry a form of the same fields; a stage may carry only, and a way out if, a condition over the answers ({ field, equals | includes | on | answered }, or all / any / not of those; a gate's field is "stage.field", what a session stage came to is "stage.outcome", "stage.sentBack", "stage.failures", what a stage hands over is "stage.output"). ${CARD_WORDS} The start stage may be a command. A command stage may set "endSuccessfullyOn": [10] to finish the run successfully on those exit codes (distinct integers from 1 to 125. Choose codes from 3 to 125 for scripts). Exit 0 follows the pass way and other nonzero codes still fail. Commands run in the lead’s worktree or its plain project folder. At most ${WORKFLOW_STAGES_MAX} stages. A definition that does not parse, or where some answers leave a stage with no way out, is refused before any card, naming the place and the reason. ${REQUEST_ACTION_WORDS} ${WORKFLOW_STAGE_WORDS} ${FACTORY_REQUEST_WORDS} ${STEP_ACTION_WORDS} ${COMMAND_INPUT_WORDS} ${COMMAND_SECRETS_WORDS} ${COMMAND_ENV_WORDS} ${COMMAND_ARTIFACTS_WORDS} ${OUTPUTS_WORDS} ${FAIL_WAYS_WORDS} ${AFTER_WORDS} ${FORMAT_WORDS}`;
 
 /** The end of a run, as a transition names it. */
 export const END = 'end';
@@ -239,6 +240,8 @@ export interface WorkflowStage {
   outputs?: Field[];
   /** Command exit codes that pass this stage and end the run without taking a way. */
   endSuccessfullyOn?: number[];
+  /** What Kestrel does once the stage's work is over, in order, before the run goes on (workflow-after.ts). */
+  after?: AfterStep[];
 }
 
 export interface WorkflowLimits {
@@ -511,6 +514,8 @@ function readTo(value: unknown, where: string, kind: StageKind): StageTo[] {
 function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowStage {
   const where = `stages.${id}`;
   if (!obj(value)) return fail(where, 'write the stage as an object.');
+  const later = laterKeyProblem(value, LATER_STAGE_KEYS, where);
+  if (later) throw new Problem(later.problem, later.path);
   const does = readDoes(value.does, `${where}.does`, known);
   const kind = stageKind(does);
   const session = kind === 'role' || kind === 'agent';
@@ -537,7 +542,18 @@ function readStage(id: string, value: unknown, known: WorkflowKnown): WorkflowSt
     ...envOf(value.env, where, kind, secrets.secrets),
     ...outputsOf(value.outputs, where, does, known),
     ...successfulExitsOf(value.endSuccessfullyOn, where, kind),
+    ...afterOf(value.after, id, known),
   };
+}
+
+function afterOf(value: unknown, id: string, known: WorkflowKnown): { after?: AfterStep[] } {
+  try {
+    const after = readAfter(value, id, { nest: known.home?.id === NEST_ID, channels: known.channels });
+    return after ? { after } : {};
+  } catch (error) {
+    if (error instanceof StepProblem) throw new Problem(error.message, error.where);
+    throw error;
+  }
 }
 
 function successfulExitsOf(value: unknown, where: string, kind: StageKind): { endSuccessfullyOn?: number[] } {
@@ -848,6 +864,8 @@ function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyI
   }
   if (!obj(value)) return fail('the definition', 'write it as one object: { name, project, on, start, stages, limits }.');
   const name = boundedText(value.name, 'name', WORKFLOW_NAME_MAX, true);
+  const later = laterKeyProblem(value, LATER_WORKFLOW_KEYS, '');
+  if (later) throw new Problem(later.problem, later.path);
   const project = boundedText(value.project ?? 'all', 'project', 300, true);
   if (value.on !== undefined && !Array.isArray(value.on)) fail('on', 'list the computers that may run it, in order.');
   if (value.quiet !== undefined && typeof value.quiet !== 'boolean') fail('quiet', 'use true or false.');
@@ -871,6 +889,8 @@ function read(raw: unknown, known: WorkflowKnown): { workflow: Workflow; legacyI
   checkChain(stages, known);
   const cards = readCards(value.cards, stages, known);
   const options = value.options === undefined || value.options === null ? undefined : formRead(value.options, 'options');
+  const names = afterNamesProblem(stages);
+  if (names) throw new Problem(names.problem, names.path);
   readConditions(value.stages as Record<string, unknown>, stages, options ?? [], start, known.lenient === true);
   readStepTexts(stages, options ?? [], known.lenient === true);
   // Read-only is the mode of the session an input starts the run with; the stages after it are its children, in Auto.
@@ -922,13 +942,18 @@ export function fieldScopeOf(def: Pick<Workflow, 'options' | 'stages'>): Map<str
     for (const f of stage.form ?? []) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
     if (isSessionStage(stage)) for (const f of STAGE_OUTCOME_FIELDS) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
     for (const f of stage.outputs ?? []) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
-    for (const f of stepFields(stage.does)) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
+    for (const f of [...stepFields(stage.does), ...afterFields(stage)]) scope.set(`${id}.${f.id}`, { ...f, label: `${stage.name}: ${f.label}` });
   }
   return scope;
 }
 
 /** The references a stage itself answers (its form, its outcome, or what it hands over): a condition of its own on them is no condition. */
-const ownRefs = (id: string, stage: WorkflowStage): string[] => [...(stage.form ?? []).map((f) => `${id}.${f.id}`), ...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS.map((f) => `${id}.${f.id}`) : []), ...stepFields(stage.does).map((f) => `${id}.${f.id}`), ...outputRefs(id, stage)];
+const ownRefs = (id: string, stage: WorkflowStage): string[] => [...(stage.form ?? []).map((f) => `${id}.${f.id}`), ...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS.map((f) => `${id}.${f.id}`) : []), ...stepFields(stage.does).map((f) => `${id}.${f.id}`), ...outputRefs(id, stage), ...readRefs(id, stage)];
+/** The references to what a stage's steps read, once its way is picked. */
+const readRefs = (id: string, stage: Pick<WorkflowStage, 'after'>): string[] => afterFields(stage).map((f) => `${id}.${f.id}`);
+
+/** The references a condition as written names, however deep, before it is known to be one. */
+const conditionRefs = (raw: unknown): string[] => (Array.isArray(raw) ? raw.flatMap(conditionRefs) : obj(raw) ? [...(typeof raw.field === 'string' ? [raw.field] : []), ...['all', 'any', 'not'].flatMap((k) => conditionRefs(raw[k]))] : []);
 
 /** The stages' `only` and their ways' `if`, read against the fields, then every combination of answers checked. */
 function readConditions(raw: Record<string, unknown>, stages: Record<string, WorkflowStage>, options: readonly Field[], start: string, lenient: boolean): void {
@@ -950,6 +975,8 @@ function readConditions(raw: Record<string, unknown>, stages: Record<string, Wor
       const read = parseCondition(value, `stages.${id}.to[${i}].if`, scope);
       if (!read.ok) throw new Problem(read.problem, `stages.${id}.to[${i}].if`);
       const mine = refsOf(read.condition).filter((r) => own.includes(r));
+      const late = mine.find((r) => readRefs(id, stage).includes(r));
+      if (late) fail(`stages.${id}.to[${i}].if`, `"${late}" is read by a step after this stage, when its way is already picked. Test it in a later stage, or read it in a stage of its own.`);
       if (t.on === 'fail' && mine[0]) fail(`stages.${id}.to[${i}].if`, `"${mine[0]}" is this stage's own, and a stage that failed handed nothing over: test an option or an earlier stage.`);
       const self = isSessionStage(stage) ? mine.find((r) => !outputRefs(id, stage).includes(r)) : undefined;
       if (self) fail(`stages.${id}.to[${i}].if`, `"${self}" is what this stage comes to, which is known only once it has chosen its way.`);
@@ -958,6 +985,17 @@ function readConditions(raw: Record<string, unknown>, stages: Record<string, Wor
       const onCard = isCardGate(stage) ? refsOf(read.condition).find((r) => own.includes(r)) : undefined;
       if (onCard) fail(`stages.${id}.to[${i}].if`, `"${onCard}" is answered on this card, and a card gate's decisions are fixed when it is raised: a way cannot depend on it.`);
       t.if = read.condition;
+    });
+    stage.after?.forEach((step, i) => {
+      const value = ((rawStage.after as unknown[])[i] as Record<string, unknown>).if;
+      if (value === undefined || value === null) return;
+      const at = `stages.${id}.after[${i}].if`;
+      const here = thisScope(id, stage, i, scope);
+      const wrong = conditionRefs(value).flatMap((ref) => thisRefProblem(ref, id, stage, i, here) ?? [])[0];
+      if (wrong) fail(at, wrong);
+      const read = parseCondition(value, at, here);
+      if (!read.ok) throw new Problem(read.problem, at);
+      step.if = read.condition;
     });
     if (isCardGate(stage) && picksOwnWay(stage)) fail(`stages.${id}.form`, 'a card gate is decided by its decisions, so its ways take no condition that picks one.');
     // An approval can close (the card expired, or was too large to review whole), so a card gate must always keep a way on
@@ -970,7 +1008,7 @@ function readConditions(raw: Record<string, unknown>, stages: Record<string, Wor
   }
   const checked: Record<string, CheckedStage> = Object.fromEntries(Object.entries(stages).map(([id, s]) => {
     const kind = stageKind(s.does);
-    return [id, { kind: kind === 'role' || kind === 'agent' ? 'session' : kind === 'workflow' || kind === 'request' ? 'action' : kind, ...(s.only ? { only: s.only } : {}), to: s.to, picksOwnWay: picksOwnWay(s), ...(s.outputs ? { outputs: outputRefs(id, s) } : {}), renews: ownRefs(id, s).filter((ref) => !outputRefs(id, s).includes(ref)), ...(s.endSuccessfullyOn?.length ? { mayEnd: true } : {}), ...(routedByOutputs(id, s) ? { picks: 'first' as const } : kind === 'command' || isCarriedOut(kind) ? { picks: 'marked' as const } : {}) }];
+    return [id, { kind: kind === 'role' || kind === 'agent' ? 'session' : kind === 'workflow' || kind === 'request' ? 'action' : kind, ...(s.only ? { only: s.only } : {}), to: s.to, picksOwnWay: picksOwnWay(s), ...(s.outputs ? { outputs: outputRefs(id, s) } : {}), renews: ownRefs(id, s).filter((ref) => !outputRefs(id, s).includes(ref) && !readRefs(id, s).includes(ref)), ...(readRefs(id, s).length ? { reads: { all: readRefs(id, s), passed: readsAfter(s, true).map((name) => `${id}.${name}`), failed: readsAfter(s, false).map((name) => `${id}.${name}`) } } : {}), ...(s.after?.some((step) => step.required) ? { mayFailAfter: true } : {}), ...(s.endSuccessfullyOn?.length ? { mayEnd: true } : {}), ...(routedByOutputs(id, s) ? { picks: 'first' as const } : kind === 'command' || isCarriedOut(kind) ? { picks: 'marked' as const } : {}) }];
   }));
   // What a stage hands over is never taken as there: the stage may have failed, been skipped or not run yet.
   const handed = allOutputRefs(stages);
@@ -996,6 +1034,15 @@ function readStepTexts(stages: Record<string, WorkflowStage>, options: readonly 
       const problem = envRefsProblem(id, text, ids, scope);
       if (problem) fail(`stages.${id}.env.${name}`, problem);
     }
+    stage.after?.forEach((step, i) => {
+      const here = thisScope(id, stage, i, scope);
+      for (const { where, text } of afterTexts(step, `stages.${id}.after[${i}]`)) {
+        const problem = afterTextProblem(text, id, stage, i, here, ids, savers);
+        if (problem) fail(where, problem);
+      }
+    });
+    const order = stage.after ? afterOrderProblem(id, stage.after) : null;
+    if (order) fail(`stages.${id}.after[${order.index}]`, order.problem);
     const spliced = !lenient && 'command' in stage.does ? commandRefProblem(stage.does.command, ids, scope) : null;
     if (spliced) fail(`stages.${id}.does.command`, spliced);
   }
@@ -1061,6 +1108,7 @@ const stageOut = (s: WorkflowStage): Record<string, unknown> => ({
   ...(s.env ? { env: s.env } : {}),
   ...(s.outputs ? { outputs: s.outputs } : {}),
   ...(s.endSuccessfullyOn ? { endSuccessfullyOn: s.endSuccessfullyOn } : {}),
+  ...(s.after ? { after: s.after.map(stepOut) } : {}),
 });
 
 /** The canonical text of a workflow: one key order, the stages in `ordered`'s order, two-space indent. */

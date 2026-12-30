@@ -13,7 +13,7 @@ import { InboxSearch } from '../components/InboxList.tsx';
 import { ListingCheckbox, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { useApp } from '../store.ts';
 import { To } from './Floor.tsx';
-import { failedOnTheWay, isRunFilter, runProject, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
+import { failedOnTheWay, finishedWords, isRunFilter, runProject, runShown, runStage, runStatus, runsOf } from './floorModel.ts';
 import { RunFilterPick, RunsBar } from './Queue.tsx';
 import { projectLabel, useRunTitle } from './runTitles.ts';
 import { runMatches, runReference, whenOf } from './runWords.ts';
@@ -23,7 +23,7 @@ import { useRuns } from './workflowsData.ts';
 /** The scrolling page the Factories pages are drawn in. */
 const pageScroller = (): HTMLElement | null => document.querySelector('.floor .page');
 
-const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, checked, toggle, onOpen }: {
+export const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, checked, toggle, onOpen }: {
   run: Run; title: string; project: string; checked: boolean;
   toggle: (key: string, checked: boolean, range: boolean) => void; onOpen: (id: string) => void;
 }) {
@@ -33,7 +33,8 @@ const WorkflowRunRow = memo(function WorkflowRunRow({ run, title, project, check
   const ref = runReference(run);
   const issue = runSummaryOf(run).headline;
   const started = whenOf(run.startedAt);
-  const workflow = status === 'Finished' ? [status, failedOnTheWay(run)].filter(Boolean).join(' · ') : status === 'Failed' ? status : `${status} · ${stage}`;
+  // The result already says which steps failed; it is not said twice in one row.
+  const workflow = finishedWords(run) ? status : status === 'Finished' ? [status, failedOnTheWay(run)].filter(Boolean).join(' · ') : status === 'Failed' ? status : `${status} · ${stage}`;
   return <tr className={checked ? 'chosen' : ''} data-run={run.id}>
     <td><ListingCheckbox id={run.id} label={title} checked={checked} toggle={toggle} /></td>
     <td><span onClickCapture={(e) => { rangeClick(e, run.id, toggle); if (!e.defaultPrevented) onOpen(run.id); }}>

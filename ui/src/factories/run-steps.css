@@ -1,0 +1,9 @@
+/* A visit's steps (RunSteps.tsx): one line each, its mark in line with the first words however far they wrap. */
+.run-steps { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px; color: var(--s-muted); }
+.run-steps > li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.run-steps > li > span:last-child { min-width: 0; }
+.run-steps b { font-weight: 500; color: var(--s-ink); }
+.run-steps :is([data-state="left out"], [data-state="not run"]) b { font-weight: 400; color: inherit; }
+.run-steps .run-mark { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--s-muted); }
+.run-steps [data-state=done] .run-mark { color: var(--s-green); }
+.run-steps [data-state=failed], .run-steps [data-state=failed] :is(b, .run-mark) { color: light-dark(#b43832, #f4988d); }

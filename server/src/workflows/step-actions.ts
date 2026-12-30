@@ -5,9 +5,11 @@
 // kept under `data.steps`), so a pass that looks again never sends twice. What writes outside the computer goes through
 // the parts of Kestrel that already do it (`StepDeps`): Kestrel's own notification is the one news rule's, a channel's
 // secret is read from Vault, a ticket change is the ticket card, a request note goes through the pull request host,
-// the store through `FactoryStore`. Tests give fakes for all of them; nothing here opens a socket.
+// the store through `FactoryStore`. The steps after a stage's work (`after`, shared/workflow-closing.ts) are carried out
+// here too, by the same deliveries, for a run that is closing a visit. Tests give fakes for all of them; nothing here opens a socket.
 import { Refused } from '@kestrel/agent-contract/core';
-import { attemptOf, fieldScopeOf, flatAnswers, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { attemptOf, fieldScopeOf, flatAnswers, givenFor, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
+import { afterTexts, closingAnswers, stepDoes, stepKeyOf, stepUnderWay, thisScope, type AfterResult } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
 import { artifactUrlStages, cutsWhole, DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, stepTexts, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
 import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
@@ -31,9 +33,10 @@ export interface StepDeps {
   current(id: string): Promise<Run | null | undefined>;
   /**
    * Tell the user through the channel named: `kestrel` when it is Kestrel's own notification (the run keeps it). `pager`: what
-   * the step says for a PagerDuty channel, when it says any. Throws a Refused with the reason.
+   * the step says for a PagerDuty channel, when it says any. `how.still` is asked after each lookup and
+   * before it is sent; `how.step` is the step after the run's stage that sends it. Throws a Refused with the reason.
    */
-  notify(run: Run, channel: string, message: NotifyText, pager?: PagerParams): Promise<{ kestrel: boolean; line: string }>;
+  notify(run: Run, channel: string, message: NotifyText, pager: PagerParams | undefined, how: { still(): Promise<void>; step?: { id: string; key: string } }): Promise<{ kestrel: boolean; line: string }>;
   /** The ticket card: raised for the run (or carried out at once under a standing "Allow always"), then looked at. */
   tickets: {
     /** `pending`: an Allow of an earlier try of this visit is still changing the tracker; asked again once it ends. */
@@ -44,10 +47,10 @@ export interface StepDeps {
     /** Hold again a ticket the run made, so a later step finds it after a restart or after it left the held list. */
     remember?(ticket: Ticket): Promise<void>;
   } | null;
-  /** A comment or a label on the run's own open pull request (its lead's branch). Throws a Refused with the reason. */
+  /** A comment or a label on the run's own open pull request (its lead's branch), `still` asked once it is found. Throws a Refused with the reason. */
   requests: {
-    comment(run: Run, body: string): Promise<string>;
-    label(run: Run, label: string): Promise<string>;
+    comment(run: Run, body: string, still: () => Promise<void>): Promise<string>;
+    label(run: Run, label: string, still: () => Promise<void>): Promise<string>;
   } | null;
   /** The run's factory's store. Throws a Refused with the reason. */
   store: {
@@ -59,7 +62,7 @@ export interface StepDeps {
    * the stage saved none, or this computer's Kestrel Connect has no page to open one; a `NotSentYet` while the version is
    * still on its way to Kestrel Connect, which the step waits for.
    */
-  artifactUrl?(run: Run, stage: string): Promise<string>;
+  artifactUrl?(run: Run, stage: string, since?: number): Promise<string>;
   /** Bring the factory's followup of this key up to date from a collection of its store: what it did, in a line. Throws a Refused with the reason. */
   followup?(run: Run, factory: string, step: { key: string; title: string; collection: string }): Promise<string>;
 }
@@ -92,7 +95,7 @@ export { attemptOf };
  */
 export type StepCardStand = 'live' | 'paused' | 'gone';
 export function ticketCardStand(run: Run | null | undefined, stage: string, attempt: string): StepCardStand {
-  if (!run || run.at !== stage || attemptOf(run, stage) !== attempt) return 'gone';
+  if (!run || run.at !== stage || run.closing || attemptOf(run, stage) !== attempt) return 'gone';
   if (run.state === 'paused') return 'paused';
   return live(run) ? 'live' : 'gone';
 }
@@ -103,9 +106,29 @@ export const hasStepCards = (run: Run): boolean => Object.values((run.data.steps
 /** The step a run is at, with its parameters. */
 function stepAt(run: Run): { stage: string; name: string; prompt: string; step: { action: StepAction } & StepParams } | null {
   const stage = run.at ? run.def.stages[run.at] : undefined;
-  if (!run.at || !stage || stageKind(stage.does) !== 'action') return null;
+  if (!run.at || !stage || run.closing || stageKind(stage.does) !== 'action') return null;
   const step = stepOf(stage.does);
   return step ? { stage: run.at, name: stage.name, prompt: stage.prompt, step } : null;
+}
+
+/** A delivery to carry out: an action stage's, or a step's after a stage. */
+interface Doing {
+  name: string;
+  /** The message, for an action that sends one. */
+  text: string;
+  step: { action: StepAction } & StepParams;
+  /** What it did outside the run is kept under this (`landed`), so it is not done again. */
+  mark: string;
+  /** What it says when it had been done already. */
+  again: string;
+  /** Who a store record says wrote it. */
+  writer: string;
+  source: TextSource;
+  /** Every text of it that may name an artifact. */
+  texts: readonly string[];
+  /** Throws `Overtaken` when the run is no longer at it, and a Refused when its time is up. */
+  still(): Promise<void>;
+  after?: { id: string; key: string };
 }
 
 /** What a run's texts are made from: its answers by reference and each stage's last summary. */
@@ -136,6 +159,7 @@ class StepFailed extends Refused {
 
 /** What a step says when a try of the same visit already did its outside effect. */
 export const NOT_AGAIN = '(Done on an earlier try of this stage, so not done again.)';
+const STEP_NOT_AGAIN = '(Done on an earlier try of this step, so not done again.)';
 
 /** When each visit of a wait stage resumes (`visitOf`), as decided when it was entered. */
 function waitsOf(run: Run): Record<string, number> {
@@ -158,6 +182,11 @@ export const SEND_WAIT_MS = 10 * 60_000;
  * the one with a deadline: a ticket card's has none.
  */
 const mayStart = (run: Run): boolean => run.state === 'running' || (run.state === 'waiting' && run.wait?.until !== undefined);
+
+/** How a delivery after a stage came out, as its run takes it. */
+const afterResult = (result: ActionResult): AfterResult =>
+  result.outcome === 'done' ? { outcome: 'done', line: result.summary ?? 'Done', ...(result.answers ? { answers: result.answers } : {}), ...(result.told ? { told: result.told } : {}), ...(result.landed ? { landed: result.landed } : {}) }
+    : { outcome: 'failed', reason: 'reason' in result ? result.reason : 'It could not be carried out.' };
 
 /** The run left the step (stopped, paused, skipped, tried again) while it looked up what it links to: nothing is done or said. */
 class Overtaken extends Error {}
@@ -182,15 +211,87 @@ function pagerParamsOf(name: string, step: StepParams, source: TextSource, fill:
   return { ...said, dedupKey };
 }
 
+/** What a step came to that its run could not take (its store was unreadable): said again, never done again. */
+interface Unsaid {
+  run: string;
+  event: Extract<RunEvent, { type: 'step' }>;
+}
+
 export class StepActions implements WorkflowActions {
+  private readonly unsaid = new Map<string, Unsaid>();
+
   constructor(private readonly deps: StepDeps) {}
 
   handles(run: Run): boolean {
-    return live(run) && stepAt(run) !== null;
+    return live(run) && (run.closing ? stepUnderWay(run) !== null : stepAt(run) !== null);
   }
 
   async pass(runs: readonly Run[], send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {
-    for (const run of runs) await this.look(run, send).catch((error: unknown) => console.error('[kestrel] a workflow step could not be carried out', run.id, reasonOf(error)));
+    for (const run of runs) await (run.closing ? this.after(run, send) : this.look(run, send)).catch((error: unknown) => console.error('[kestrel] a workflow step could not be carried out', run.id, reasonOf(error)));
+  }
+
+  /**
+   * The step after a stage that a closing run is at, carried out once per try. What came of it is said to the run; a
+   * result the run could not take is kept and said again at the next look, so what was sent is not sent twice for it.
+   */
+  private async after(listed: Run, send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {
+    const say = async (event: Unsaid['event']): Promise<void> => {
+      const key = `${listed.id}|${event.attempt}|${event.step}|${event.try}`;
+      this.unsaid.set(key, { run: listed.id, event });
+      await send(listed.id, event);
+      this.unsaid.delete(key);
+    };
+    for (const { run, event } of [...this.unsaid.values()]) if (run === listed.id) await say(event);
+    // The list is from before the runs in front of this one were looked at: a run stopped or paused meanwhile sends nothing.
+    const run = await this.deps.current(listed.id);
+    const at = run?.state === 'running' ? stepUnderWay(run) : null;
+    if (!run || !at) return;
+    const doing = this.stepDoing(run, at);
+    const of = { type: 'step' as const, stage: at.stage, attempt: at.attempt, step: at.id, try: at.try };
+    let result: AfterResult;
+    try {
+      // The timer may not have been heard yet: past its time, nothing of it is begun.
+      await doing.still();
+      result = afterResult(await this.once(run, doing));
+    } catch (error) {
+      if (error instanceof Overtaken) return;
+      if (error instanceof NotSentYet) {
+        // Looked at again when what it links to is there, until the step's own time is up.
+        if (run.closing?.wait !== error.message) await say({ ...of, result: { outcome: 'waiting', line: error.message } });
+        return;
+      }
+      result = { outcome: 'failed', reason: reasonOf(error), ...(error instanceof StepFailed && error.landed ? { landed: error.landed } : {}) };
+    }
+    await say({ ...of, result });
+  }
+
+  /** A step after a stage as a delivery: its texts may also name the stage it belongs to, as `this`. */
+  private stepDoing(run: Run, at: NonNullable<ReturnType<typeof stepUnderWay>>): Doing {
+    const base = textSourceOf(run);
+    const scope = thisScope(at.stage, run.def.stages[at.stage]!, at.index, fieldScopeOf(run.def));
+    const key = stepKeyOf(at.attempt, at.id);
+    return {
+      name: at.name, text: at.step.text ?? '', step: stepDoes(at.step), mark: key, again: STEP_NOT_AGAIN,
+      writer: `Run ${run.id} stage ${at.stage} step ${at.id}`,
+      source: { ...base, answers: closingAnswers(run), summaries: { ...base.summaries, [at.stage]: run.closing!.summary }, declared: new Set([...base.declared, ...scope.keys()]) },
+      texts: afterTexts(at.step, '').map((t) => t.text),
+      after: { id: at.id, key: `${run.id}/${key}` },
+      still: async () => {
+        const now = await this.deps.current(run.id);
+        const there = now?.state === 'running' ? stepUnderWay(now) : null;
+        if (!there || there.attempt !== at.attempt || there.id !== at.id || there.try !== at.try) throw new Overtaken();
+        if (now!.deadline !== null && this.deps.now() >= now!.deadline) throw new Refused(`"${at.name}" was not carried out: its time was up before it began.`);
+      },
+    };
+  }
+
+  private stageDoing(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): Doing {
+    return {
+      name: at.name, text: at.prompt, step: at.step, mark: visitOf(run, at.stage), again: NOT_AGAIN,
+      writer: `Run ${run.id} stage ${run.at}`, source: textSourceOf(run),
+      texts: stepTexts(run.def.stages[at.stage]?.does, at.prompt, at.stage).map((t) => t.text),
+      still: () => this.stillAt(run, at.stage, at.name),
+    };
   }
 
   private async look(run: Run, send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {
@@ -207,7 +308,7 @@ export class StepActions implements WorkflowActions {
     if (kept.done || !mayStart(run)) return;
     let result: ActionResult;
     try {
-      result = await this.once(run, at);
+      result = await this.once(run, this.stageDoing(run, at));
     } catch (error) {
       if (error instanceof Overtaken) return;
       if (error instanceof NotSentYet) return this.waitForSent(run, answer, error);
@@ -233,11 +334,10 @@ export class StepActions implements WorkflowActions {
    * `landed` for this visit of its stage, so a Try again pressed while it was under way (or after a try that did it and
    * then failed) does not send the message again or write the record again.
    */
-  private async once(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): Promise<ActionResult> {
-    const visit = visitOf(run, at.stage);
-    const already = landedOf(run)[visit];
+  private async once(run: Run, at: Doing): Promise<ActionResult> {
+    const already = landedOf(run)[at.mark];
     // What already went out is not written again, so nothing is looked up for it.
-    const source = already === undefined ? await this.sourceOf(run, at) : textSourceOf(run);
+    const source = already === undefined ? await this.sourceOf(run, at) : at.source;
     const fill = (text: string, max: number, what: string): string => {
       const parts = filledParts(text, source);
       if (cutsWhole(parts, max)) throw new Refused(`"${at.name}" was not sent: its ${what} came out longer than ${max} characters, which would cut off a link in it. Put the link first, or shorten the text.`);
@@ -250,14 +350,15 @@ export class StepActions implements WorkflowActions {
     const { step } = at;
     switch (step.action) {
       case 'notify': {
-        if (already !== undefined) return { outcome: 'done', summary: `${already} ${NOT_AGAIN}` };
-        const text = fill(at.prompt, NOTIFY_TEXT_MAX, 'text');
-        const written = (as: WriteValue) => writtenParts(filledParts(at.prompt, source), NOTIFY_TEXT_MAX, as);
+        if (already !== undefined) return { outcome: 'done', summary: `${already} ${at.again}` };
+        const text = fill(at.text, NOTIFY_TEXT_MAX, 'text');
+        const written = (as: WriteValue) => writtenParts(filledParts(at.text, source), NOTIFY_TEXT_MAX, as);
         const pager = pagerParamsOf(at.name, step, source, fill);
-        const sent = await this.deps.notify(run, step.channel!, { text, written }, ...(pager ? [pager] : []));
+        const message = { text, written };
+        const sent = await this.deps.notify(run, step.channel!, message, pager ?? undefined, { still: at.still, ...(at.after ? { step: at.after } : {}) });
         const summary = `${sent.line}: ${firstWords(text)}`;
         // Kestrel's own notification is the run's `told`, which only the try the run acts on keeps: nothing landed outside.
-        return { outcome: 'done', summary, ...(sent.kestrel ? { told: text } : { landed: { [visit]: summary } }) };
+        return { outcome: 'done', summary, ...(sent.kestrel ? { told: text } : { landed: { [at.mark]: summary } }) };
       }
       case 'request-comment':
       case 'request-label': {
@@ -265,13 +366,13 @@ export class StepActions implements WorkflowActions {
         const used = typeof run.data.requestNotes === 'number' ? run.data.requestNotes : 0;
         if (used >= REQUEST_NOTES_PER_RUN) throw new Refused(`A run puts at most ${REQUEST_NOTES_PER_RUN} comments and labels on its pull request, and this one has.`);
         const line = step.action === 'request-comment'
-          ? await this.deps.requests.comment(run, fill(at.prompt, REQUEST_COMMENT_MAX, 'comment'))
-          : await this.deps.requests.label(run, fill(step.label!, 50, 'label'));
+          ? await this.deps.requests.comment(run, fill(at.text, REQUEST_COMMENT_MAX, 'comment'), at.still)
+          : await this.deps.requests.label(run, fill(step.label!, 50, 'label'), at.still);
         // Counted as an addition, not `used + 1`: a late write of a try the user replaced still counts (onAction's `added`).
         return { outcome: 'done', summary: line, added: { requestNotes: 1 } };
       }
       case 'store':
-        return this.store(run, at.name, step, source, visit, already);
+        return this.store(run, at, source, already);
       case 'followup': {
         // Not kept as `landed`: doing it again with the same records changes nothing.
         if (!this.deps.followup) throw new Refused('Followups are not wired on this computer.');
@@ -283,49 +384,56 @@ export class StepActions implements WorkflowActions {
     }
   }
 
-  /** What the texts of the step a run is at are made from, with the link to each artifact they name. */
-  private async sourceOf(run: Run, at: NonNullable<ReturnType<typeof stepAt>>): Promise<TextSource> {
-    const source = textSourceOf(run);
-    const stages = artifactUrlStages(stepTexts(run.def.stages[at.stage]?.does, at.prompt, at.stage).map((t) => t.text), source);
-    if (stages.length === 0) return source;
+  /** What a delivery's texts are made from, with the link to each artifact they name. */
+  private async sourceOf(run: Run, at: Pick<Doing, 'source' | 'texts' | 'still'>): Promise<TextSource> {
+    const { source } = at;
+    const stages = artifactUrlStages(at.texts, source);
+    // Read again though nothing is looked up: the run may have been stopped while an earlier one of the pass was carried out.
+    if (stages.length === 0) {
+      await at.still();
+      return source;
+    }
     const { artifactUrl } = this.deps;
     if (!artifactUrl) throw new Refused('Links to artifacts are not wired on this computer.');
-    const urls = await Promise.all(stages.map(async (stage) => [stage, await artifactUrl(run, stage)] as const));
-    await this.stillAt(run, at.stage, at.name);
+    const urls = await Promise.all(stages.map(async (stage) => [stage, stage === 'this' && run.closing ? await artifactUrl(run, run.closing.stage, run.stages[run.closing.stage]?.enteredAt) : await artifactUrl(run, stage)] as const));
+    await at.still();
     return { ...source, artifactUrls: Object.fromEntries(urls) };
   }
 
   /**
    * After a lookup that took a while and before the step acts: the run must still be at this try, not stopped, paused or
-   * past it, and one that waited must be within its deadline (the computer may have slept past it). Too late is a failed
+   * past it (closing, its stage's work is over and only the steps after it are carried out), and one that waited must be within its deadline (the computer may have slept past it). Too late is a failed
    * try, so only another try, the user's or a configured one, sends it.
    */
   private async stillAt(run: Run, stage: string, name: string): Promise<void> {
     const now = await this.deps.current(run.id);
-    if (!now || now.at !== stage || attemptOf(now, stage) !== attemptOf(run, stage) || !mayStart(now)) throw new Overtaken();
+    if (!now || now.closing || now.at !== stage || attemptOf(now, stage) !== attemptOf(run, stage) || !mayStart(now)) throw new Overtaken();
     if (now.state === 'waiting' && now.wait?.until !== undefined && this.deps.now() >= now.wait.until) {
       throw new Refused(`"${name}" was not sent: what it links to reached Kestrel Connect only after the time the step waits for it. Try again to send it now.`);
     }
   }
 
   /** Writes, then reads: what is read is recorded once, under the stage, and named in its history line. */
-  private async store(run: Run, name: string, step: StepParams, source: TextSource, visit: string, already: string | undefined): Promise<ActionResult> {
+  private async store(run: Run, { name, step, mark, again, writer }: Doing, source: TextSource, already: string | undefined): Promise<ActionResult> {
     if (!this.deps.store) throw new Refused('The factory store is not wired on this computer.');
     if (!run.inFactory) throw new Refused(`"${name}" uses the factory's store, and this run is in no factory.`);
+    // An id with a gap would be another record's: every run without the value would write the same one.
+    const empty = emptyRefsIn(step.id!, source);
+    if (empty.length > 0) throw new Refused(`"${name}" was not done: its record id uses ${empty.map((ref) => `{{${ref}}}`).join(', ')}, which has no value in this run.`);
     const id = filledText(step.id!, source).trim();
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw new Refused(`"${name}" would use the record "${id.slice(0, 80)}", which is not a record id (letters, digits, - or _).`);
     const lines: string[] = [];
     let landed: Record<string, string> | undefined;
-    if (step.write && already !== undefined) lines.push(`${already} ${NOT_AGAIN}`);
+    if (step.write && already !== undefined) lines.push(`${already} ${again}`);
     else if (step.write) {
       const fields: Record<string, StoreValue> = {};
       for (const [field, text] of Object.entries(step.write)) fields[field] = filledText(text, source).trim();
       const problem = filledTextProblem(JSON.stringify(fields));
       if (problem) throw new Refused(problem);
-      await this.deps.store.write(run.inFactory.id, step.collection!, id, fields, `Run ${run.id} stage ${run.at}`);
+      await this.deps.store.write(run.inFactory.id, step.collection!, id, fields, writer);
       const wrote = `Wrote ${Object.keys(fields).join(', ')} to ${step.collection}/${id}.`;
       lines.push(wrote);
-      landed = { [visit]: wrote };
+      landed = { [mark]: wrote };
     }
     const answers: Record<string, string> = {};
     if (step.read) {
@@ -337,11 +445,11 @@ export class StepActions implements WorkflowActions {
         throw new StepFailed(reasonOf(error), landed);
       }
       for (const field of step.read) {
-        const v = record?.[field];
+        const v = givenFor(record ?? undefined, field);
         if (v === undefined) continue;
         answers[field] = storeValueText(v, ', ');
       }
-      const read = step.read.map((f) => `${f} = ${f in answers ? JSON.stringify(answers[f]!.slice(0, 80)) : '(not set)'}`).join('; ');
+      const read = step.read.map((f) => `${f} = ${Object.hasOwn(answers, f) ? JSON.stringify(answers[f]!.slice(0, 80)) : '(not set)'}`).join('; ');
       lines.push(record ? `Read ${step.collection}/${id}: ${read}.` : `Read ${step.collection}/${id}: there is no such record, so nothing was set.`);
     }
     return { outcome: 'done', summary: lines.join(' '), answers, ...(landed ? { landed } : {}) };
@@ -414,7 +522,7 @@ export class StepActions implements WorkflowActions {
     }
     let proposed: Awaited<ReturnType<typeof tickets.propose>>;
     try {
-      proposed = await tickets.propose(run, at.stage, attempt, this.proposalOf(run, at, await this.sourceOf(run, at)));
+      proposed = await tickets.propose(run, at.stage, attempt, this.proposalOf(run, at, await this.sourceOf(run, this.stageDoing(run, at))));
     } catch (error) {
       if (error instanceof Overtaken) return;
       if (error instanceof NotSentYet) return this.waitForSent(run, answer, error);

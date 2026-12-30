@@ -456,7 +456,8 @@ export interface ConnectOpArgs {
   'session.ask': { fromId: string; fromTitle: string; toId: string; message: string; completion?: import('../agents/turn-reports.ts').CompletionMode; askId?: string };
   /** Desk only (`send_note` across computers): a note into the session's running turn at its next step, or its next turn. */
   'run.note': import('../sessions/notes.ts').RunNoteRequest;
-  'run.stop': { run: string; reason?: string };
+  /** `now`: a run that is stopping leaves its last steps out too (Stop now). Sent only for such a run, which only a Kestrel that reads it can hold. */
+  'run.stop': { run: string; reason?: string; now?: boolean };
   /** Desk only: a person's Retry, Skip, Pause, Resume, gate answer or start options for a run, on the computer that runs it. */
   'run.control': RunControlArgs;
   'session.note': { fromId: string; fromTitle: string; toId: string; note: string };
@@ -1539,8 +1540,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   'run.stop': {
     mapsTo: 'POST /api/runs/:id/stop on the computer that runs it (WorkflowRunner.control, a stop)',
     who: 'desk', never: 'between-sessions', held: { kind: 'run', by: 'run' },
-    fields: ['run', 'reason'],
-    check: (a) => all({ run: id(a, 'run'), reason: optional(a, 'reason', text(500)) }),
+    fields: ['run', 'reason', 'now'],
+    check: (a) => all({ run: id(a, 'run'), reason: optional(a, 'reason', text(500)), now: optional(a, 'now', flag) }),
   },
   // Matt, 2026-12-20: every control of a run works from any computer of the account, not only Stop.
   'run.control': {

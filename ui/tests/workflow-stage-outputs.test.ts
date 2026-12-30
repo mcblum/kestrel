@@ -1,5 +1,5 @@
 // What a stage hands over, a command's environment and a failure way's condition in the workflow's screens: shown as
-// text wherever a stage's parts are listed, and kept by every control of the stage editor, which has none for them yet.
+// text wherever a stage's parts are listed, and kept by every control of the stage editor, whatever it is used for.
 // Losing one on an unrelated edit would be data loss, so each control the editor draws is operated here.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -108,7 +108,7 @@ const shown = (html: string, words: string[]) => { for (const word of words) ass
 
 test('the editor, the Stage flow and a stage\'s page say them as text', () => {
   const ship = ['ship.busy', 'Store busy: true or false', 'VERSION', '{{check.version}}', 'Only if &quot;Check the build: Blocked&quot; is on'];
-  shown(controlsOf('ship', () => {}).html, ship);
+  shown(controlsOf('ship', () => {}).html, ['Values to hand over · 1', 'ship.busy', 'value="Store busy"', 'VERSION', '{{check.version}}', 'If &quot;Check the build: Blocked&quot; is on · Conditional', '<strong>Otherwise</strong> · All other failures go to Check the build.']);
   shown(renderToStaticMarkup(createElement(StagePage, { workflow, stageId: 'ship' })), ship);
   shown(renderToStaticMarkup(createElement(StagePage, { workflow, stageId: 'check' })), ['check.version', 'Only if &quot;Check the build: Blocked&quot; is on']);
   (g.window as Record<string, unknown>).localStorage = { getItem: (key: string) => key.includes('workflow.w1.expanded') ? '["ship"]' : null, setItem() {}, removeItem() {} };

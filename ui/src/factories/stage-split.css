@@ -30,7 +30,8 @@
 .floor .stage-split-heading nav .secondary-button svg { width: 13px; height: 13px; }
 
 /* Report, the draggable line, then the facts at the width the person dragged them to (`--facts-width`). */
-.floor .stage-split-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto var(--facts-width, 300px); }
+.floor .stage-split-body { flex: 1 1 auto; min-height: 0; display: grid; /* The facts keep the width they were given, but never so much that the report has less than `--report-min` to be read in. */
+  grid-template-columns: minmax(0, 1fr) auto min(var(--facts-width, 300px), max(200px, 100% - var(--report-min, 240px) - 33px)); }
 .floor .stage-split-report { min-width: 0; min-height: 0; overflow: auto; padding: 14px 24px 24px 0; outline: 0; }
 .floor .stage-split-report:focus-visible { box-shadow: inset 0 0 0 2px var(--s-focus, var(--s-accent)); }
 .floor .stage-split-text { max-width: 75ch; margin: 0 0 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -56,6 +57,14 @@
 .floor .stage-split-words:focus-visible { box-shadow: inset 0 0 0 2px var(--s-focus, var(--s-accent)); }
 .floor .stage-split-words .stage-split-text { margin-bottom: 0; }
 .floor .stage-split-output { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-inline-start: 20px; }
+
+/* The steps after the stage's work, under its report and a line. Beside a command's output they stay in sight. */
+.floor .stage-split-after { padding-top: 14px; border-top: 1px solid var(--s-line); }
+.floor .stage-split-after h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; line-height: 20px; }
+.floor .stage-split-body.output.stepped .stage-split-report { overflow: auto; }
+.floor .stage-split-body.output.stepped .stage-split-report > :not(.stage-split-after) { flex: 0 0 auto; max-height: 100%; }
+.floor .stage-split-body.output.stepped .stage-split-command { grid-template-rows: minmax(0, 1fr); overflow: hidden; margin-bottom: 14px; }
+.floor .stage-split-body.output.stepped .stage-split-after { flex: none; margin-top: 4px; }
 
 .floor .stage-split-gate > p { margin: 0 0 14px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
 .floor .stage-split-answers,

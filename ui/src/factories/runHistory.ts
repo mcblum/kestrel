@@ -1,10 +1,10 @@
 // A run's history as its page lists it (design/factory-flow, "workflow"): each stage it went through, what that
 // stage reported, which time the run was at it, and its session; then where it is now. Pure.
 import { isSessionStage } from '@kestrel/agent-contract/workflows';
-import { FLOW_STATUS_WORDS, flowStatus } from '@kestrel/factories';
-import { firstLine, sessionOfStage, type Run, type RunStep } from '@kestrel/agent-contract/workflows';
+import { FLOW_STATUS_WORDS, flowStatus, stepRows, type StepRow } from '@kestrel/factories';
+import { attemptOf, firstLine, sessionOfStage, type Run, type RunStep } from '@kestrel/agent-contract/workflows';
 
-const OUTCOME_WORDS: Record<RunStep['outcome'], string> = { done: 'Done.', failed: 'Failed.', blocked: 'Blocked.', answered: 'Answered.', skipped: 'Skipped.', 'timed out': 'Passed its time limit.', 'no report': 'Ended its turn without a report.', passed: 'Passed.', exited: 'The command failed.', asked: 'Asked you.', replied: 'You answered.', declined: 'Put away unanswered.', 'left out': 'Left out for this run.' };
+const OUTCOME_WORDS: Record<RunStep['outcome'], string> = { done: 'Done.', failed: 'Failed.', blocked: 'Blocked.', answered: 'Answered.', skipped: 'Skipped.', 'timed out': 'Passed its time limit.', 'no report': 'Ended its turn without a report.', passed: 'Passed.', exited: 'The command failed.', asked: 'Asked you.', replied: 'You answered.', declined: 'Put away unanswered.', 'left out': 'Left out for this run.', stopped: 'Stopped.' };
 
 /** How long a stage waited on the user, as its history says it ("after 3 min"). */
 export function waitedText(ms: number): string {
@@ -33,13 +33,16 @@ export interface HistoryLine {
   session: string | null;
   /** When it happened: the step's time, or for where the run is now, its last change. */
   at: number;
-  /** The step it was drawn from; none for where the run is now. */
+  /** The recorded visit it was drawn from; none for where the run is now. */
   step?: RunStep;
+  /** The steps after the stage's work, where the visit has any. */
+  steps?: StepRow[];
 }
 
 /**
  * The history as drawn: each line's try counted as the times the run was at that stage, then where it is now. A
- * run stopped by its stage's last line shows that try once, as Stopped (its reason is the page's notice).
+ * run stopped by its stage's last line shows that try once, as Stopped (its reason is the page's notice). A visit whose
+ * steps are under way, or that the run was stopped after, is its own line already: where the run is now is not said again.
  */
 export function historyOf(w: Run): HistoryLine[] {
   const seen = new Map<string, number>();
@@ -54,8 +57,10 @@ export function historyOf(w: Run): HistoryLine[] {
     return { stage, text, tries, session: s && isSessionStage(s) ? sessionOfStage(w, stage) : null, at };
   };
   // An ask and its answer are part of the stage's visit: they say so on their lines and do not count as tries.
-  const lines = w.history.map((h) => (ASK_OUTCOMES.has(h.outcome) ? { ...visitOf(h.stage, h.at), text: lineText(h), step: h } : { ...line(h.stage, lineText(h), h.at), step: h }));
+  const lines = w.history.map((h) => (ASK_OUTCOMES.has(h.outcome) ? { ...visitOf(h.stage, h.at), text: lineText(h), step: h } : { ...line(h.stage, lineText(h), h.at), step: h, ...(h.after ? { steps: stepRows(w, h) } : {}) }));
   if (!w.at || w.state === 'ended') return lines;
+  const closed = w.history.at(-1);
+  if (w.closing || (w.state === 'stopped' && closed?.after && closed.stage === w.at && closed.attempt === attemptOf(w, w.at))) return lines;
   const status = FLOW_STATUS_WORDS[flowStatus(w)];
   const last = lines.at(-1);
   // Stopped by that last line (it was written in the same step), not by the user or a limit later.

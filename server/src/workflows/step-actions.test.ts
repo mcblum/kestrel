@@ -61,7 +61,7 @@ describe('notify', () => {
     const notify = vi.fn(async () => ({ kestrel: false, line: 'Sent to Team' }));
     const h = harness({ notify }, begin({ tell: { does: { action: 'notify', channel: 'Team' }, prompt: 'Hello.', to: toEnd } }, 'tell'));
     await h.pass();
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'Team', expect.objectContaining({ text: 'Hello.' }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'Team', expect.objectContaining({ text: 'Hello.' }), undefined, expect.anything());
     expect(h.run()).toMatchObject({ state: 'ended' });
     expect(h.run().told ?? []).toEqual([]);
 
@@ -166,7 +166,7 @@ describe('a field named artifactUrl', () => {
     await h.pass();
     await h.pass();
     expect(h.run().state).toBe('ended');
-    expect(notify).toHaveBeenCalledWith(expect.anything(), 'Team', expect.objectContaining({ text: 'Status' }));
+    expect(notify).toHaveBeenCalledWith(expect.anything(), 'Team', expect.objectContaining({ text: 'Status' }), undefined, expect.anything());
     expect(artifactUrl).not.toHaveBeenCalled();
   });
 });
@@ -248,8 +248,8 @@ describe('request notes', () => {
     }, 'c'));
     await h.pass();
     await h.pass();
-    expect(comment).toHaveBeenCalledWith(expect.anything(), 'Ready: r1');
-    expect(label).toHaveBeenCalledWith(expect.anything(), 'needs-qa');
+    expect(comment).toHaveBeenCalledWith(expect.anything(), 'Ready: r1', expect.any(Function));
+    expect(label).toHaveBeenCalledWith(expect.anything(), 'needs-qa', expect.any(Function));
     expect(h.run()).toMatchObject({ state: 'ended', data: { requestNotes: 2 } });
 
     const capped = harness({ requests: { comment, label } }, { ...begin({ c: { does: { action: 'request-comment' }, prompt: 'x', retries: 0, to: toEnd } }, 'c'), data: { requestNotes: REQUEST_NOTES_PER_RUN } });

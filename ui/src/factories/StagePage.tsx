@@ -19,6 +19,7 @@ import { useRunTitle } from './runTitles.ts';
 import { useFactoryWork } from './workflowPageData.ts';
 import { FlowStatusMark } from './FlowAtoms.tsx';
 import { runsOn } from './FlowTab.tsx';
+import { StageSteps } from './StageSteps.tsx';
 import { actionLabel } from '@kestrel/code-review';
 
 /** Who runs a session stage: the agent (with its id, for its page), else the preset its role's kind is given; null for any other stage. */
@@ -67,6 +68,7 @@ export function StagePage({ workflow, stageId }: { workflow: WorkflowSummary; st
         {t.stage === END ? <b>Finish</b> : <button type="button" onClick={() => openStage(t.stage)}>→ {workflow.def.stages[t.stage]?.name ?? t.stage}</button>}</div>)}
       {facts.outputs.length > 0 && <><h2>Hands over</h2>{facts.outputs.map((o) => <div className="ff-entry" key={o.ref}><code>{o.ref}</code><span>{o.takes}</span></div>)}</>}
       {facts.env.length > 0 && <><h2>Environment</h2>{facts.env.map((e) => <div className="ff-entry" key={e.name}><code>{e.name}</code><span>{e.text}</span></div>)}</>}
+      {facts.after.length > 0 && <><h2>After</h2><StageSteps steps={facts.after} says /></>}
       <h2>Runs here</h2>
       {here.map((w) => <Here key={w.id} run={w} workflowId={workflow.id} />)}
       {here.length === 0 && <p>No runs at this stage.</p>}

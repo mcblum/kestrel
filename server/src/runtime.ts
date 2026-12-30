@@ -1227,7 +1227,7 @@ export class SessionRuntime implements McpSessions {
       presses: this.stepPresses,
       held: (key) => this.tickets.held(key),
       remember: (ticket) => this.tickets.remember(ticket),
-      lastSaved: (run, stage) => this.workflowArtifacts.lastSaved(run, stage),
+      lastSaved: (run, stage, since) => this.workflowArtifacts.lastSaved(run, stage, since),
       openPage: async () => (await this.connectOpenPage?.()) ?? null,
     })));
     this.workflows.factoriesOn = () => this.agentBook.switch.on;
@@ -3056,7 +3056,7 @@ export class SessionRuntime implements McpSessions {
       madeHere: (session, sha, branch) => commitIsHere(session.worktreePath, sha, branch),
       repairs: async (_id, record) => {
         const run = record.workflowId ? await this.workspace.runs.get(record.workflowId) : null;
-        return !!run && (run.state === 'waiting' || run.state === 'running') && run.data.cancelled !== true;
+        return !!run && (run.state === 'waiting' || run.state === 'running') && !run.closing && run.data.cancelled !== true;
       },
       // It holds while a review of the session's own work is under way: read from the review's own record each time.
       // Read from the session's own record, loaded when this run has not opened it yet: after a restart the hold is
@@ -3417,8 +3417,8 @@ export class SessionRuntime implements McpSessions {
   }
 
   /** A person's Stop of a run, from any computer of the account, through the funnel (`run.stop`, held/funnel.ts). */
-  async stopRun(id: string, reason?: string): Promise<unknown> {
-    return this.held.perform('run.stop', { run: id, reason: reason?.trim().slice(0, 500) || 'Stopped by you.' });
+  async stopRun(id: string, reason?: string, now?: boolean): Promise<unknown> {
+    return this.held.perform('run.stop', { run: id, reason: reason?.trim().slice(0, 500) || 'Stopped by you.', ...(now ? { now } : {}) });
   }
 
   /**
@@ -3427,7 +3427,7 @@ export class SessionRuntime implements McpSessions {
    * computer that holds it.
    */
   async controlRun(id: string, event: RunEvent): Promise<unknown> {
-    if (event.type === 'stop') return this.stopRun(id, event.reason);
+    if (event.type === 'stop') return this.stopRun(id, event.reason, event.now);
     return this.held.perform('run.control', controlArgsOf(id, event));
   }
 

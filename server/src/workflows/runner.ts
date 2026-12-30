@@ -51,7 +51,7 @@ import { stageNotRunningRefusal } from '@kestrel/agent-contract/factories';
 import type { FactoryRequests } from '../factories/requests.ts';
 import { CHAIN_DEPTH_MAX, CHAIN_LIVE_MAX, chainDepthOf, chainFrom, chainOf, chainText, chainTooDeep, chainTooMany } from '@kestrel/agent-contract/workflows';
 import { ChainActions } from './chain.ts';
-import { attemptOf, isSuperseded, passWayOf } from '@kestrel/agent-contract/workflows';
+import { attemptOf, failedSteps, isSuperseded, passWayOf } from '@kestrel/agent-contract/workflows';
 import { failWay, KESTREL_ROUTES, openWays, passAmong, passThrough, routedByOutputs } from '@kestrel/agent-contract/workflows';
 import { checkOutputs, filledEnv, OUTPUT_FILE_MAX, readOutputFile } from '@kestrel/agent-contract/workflows';
 import { checkAnswers, type Answers } from '@kestrel/agent-contract/workflows';
@@ -799,6 +799,11 @@ export class WorkflowRunner {
     for (const run of runs) {
       if (!runIsMine(run, me) || (run.state !== 'running' && run.state !== 'waiting' && run.state !== 'paused')) continue;
       for (const rec of Object.values(run.stages)) if (rec.session) this.stageSessions.add(rec.session);
+      // Its work is over: the step it was at is carried out again, unless it was recorded as done.
+      if (run.closing) {
+        if (run.state === 'running') this.queue.push({ run: run.id, event: { type: 'steps-again' } });
+        continue;
+      }
       await this.deliverRunNotes(run);
       await this.raiseMissingCard(run);
       if (run.state !== 'running' || !run.at) continue;
@@ -1087,7 +1092,7 @@ export class WorkflowRunner {
   }
 
   private async deliverRunNotes(run: Run): Promise<void> {
-    if (!this.host.deliverRunNote || !run.at || (run.state !== 'running' && run.state !== 'waiting') ||
+    if (!this.host.deliverRunNote || !run.at || run.closing || (run.state !== 'running' && run.state !== 'waiting') ||
         !isSessionStage(run.def.stages[run.at]!)) return;
     const session = sessionOfStage(run, run.at);
     if (!session) return;
@@ -1133,15 +1138,12 @@ export class WorkflowRunner {
       case 'raise-gate':
         return this.behind(this.host.raiseGate(run, act.stage).catch((error: unknown) => void this.send(run.id, { type: 'stop', internal: true, reason: `The gate "${run.def.stages[act.stage]!.name}" could not be shown: ${messageOf(error)}` })));
       case 'stop': {
-        await this.removeCommandInput(run.id);
+        await this.halt(run, `The run "${run.def.name}" stopped: ${act.reason}`, `Stopped: ${act.reason}`);
         this.nudgeActions();
-        const session = run.at ? sessionOfStage(run, run.at) : null;
-        if (session && this.host.working(session)) await this.host.stopTurn(session, `The run "${run.def.name}" stopped: ${act.reason}`).catch(() => undefined);
-        await this.host.closeGates(run, `Stopped: ${act.reason}`).catch(() => undefined);
         if (run.quiet) return;
         const last = run.history.at(-1);
         const diagnostic = last?.stage === run.at && last?.outcome === 'exited' ? lastSummary(run) : '';
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason}${diagnostic} The user can retry or skip that stage, or leave it stopped.`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason}${diagnostic}${failedStepsText(run)} The user can retry or skip that stage, or leave it stopped.`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
       }
       case 'end':
@@ -1161,12 +1163,25 @@ export class WorkflowRunner {
           if (kept.has(run.lead)) this.expiredRetryAt.set(run.lead, this.host.now() + EXPIRED_RELEASE_RETRY_MS);
         }
         if (run.quiet || (quietFinish(run) && run.input.kind !== 'session')) return;
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}${failedStepsText(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
+        return;
+      case 'run-step':
+        // Stopped or skipped in the middle of its work, that work is over before the first step.
+        if (act.halt !== undefined) await this.halt(run, `The run "${run.def.name}" does not go on with this stage: ${act.halt}`, act.halt);
+        this.nudgeActions();
         return;
       case 'tell':
       case 'none':
         return;
     }
+  }
+
+  /** Whatever the run's stage still has going ends: its command, its session's turn, its open cards. */
+  private async halt(run: Run, toSession: string, toCard: string): Promise<void> {
+    await this.removeCommandInput(run.id);
+    const session = run.at ? sessionOfStage(run, run.at) : null;
+    if (session && this.host.working(session)) await this.host.stopTurn(session, toSession).catch(() => undefined);
+    await this.host.closeGates(run, toCard).catch(() => undefined);
   }
 
   /** Work carried on behind the step, waited out by `quiesce()` as a command is. */
@@ -1293,7 +1308,7 @@ export class WorkflowRunner {
   /** A command a restart held back, now that the restart did not happen: as `boot` runs it, unless the run has gone on since. */
   private async commandAgain(id: string, stage: string): Promise<void> {
     const run = await this.service.runs.get(id);
-    if (run?.state !== 'running' || run.at !== stage || this.commandInputs.has(id)) return;
+    if (run?.state !== 'running' || run.at !== stage || run.closing || this.commandInputs.has(id)) return;
     this.queue.push({ run: id, event: { type: 'retry' } });
     await this.through(id);
   }
@@ -1376,14 +1391,14 @@ export class WorkflowRunner {
   private async stageOf(sessionId: string): Promise<{ run: Run; id: string; stage: WorkflowStage } | null> {
     const me = this.host.machine();
     for (const run of await this.service.runs.list()) {
-      if (!runIsMine(run, me) || !run.at || !(run.state === 'running' || (run.state === 'waiting' && run.ask))) continue;
+      if (!runIsMine(run, me) || !run.at || run.closing || !(run.state === 'running' || (run.state === 'waiting' && run.ask))) continue;
       const stage = run.def.stages[run.at]!;
       if (isSessionStage(stage) && sessionOfStage(run, run.at) === sessionId) return { run, id: run.at, stage };
     }
     // Started, and not yet recorded on its run.
     const starting = this.starting.get(sessionId);
     const run = starting ? await this.service.runs.get(starting.run) : null;
-    if (!starting || !run || run.state !== 'running' || run.at !== starting.stage) return null;
+    if (!starting || !run || run.state !== 'running' || run.closing || run.at !== starting.stage) return null;
     return { run, id: starting.stage, stage: run.def.stages[starting.stage]! };
   }
 
@@ -1497,6 +1512,14 @@ export function claimsReport(stage: Pick<WorkflowStage, 'to'>, handed: HandedCla
 
 /** Where a verify stage's round took the run, as its card says. */
 const wentLine = (run: Run, to: string): string => (to === 'end' ? 'The run went on to its end' : `The run went on to "${run.def.stages[to]?.name ?? to}"`);
+
+/** The steps that failed on the way, for the lead: the run went on past them, or stopped for one. */
+const failedStepsText = (run: Run): string => {
+  const failed = failedSteps(run);
+  if (failed.length === 0) return '';
+  const said = failed.slice(0, 5).map((s) => `"${s.name}" after "${run.def.stages[s.stage]?.name ?? s.stage}": ${s.line}`).join(' ');
+  return ` ${failed.length} ${failed.length === 1 ? 'step' : 'steps'} failed: ${said}${failed.length > 5 ? ` and ${failed.length - 5} more.` : ''}`;
+};
 
 const lastSummary = (run: Run): string => {
   const last = run.history.at(-1);

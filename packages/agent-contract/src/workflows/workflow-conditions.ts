@@ -144,10 +144,10 @@ export function conditionWords(c: Condition, scope: FieldScope): string {
  * Why a stage whose `only` does not hold was left out, as a run's page says it (design/workflow-inputs, "Run · review
  * first"): what was answered, then what the stage needs. `Order is Review first. This stage requires Draft first.`
  */
-export function leftOutWords(c: Condition, answers: FlatAnswers, scope: FieldScope): string {
+export function leftOutWords(c: Condition, answers: FlatAnswers, scope: FieldScope, what: 'stage' | 'step' = 'stage'): string {
   const given = refsOf(c).map((ref) => {
     const field = scope.get(ref);
-    const value = answers[ref];
+    const value = givenFor(answers, ref);
     return field ? `${field.label} is ${answerWords(field, value)}` : `${ref} is ${value === undefined ? 'not answered' : String(value)}`;
   });
   const single = 'field' in c ? scope.get(c.field) : undefined;
@@ -155,7 +155,7 @@ export function leftOutWords(c: Condition, answers: FlatAnswers, scope: FieldSco
     : single && 'on' in c ? `${single.label} ${c.on ? 'on' : 'off'}`
       : single && 'answered' in c ? (c.answered ? `an answer to ${single.label}` : `${single.label} left unanswered`)
         : conditionWords(c, scope);
-  return `${given.join(', ')}. This stage requires ${needs}.`;
+  return `${given.join(', ')}. This ${what} requires ${needs}.`;
 }
 
 /** The canonical shape of a condition, for a definition's text. */

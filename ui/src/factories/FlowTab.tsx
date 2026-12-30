@@ -19,7 +19,9 @@ import { useAccountComputers, useWorkflows } from './workflowsData.ts';
 import { useRunTitle } from './runTitles.ts';
 import { flowStatus, openRunsLabel, stageFacts, type StageFacts } from '@kestrel/factories';
 import { To } from './Floor.tsx';
+import { StageSteps } from './StageSteps.tsx';
 import { insertStage, removeStage } from './workflowEdits.ts';
+import { refusedStep } from './AfterEditor.tsx';
 import { isSecretsPath, SECRETS_CHECK, secretRowsOf } from './stageSecrets.ts';
 
 export const runsOn = (on: readonly string[], account: AccountComputers): string => on.length ? computerWords(on, account) : 'Any computer';
@@ -64,7 +66,7 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
   return <article className={`wf-stage wf-row${shown ? ' expanded' : ''}`} id={`workflow-stage-${id}`}>
     <button type="button" className="wf-row-toggle" aria-expanded={shown} onClick={() => expand(id)}>
       <span className="wf-num">{index + 1}</span>
-      <span><b>{stage.name}</b>{!shown && <span className="wf-next">{name}{next && ` · ${next}`}</span>}</span>
+      <span><b>{stage.name}</b>{!shown && <span className="wf-next">{name}{next && ` · ${next}`}</span>}{!shown && <StageSteps label="After" steps={facts.after} />}</span>
       <span className="wf-row-meta">{start && 'First'}{mark && <span className="wf-mark">{mark}</span>}</span>
       <ChevronRight className="wf-chevron" size={14} aria-hidden />
     </button>
@@ -96,6 +98,7 @@ const StageCard = memo(function StageCard({ id, stage, index, mark, start, expan
           {facts.outputs.map((output) => <div className="wf-route" key={output.ref}><code>{output.ref}</code><span>{output.takes}</span></div>)}</div>}
         {facts.env.length > 0 && <div className="wf-routes"><strong>Environment</strong>
           {facts.env.map((entry) => <div className="wf-route" key={entry.name}><code>{entry.name}</code><span>{entry.text}</span></div>)}</div>}
+        {facts.after.length > 0 && <div className="wf-routes"><strong>After</strong><StageSteps steps={facts.after} says /></div>}
         {'command' in stage.does && secretRowsOf(stage).length > 0 && <div className="wf-routes"><strong>Vault secrets</strong>
           {secretRowsOf(stage).map(([env, key], i) => <div className="wf-route" key={i}><code>{env}</code><span>from {key || 'no key chosen'}</span></div>)}</div>}
         {'command' in stage.does && (stage.artifacts?.length ?? 0) > 0 && <div className="wf-routes"><strong>Artifacts</strong>
@@ -153,6 +156,8 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
   // The path from the stage (`secrets.PATH`): the stage editor shows a refusal about its Vault secrets beside the field.
   const stageField = field?.match(/^stages\.[\w-]+\.(.*)$/)?.[1];
   const secretsProblem = isSecretsPath(stageField);
+  // One about a step after the stage is said in that step, where it is opened.
+  const inStep = !!opened && refusedStep(stageField) !== undefined;
   const display = useMemo(() => new Map(Object.entries(workflow.def.stages).map(([id, stage]) => [id, JSON.stringify(stage)])), [workflow.def.stages]);
   const add = (after: string, kind: StageKind) => {
     const id = `stage-${crypto.randomUUID().slice(0, 8)}`;
@@ -236,7 +241,7 @@ export function FlowTab({ workflow, def, set, problem, field, opened, toggle, lo
         <StageCard id={id} stage={stage} index={index} start={id === def.start} open={!locked && id === opened} expanded={expanded.has(id)} expand={expand} follow={follow} locked={locked}
           mark={!display.has(id) ? 'Added' : display.get(id) !== JSON.stringify(stage) ? 'Modified' : ''}
           name={doesLabel(stage, roles, agents, workflows, factories)} routes={JSON.stringify(stage.to.map(way => [name(way.stage), ids.indexOf(way.stage) + 1]))} facts={JSON.stringify(stageFacts(def, id, scope))}
-          target={targetOf(stage)} problem={stageProblem !== id ? undefined : !secretsProblem ? problem : id === opened ? undefined : SECRETS_CHECK} here={work.byStage[id] ?? NONE} workflow={workflow.id} toggle={toggle}>
+          target={targetOf(stage)} problem={stageProblem !== id || (inStep && id === opened && !locked) ? undefined : !secretsProblem ? problem : id === opened ? undefined : SECRETS_CHECK} here={work.byStage[id] ?? NONE} workflow={workflow.id} toggle={toggle}>
           {!locked && id === opened && <WorkflowStageEditor workflow={workflow} def={def} id={id}
             update={next => set({ ...def, stages: { ...def.stages, [id]: next } })}
             remove={() => { set(removeStage(def, id)); toggle(id); }}

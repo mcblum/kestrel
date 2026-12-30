@@ -27,6 +27,10 @@ export interface CheckedStage {
   outputs?: readonly string[];
   /** What else it answers, new each time it is left: its form, its outcome, what it reads. Read only with `outputs`. */
   renews?: readonly string[];
+  /** Every reference its steps read, and those they may have read by how it is left (`readsAfter`): none when it is entered, and any or none each time. One no step can come to read is never there. */
+  reads?: { all: readonly string[]; passed: readonly string[]; failed: readonly string[] };
+  /** A step after it can make its pass a failure: it then goes by its failure way with nothing handed over. */
+  mayFailAfter?: boolean;
   /** A command with an exit code that ends the run there. Read only with `outputs`. */
   mayEnd?: boolean;
   /**
@@ -113,7 +117,7 @@ export function strandedDetail(start: string, stages: Readonly<Record<string, Ch
   const conditions = Object.values(stages).flatMap((s) => [...(s.only ? [s.only] : []), ...s.to.flatMap((t) => (t.if ? [t.if] : []))]);
   if (conditions.length === 0) return null;
   const refs = [...new Set(conditions.flatMap(refsOf))].sort();
-  const byOutputs = refs.some((ref) => Object.values(stages).some((s) => s.outputs?.includes(ref)));
+  const byOutputs = refs.some((ref) => Object.values(stages).some((s) => s.outputs?.includes(ref) || s.reads?.all.includes(ref)));
   const byState = byOutputs || Object.values(stages).some((s) => s.to.some((t) => t.on === 'fail' && t.if));
   // There, what a gate always answers is there only once it was answered: a way may go round the gate, or leave it out.
   const later = new Set(byState ? Object.values(stages).flatMap((s) => s.renews ?? []) : []);
@@ -225,7 +229,10 @@ function strandedByState(start: string, stages: Readonly<Record<string, CheckedS
   const among = (of: (s: CheckedStage) => readonly string[] | undefined) => new Map(ids.map((id) => [id, refs.flatMap((ref, i) => (of(stages[id]!)?.includes(ref) ? [i] : []))]));
   const own = among((s) => s.outputs);
   const renewed = among((s) => s.renews);
-  const without = (n: number, id: string): number => own.get(id)!.reduce((m, i) => placed(m, i, unset[i]!), n);
+  const readPassed = among((s) => s.reads?.passed);
+  const readFailed = among((s) => s.reads?.failed);
+  const readAfter = among((s) => s.reads?.all);
+  const without = (n: number, id: string): number => [...own.get(id)!, ...readAfter.get(id)!].reduce((m, i) => placed(m, i, unset[i]!), n);
   const leftOut = (id: string, n: number): boolean => !!stages[id]!.only && !holds(stages[id]!.only!, combos[n]!);
   /** An action that fails leaves what it answered before, so that is part of the state it is entered in. */
   const keeps = (id: string): boolean => stages[id]!.kind === 'action';
@@ -238,12 +245,16 @@ function strandedByState(start: string, stages: Readonly<Record<string, CheckedS
     if (refs[i] === `${id}.outcome`) return v !== undefined && (v === 'failed') !== passed;
     return v !== undefined || !SESSION_ALWAYS_ANSWERS.some((field) => refs[i] === `${id}.${field}`);
   };
+  const spread = (ns: number[], i: number, may: (v: AnswerValue | undefined) => boolean): number[] => ns.flatMap((m) => domains[i]!.flatMap((v, at) => (may(v) ? [placed(m, i, at)] : [])));
+  /** What its steps may have read by then: an "on failure" step reads nothing of a stage that passed. */
+  const stepsRead = (ns: number[], id: string, passed: boolean): number[] => (passed ? readPassed : readFailed).get(id)!.reduce((all, i) => spread(all, i, () => true), ns);
   /** Every state the stage can be left in, passed or failed, from the one it was entered in (an action's failure changes none). */
-  const left = (n: number, id: string, passed: boolean): number[] => {
-    const spread = (ns: number[], i: number, may: (v: AnswerValue | undefined) => boolean): number[] => ns.flatMap((m) => domains[i]!.flatMap((v, at) => (may(v) ? [placed(m, i, at)] : [])));
+  const left = (n: number, id: string, passed: boolean, failedLater = false): number[] => {
     const handed = passed ? own.get(id)!.reduce((ns, i) => spread(ns, i, (v) => passable(fields[i]!, v)), [n]) : [n];
-    return renewed.get(id)!.reduce((ns, i) => spread(ns, i, (v) => renews(id, i, v, passed)), handed);
+    return stepsRead(renewed.get(id)!.reduce((ns, i) => spread(ns, i, (v) => renews(id, i, v, passed)), handed), id, passed && !failedLater);
   };
+  /** The states a stage fails in once it had passed, by a step after it: an action keeps what it answered, and nothing is handed over. */
+  const failedAfter = (n: number, id: string): number[] => (stages[id]!.mayFailAfter && keeps(id) ? left(n, id, true, true) : []);
   const said = (where: string, n: number, what: string, hidden: readonly number[] = []) => ({ path: where, message: `${where}: ${comboWords(Object.fromEntries(Object.entries(combos[n]!).filter(([ref]) => !hidden.some((i) => refs[i] === ref))), scope)}, ${what}` });
 
   /** What is wrong with a stage's ways where it is left out, or passed, with these values. */
@@ -276,7 +287,7 @@ function strandedByState(start: string, stages: Readonly<Record<string, CheckedS
     const fail = openWays(s, combos[n]!).find((t) => !isPass(t));
     return [
       ...(s.mayEnd ? [['end', n] as [string, number]] : []),
-      ...(fail ? (keeps(id) ? [n] : left(n, id, false)).map((m): [string, number] => [fail.stage, m]) : []),
+      ...(fail ? [...(keeps(id) ? stepsRead([n], id, false) : left(n, id, false)), ...failedAfter(n, id)].map((m): [string, number] => [fail.stage, m]) : []),
     ];
   };
   // Every state a run can be in, from the start with nothing answered yet; then those the end can be reached from. A
@@ -295,7 +306,7 @@ function strandedByState(start: string, stages: Readonly<Record<string, CheckedS
   };
   const enter = (id: string, given: number, from: number | null): void => goTo(id === 'end' ? -1 : place.get(id)! * count + entered(id, given), from);
   const passing = ids.length * count;
-  const answered = [...own.values(), ...renewed.values()].flat();
+  const answered = [...own.values(), ...renewed.values(), ...readAfter.values()].flat();
   for (let n = 0; n < count; n++) if (answered.every((i) => placeOf(n, i) === unset[i])) enter(start, n, null);
   for (const at of reached) {
     const n = at % count;

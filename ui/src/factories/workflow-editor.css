@@ -79,18 +79,25 @@
 .wf-run.waiting::before { background: var(--s-amber); }
 .wf-form, .wf-fields {
   display: grid;
-  align-items: end;
+  align-items: start;
   gap: 10px;
   margin-top: 10px;
 }
 .wf-form > button { justify-self: start; }
+/* Fields on one row start at the same line, whatever one of them grows to; what has no label over it stands beside the inputs. */
+.wf-fields > :is(button, .wf-check) { align-self: end; min-height: 31px; }
+/* A part of the stage editor under a line of its own: the stage's work, what it hands over, its steps, its ways out. */
+.wf-part { padding-top: 14px; border-top: 1px solid var(--s-line); min-width: 0; }
+.wf-part > summary { cursor: pointer; width: fit-content; }
+.wf-part > .settings-help { margin: 8px 0 0; overflow-wrap: anywhere; }
 .wf-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   border: 1px solid var(--s-line);
   border-radius: 5px;
   padding: 10px;
 }
-.wf-form label { display: grid; gap: 4px; min-width: 0; }
+.wf-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
+.kestrel .floor .wf-form label > :is(select, textarea) { width: 100%; min-width: 0; margin-top: 0; }
 .wf-form .wf-check { display: flex; align-items: center; }
 .wf-form .wf-check-days { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wf-form .wf-check-days .wf-days { width: 72px; }
@@ -171,7 +178,7 @@
 /* A way out: Outcome, When, Go to and Remove way on the first line, its route condition across the width below. */
 .wf-fields.wf-way-row { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
 .wf-fields.wf-way-row.gate { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
-.wf-way-row :is(input, select) { width: 100%; min-width: 0; }
+.wf-way-row :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; }
 .wf-way-rule { grid-column: 1 / -1; border-top: 1px solid var(--s-line); padding-top: 10px; min-width: 0; }
 .wf-way-rule summary { cursor: pointer; width: fit-content; }
 .wf-way-rule .settings-help { margin: 4px 0 0; }

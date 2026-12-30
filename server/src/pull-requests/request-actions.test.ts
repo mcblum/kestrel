@@ -13,6 +13,7 @@ import { WorkflowsService } from '../workflows/service.ts';
 import { FakeHost } from '../workflows/test-host.ts';
 import { Workspace } from '../workspace.ts';
 import { CommitRequired } from './create.ts';
+import { NotAllowed } from './step-failure.ts';
 import { RequestActions, runMayMerge, runOwnsRequestsOf, RunPublications } from './request-actions.ts';
 import { PRActions, type PRActionDeps } from './pr-actions.ts';
 
@@ -93,6 +94,52 @@ describe('which actions are carried out, and as which step', () => {
     const parsed = parseWorkflow(def(SHIP), STORED);
     if (!parsed.ok) throw new Error(parsed.problem);
     expect(requestChoicesOf(parsed.workflow, 'ci').unattended).toBe(true);
+  });
+});
+
+describe('a request stage stopped or skipped while it prepares, with an always step after it', () => {
+  // Nothing carries the step out here, so the run stays live and at the stage, closing, when what was held is let go.
+  const after = [{ action: 'notify', channel: 'Kestrel', text: 'Cleaned up.', on: 'always' }];
+  const held = () => {
+    let began = (): void => undefined;
+    let release = (): void => undefined;
+    const looking = new Promise<void>((r) => { began = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    return { looking, release: () => release(), wait: async () => { began(); await gate; } };
+  };
+  const cut = async (w: Awaited<ReturnType<typeof world>>, h: ReturnType<typeof held>, stages: Stages, type: 'stop' | 'skip') => {
+    const started = w.start(stages, Object.keys(stages)[0]);
+    await h.looking;
+    await w.runner.control('r1', type === 'stop' ? { type, reason: 'Not now.' } : { type });
+    expect(await w.run()).toMatchObject({ state: 'running', closing: { step: 'after-1' } });
+    h.release();
+    await started;
+    await w.settle();
+  };
+
+  it.each(['stop', 'skip'] as const)('opens nothing after a %s, held in its preparation or right before the host is written to', async (type) => {
+    for (const where of ['prepare', 'allowed'] as const) {
+      const w = await world();
+      const h = held();
+      const wrote = vi.fn();
+      if (where === 'prepare') w.deps.prepare.mockImplementation(async () => (await h.wait(), { form: { title: 'Fix the button', body: 'It works now.', base: 'main' }, branch: 'fix' }));
+      (w.deps as { publish: unknown }).publish = async (_s: unknown, _form: unknown, _branch: unknown, how: { allowed: () => Promise<boolean> }) => {
+        if (where === 'allowed') await h.wait();
+        if (!(await how.allowed())) throw new NotAllowed();
+        wrote();
+        return { number: 7, host: 'github' };
+      };
+      await cut(w, h, { open: { does: { action: 'open-request' }, after, to: [{ stage: 'end' }] } } as Stages, type);
+      expect(wrote, where).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(['stop', 'skip'] as const)('turns no Autopilot on after a %s', async (type) => {
+    const w = await world({ open: 5 });
+    const h = held();
+    (w.deps as { openRequest: unknown }).openRequest = async () => (await h.wait(), { number: 5, host: 'github' });
+    await cut(w, h, { merge: { does: { action: 'merge-when-green' }, after, to: [{ stage: 'end' }] } } as Stages, type);
+    expect(w.autopilot).not.toHaveBeenCalled();
   });
 });
 
@@ -293,6 +340,8 @@ describe('a drafted workflow\'s run', () => {
     expect(runMayMerge(run)).toBe(false);
     expect(runMayMerge({ ...run, at: 'merge' })).toBe(true);
     expect(runMayMerge({ ...run, at: 'merge', state: 'stopped' })).toBe(false);
+    // Stopped or skipped with steps after the stage still to run: the run is live and at the merge, its work over.
+    expect(runMayMerge({ ...run, at: 'merge', closing: { stage: 'merge', attempt: 'merge:1:1', result: 'stopped', summary: '', endedAt: 1, to: null, step: null } as never })).toBe(false);
     // Autopilot nobody's run turned on is not held here.
     expect(runMayMerge(null)).toBe(true);
   });

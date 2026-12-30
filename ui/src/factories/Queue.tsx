@@ -2,7 +2,7 @@ import { Listing } from '../components/Listing.tsx';
 // The waiting rows and Runs table share their decision destinations and the app's listing selection.
 import { memo, useMemo, useState } from 'react';
 import { ChevronRight, CircleHelp, Hand, ListChecks, MapPin, PencilRuler } from 'lucide-react';
-import { failedEndStage, type Run } from '@kestrel/agent-contract/workflows';
+import { failedEndStage, isStopping, type Run } from '@kestrel/agent-contract/workflows';
 import { isBuiltInWorkflow } from '@kestrel/agent-contract/reviews';
 import { ListingCheckbox, ListingControls, rangeClick, useListingSelection } from '../components/ListingSelection.tsx';
 import { ListingActionButton } from '../components/ListingActionButton.tsx';
@@ -10,7 +10,7 @@ import { act, useApp } from '../store.ts';
 import { useFailedRunDays } from './FailedRunKeep.tsx';
 import { To } from './Floor.tsx';
 import { ProjectById, StateWords } from './Marks.tsx';
-import { ago, canStopRun, decisionLabel, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
+import { ago, canStopRun, decisionLabel, finishedWords, isRunFilter, listingControl, RUN_FILTERS, runShown, runStage, runStatus, type Status, type WaitingItem } from './floorModel.ts';
 import { projectLabel, useRunProject, useRunTitle } from './runTitles.ts';
 import { controlRun } from './workflowPageData.ts';
 import { openView } from '../route.ts';
@@ -52,7 +52,7 @@ export function Queue({ items, names, now }: { items: readonly WaitingItem[]; na
   return <div className="queue">{items.map((x) => <QueueItem key={x.key} item={x} factoryName={names ? names(x.factory) : null} now={now} />)}</div>;
 }
 
-const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run: Run; factoryName: string | null; checked: boolean; toggle: (key: string, checked: boolean, range: boolean) => void }) {
+export const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run: Run; factoryName: string | null; checked: boolean; toggle: (key: string, checked: boolean, range: boolean) => void }) {
   const title = useRunTitle()(run);
   const resolved = useRunProject(run);
   const project = projectLabel(run, resolved);
@@ -63,7 +63,7 @@ const RunRow = memo(function RunRow({ run, factoryName, checked, toggle }: { run
     <td><span onClickCapture={(e) => rangeClick(e, run.id, toggle)}><To view={view} title={title}><b>{title}</b><small>{factoryName ? `${factoryName} / ` : ''}{run.workflow.name}</small></To></span></td>
     <td title={project}><ProjectById id={resolved?.id ?? null} name={project} /></td>
     <td title={stage}>{stage}</td>
-    <td><StateWords status={runStatus(run)} /></td>
+    <td title={finishedWords(run) ?? undefined}><StateWords status={runStatus(run)} words={finishedWords(run)} /></td>
     <td><RowAction run={run} /></td>
   </tr>;
 });
@@ -78,6 +78,7 @@ function RowAction({ run }: { run: Run }) {
   const control = listingControl(run, useFailedRunDays());
   if (decisionLabel(run)) return <RunDecision run={run} button />;
   if (control && control !== 'pause') return <button className="secondary-button small" type="button" onClick={() => void controlRun(run.id, control)}>{CONTROL_LABEL[control]}</button>;
+  if (isStopping(run)) return <button type="button" className="secondary-button small" title="Stop without finishing the steps that are left" onClick={() => void controlRun(run.id, 'stop', { now: true })}>Stop now</button>;
   if (canStopRun(run)) return <button type="button" className="secondary-button small" title="Stop this run for good" onClick={() => void controlRun(run.id, 'stop')}>Stop</button>;
   return null;
 }
@@ -105,6 +106,8 @@ export function RunsBar({ picked, selection, onAction, failures }: RunsBarProps)
   const control = picked[0] && listingControl(picked[0], keepDays);
   const batch = control && picked.every((run) => listingControl(run, keepDays) === control) ? control : undefined;
   const stoppable = picked.length > 0 && picked.every(canStopRun);
+  // Runs already stopping are left to finish their steps, unless they are all that is chosen.
+  const cut = stoppable && picked.every(isStopping);
   const move = movable(picked);
   const copy = () => void act(async () => {
     await navigator.clipboard.writeText(picked.map(titleOf).join('\n'));
@@ -122,7 +125,7 @@ export function RunsBar({ picked, selection, onAction, failures }: RunsBarProps)
           { id: 'copy', label: 'Copy run titles' },
         ] : []),
         { id: 'control', label: batch ? (batch === 'retry' ? 'Retry stages' : `${CONTROL_LABEL[batch]} runs`) : 'Retry, pause or resume runs', disabled: !batch, ...(batch ? {} : { hint: 'Choose runs that take the same control.' }) },
-        { id: 'stop', label: picked.length === 1 ? 'Stop run' : 'Stop runs', disabled: !stoppable, ...(stoppable ? {} : { hint: 'Choose runs that are still under way.' }) },
+        { id: 'stop', label: cut ? 'Stop now' : picked.length === 1 ? 'Stop run' : 'Stop runs', disabled: !stoppable, ...(stoppable ? {} : { hint: 'Choose runs that are still under way.' }) },
         // Its request started again in another workflow or project of the factory (the factory's Move run page).
         { id: 'move', label: 'Move to another workflow', disabled: !move, ...(move ? {} : { hint: 'Choose one stopped run.' }) },
       ],
@@ -130,7 +133,7 @@ export function RunsBar({ picked, selection, onAction, failures }: RunsBarProps)
         if (item.id === 'acknowledge') { failures?.acknowledge?.(); return; }
         if (item.id === 'copy') { copy(); return; }
         if (item.id === 'move') { if (move?.inFactory) openView({ kind: 'factories', factory: move.inFactory.id, section: 'move', item: move.id }); return; }
-        if (item.id === 'stop') { if (stoppable) void Promise.all(picked.map((run) => controlRun(run.id, 'stop'))).then(() => onAction?.()); return; }
+        if (item.id === 'stop') { if (stoppable) void Promise.all(picked.filter((run) => cut || !isStopping(run)).map((run) => controlRun(run.id, 'stop', cut ? { now: true } : {}))).then(() => onAction?.()); return; }
         if (batch) void Promise.all(picked.map((run) => controlRun(run.id, batch)));
       },
     }} />

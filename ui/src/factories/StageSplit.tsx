@@ -25,8 +25,9 @@ import { modelWords, spendWords, type StageRan, type StageSpend } from '@kestrel
 import { useModelsOf } from '../components/controls/useModelChoice.ts';
 import { useOtherComputers } from '../startComputers.ts';
 import { AskHere, GateAnswers, StageRequest } from './RunAsk.tsx';
+import { RunSteps } from './RunSteps.tsx';
 import { simpleGateOf } from './RunStatusCard.tsx';
-import { atGate, durationWords, factsWidth, FACTS_MAX, FACTS_MIN, isCurrentVisit, isFailedEndVisit, SPLIT_STEP, splitHeight, splitMax, SPLIT_MIN, STAGE_SPLIT_ID, visitActions, visitDuration } from './stageSplitModel.ts';
+import { atGate, durationWords, factsWidth, FACTS_MAX, FACTS_MIN, isCurrentVisit, isFailedEndVisit, SPLIT_STEP, splitHeight, splitMax, SPLIT_MIN, REPORT_MIN, STAGE_SPLIT_ID, visitActions, visitDuration } from './stageSplitModel.ts';
 import '../styles/inbox-list.css';
 import './stage-split.css';
 
@@ -180,8 +181,8 @@ export function StageSplit({ run, selection }: { run: Run; selection: StageSelec
     <section id={STAGE_SPLIT_ID} className="stage-split" aria-label="Stage details" style={{ height }} onKeyDown={onKeyDown}>
       <div className="stage-split-frame column">
         <Heading events={events} at={at} selection={selection} />
-        <div className={e.command && !e.live ? 'stage-split-body output' : 'stage-split-body'} key={e.key} style={{ '--facts-width': `${facts}px` } as CSSProperties}>
-          <div className="stage-split-report" tabIndex={0}><Report {...place} /></div>
+        <div className={`stage-split-body${e.command && !e.live ? ' output' : ''}${e.steps.length ? ' stepped' : ''}`} key={e.key} style={{ '--facts-width': `${facts}px`, '--report-min': `${REPORT_MIN}px` } as CSSProperties}>
+          <div className="stage-split-report" tabIndex={0}><Report {...place} />{e.steps.length > 0 && <section className="stage-split-after"><h3>After</h3><RunSteps steps={e.steps} /></section>}</div>
           {/* The line between the report and the facts: dragged left, the facts widen. */}
           <DragDivider orientation="vertical" label="Resize stage facts" value={facts} min={FACTS_MIN} max={FACTS_MAX} nudge={SPLIT_STEP}
             onDragStart={() => { const start = facts; return (moved) => setFacts(start - moved); }} onNudge={(by) => setFacts(facts - by)} onReset={() => storeFacts('')} />

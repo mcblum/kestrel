@@ -177,12 +177,13 @@ export class WorkflowArtifacts {
 
   /**
    * The version a stage of a run saved last, of whatever artifact, still kept: what `{{stage.artifactUrl}}` opens.
+   * `since`: only what it saved from then on, for a step that links to what its own visit saved.
    * `keptOff`: why it never leaves this computer, or null. `sent`: whether Kestrel Connect holds this very version yet.
    */
-  async lastSaved(run: Pick<Run, 'id'>, stage: string): Promise<LastSaved | null> {
+  async lastSaved(run: Pick<Run, 'id'>, stage: string, since = 0): Promise<LastSaved | null> {
     const saved = (await this.deps.store.list())
       .filter((record) => !isRemoved(record))
-      .flatMap((record) => keptVersions(record).filter((v) => v.by.kind === 'run' && v.by.run === run.id && v.by.stage === stage).map((version) => ({ record, version })))
+      .flatMap((record) => keptVersions(record).filter((v) => v.by.kind === 'run' && v.by.run === run.id && v.by.stage === stage && v.at >= since).map((version) => ({ record, version })))
       .sort((a, b) => b.version.at - a.version.at)[0];
     if (!saved) return null;
     const { record, version } = saved;

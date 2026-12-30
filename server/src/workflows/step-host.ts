@@ -33,7 +33,7 @@ export interface StepHostDeps {
   projectKeptOff?(project: string | null): boolean;
   transport?: NotifyTransport;
   /** The artifact version a stage of a run saved last, and whether other computers can open it, or null (artifacts/workflow-artifacts.ts `lastSaved`). */
-  lastSaved?(run: Run, stage: string): Promise<LastSaved | null>;
+  lastSaved?(run: Run, stage: string, since?: number): Promise<LastSaved | null>;
   /** Kestrel Connect's page that opens Kestrel (`openPage`), or null when it has none. Throws a Refused when signed out. */
   openPage?(): Promise<string | null>;
   /** The tickets Kestrel holds by key, and holding one again (tickets/session.ts `held`, `remember`). */
@@ -78,9 +78,15 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
   return {
     now: () => Date.now(),
     current: (id) => deps.ws.runs.get(id),
-    notify: async (run, channel, text, pager) => {
+    notify: async (run, channel, text, pager, { still, step }) => {
       const channels = await deps.channels();
-      return sendNotify({ channels: () => channels, secret: deps.secret, transport: deps.transport ?? fetchTransport }, channel, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '' }, run.project, pager);
+      await still();
+      const secret: typeof deps.secret = async (of, project) => {
+        const value = await deps.secret(of, project);
+        await still();
+        return value;
+      };
+      return sendNotify({ channels: () => channels, secret, transport: deps.transport ?? fetchTransport }, channel, text, { workflow: run.def.name, run: run.id, stage: run.at ?? '', ...(step ? { step } : {}) }, run.project, pager);
     },
     tickets: {
       async propose(run, stage, attempt, proposal) {
@@ -129,13 +135,15 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
       },
     },
     requests: {
-      async comment(run, body) {
+      async comment(run, body, still) {
         const open = await request(run);
+        await still();
         await commentOnPR(open.cwd, open.number, body, { commands: open.host === 'gitlab' ? gitlabCommands : githubCommands });
         return `Commented on the pull request (#${open.number})`;
       },
-      async label(run, label) {
+      async label(run, label, still) {
         const open = await request(run);
+        await still();
         await labelPR(open.cwd, open.number, label, { commands: open.host === 'gitlab' ? gitlabCommands : githubCommands });
         return `Labelled the pull request (#${open.number}) “${label}”`;
       },
@@ -144,10 +152,10 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
       write: async (factory, collection, id, fields, writer) => void (await deps.ws.factoryStore.put(factory, collection, id, fields, writer)),
       read: async (factory, collection, id) => (await deps.ws.factoryStore.get(factory, collection, id))?.fields ?? null,
     },
-    artifactUrl: async (run, stage) => {
+    artifactUrl: async (run, stage, since) => {
       const name = run.def.stages[stage]?.name ?? stage;
-      const saved = (await deps.lastSaved?.(run, stage)) ?? null;
-      if (!saved) throw new Refused(`"${name}" has no artifact saved in this run, so there is nothing for {{${stage}.artifactUrl}} to open. Have that stage save one with artifact_save.`);
+      const saved = (await deps.lastSaved?.(run, stage, ...(since === undefined ? [] : [since]))) ?? null;
+      if (!saved) throw new Refused(`"${name}" has no artifact saved in this ${since === undefined ? 'run' : 'visit'}, so there is nothing for {{${since === undefined ? stage : 'this'}.artifactUrl}} to open. Have that stage save one with artifact_save.`);
       const why = saved.keptOff ?? (saved.sent.state === 'refused' ? saved.sent.reason : null);
       if (why) throw new Refused(`“${saved.name}” cannot be opened from a link: it is only on this computer (${why}).`);
       const page = (await deps.openPage?.()) ?? null;

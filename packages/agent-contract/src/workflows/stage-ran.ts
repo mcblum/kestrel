@@ -9,6 +9,8 @@ import { REPORTS_COST } from '../agents/plan-usage.ts';
 import { tokenCount } from '../agents/context-usage.ts';
 import { costText } from '../core/details.ts';
 import { effortLabel } from '../agents/model-choice.ts';
+import { attemptOf } from './workflow-attempt.ts';
+import { closedLineOf } from './workflow-closing.ts';
 import type { Run, RunStep } from './workflow-run.ts';
 
 /** What a stage's session ran on: its coding agent, model id ('' for the agent's default) and effort when one was set. */
@@ -122,7 +124,8 @@ export function withTrySpend(before: Run, after: Run, reading: (stage: string) =
   let stages = after.stages;
   const at = after.at;
   const rec = at ? after.stages[at] : undefined;
-  if (at && rec?.ran && after.state === 'stopped' && before.state !== 'stopped' && rec.ran === before.stages[at]?.ran) {
+  // A visit with steps has its own line already, which holds its spend: the record keeps none.
+  if (at && rec?.ran && closedLineOf(after, attemptOf(after, at)) < 0 && after.state === 'stopped' && before.state !== 'stopped' && rec.ran === before.stages[at]?.ran) {
     const now = reading(at);
     const spent = now ? spendSince(rec.ran.agent, rec.ran.from, now) : null;
     if (spent) {

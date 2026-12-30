@@ -4,6 +4,7 @@ import { attemptOf, sessionOfStage, stepHeadline, type Run, type RunStep } from 
 import { indentJson } from './indentJson.ts';
 import type { StageRan, StageSpend } from '@kestrel/agent-contract/workflows';
 import { END, isSessionStage, stageKind } from '@kestrel/agent-contract/workflows';
+import { visitStepsWords, type StepRow } from '@kestrel/factories';
 import { leadOf } from '../runLinks.ts';
 import { isSessionOrigin, needsYou, runStatus } from './floorModel.ts';
 import { historyOf, type HistoryLine } from './runHistory.ts';
@@ -14,7 +15,7 @@ export type MarkTone = 'done' | 'warned' | 'failed' | 'waiting' | 'live' | 'quie
 export function stepTone(outcome: RunStep['outcome']): MarkTone {
   if (outcome === 'failed' || outcome === 'exited' || outcome === 'timed out' || outcome === 'no report' || outcome === 'blocked') return 'failed';
   if (outcome === 'asked') return 'waiting';
-  if (outcome === 'skipped' || outcome === 'left out' || outcome === 'declined') return 'quiet';
+  if (outcome === 'stopped' || outcome === 'skipped' || outcome === 'left out' || outcome === 'declined') return 'quiet';
   return 'done';
 }
 
@@ -22,7 +23,7 @@ export function stepTone(outcome: RunStep['outcome']): MarkTone {
 export const STEP_WORDS: Record<RunStep['outcome'], string> = {
   done: 'Done', passed: 'Passed', answered: 'Answered', replied: 'Answered', failed: 'Failed', exited: 'Command failed',
   'timed out': 'Timed out', 'no report': 'No report', blocked: 'Blocked', asked: 'Asked you', skipped: 'Skipped',
-  'left out': 'Left out', declined: 'Put away',
+  'left out': 'Left out', declined: 'Put away', stopped: 'Stopped',
 };
 
 /** Whether a run that stopped was stopped by a visit that failed. */
@@ -54,6 +55,10 @@ export interface TraceEvent {
   next: string | null;
   /** The step the run is on now, not a recorded outcome. */
   live: boolean;
+  /** The steps after the stage's work, as they stand or came out; empty for a visit without any. */
+  steps: StepRow[];
+  /** What its card says of them: how many there were, that they are under way, or how many failed. */
+  stepsLine: { words: string; failed: boolean } | null;
   /** What the visit's session ran on, as the run recorded it; null for a gate, a command, an action or an older run. */
   ran: StageRan | null;
   /** What it spent, where its agent reported it (a stopped visit's from its stage's record); null otherwise. */
@@ -186,6 +191,8 @@ export function traceOf(run: Run, receipt?: Receipt): TraceEvent[] {
       session: h.session,
       next: answered?.next ?? (step?.to ? (step.to === END ? 'Finish' : name(step.to)) : null),
       live,
+      steps: h.steps ?? [],
+      stepsLine: step ? visitStepsWords(run, step) : null,
       ...ranOfVisit(run, h.stage, step),
     };
   });

@@ -21,6 +21,8 @@ const ship = { does: { command: './ship.sh' }, to: end };
 const NEW: [string, Record<string, unknown>][] = [
   ['outputs of an agent', { name: 'Release', stages: { read: { does: { agent: 'Writer' }, prompt: 'Read.', outputs: flag, to: [{ stage: 'ship' }] }, ship } }],
   ['outputs of a command', { name: 'Release', stages: { ship: { ...ship, outputs: flag } } }],
+  ['steps after a stage', { name: 'Release', stages: { ship: { ...ship, after: [{ action: 'notify', channel: 'Kestrel', text: '{{this.error}}', on: 'fail' }] } } }],
+  ['a step after a stage that uses no other new key and says nothing but what it does', { name: 'Release', stages: { ship: { ...ship, after: [{ action: 'store', collection: 'times', id: '{{this.key}}', write: { ended: '{{this.endedAt}}' } }] } } }],
   ['env', { name: 'Release', stages: { ship: { ...ship, env: { RUN: '{{run.id}}' } } } }],
 ];
 
@@ -32,7 +34,7 @@ describe('the parser released before format 2', () => {
     const plain = { ...JSON.parse(text), start: JSON.parse(text).start.stage };
     const read = released.parseWorkflow(plain, released.STORED);
     expect(read.ok).toBe(true);
-    if (read.ok) expect(released.workflowText(read.workflow)).not.toMatch(/outputs|"env"/);
+    if (read.ok) expect(released.workflowText(read.workflow)).not.toMatch(/outputs|"env"|after/);
   });
 
   it('refuses a condition on a failure way, marker or not', () => {
@@ -44,6 +46,27 @@ describe('the parser released before format 2', () => {
     expect(released.parseWorkflow(text, released.STORED).ok).toBe(false);
     const plain = released.parseWorkflow({ ...JSON.parse(text), start: 'ship' }, released.STORED);
     expect(plain.ok ? '' : plain.problem).toContain('a failure goes where it goes');
+  });
+});
+
+describe('a definition in format 2 or 3', () => {
+  const env = { env: { RUN: '{{run.id}}' } };
+  const ways = [{ stage: 'end', on: 'pass', when: 'ok' }, { stage: 'back', on: 'fail', when: 'live', if: { field: 'live', on: true } }, { stage: 'end', on: 'fail', when: 'not' }];
+  const all = (after: Record<string, unknown>[]) => ({ name: 'All', options: [{ id: 'live', label: 'Live', kind: 'toggle' }], stages: {
+    ship: { ...ship, ...env, outputs: flag, ...(after.length ? { after } : {}), to: ways }, back: { does: { command: 'y' }, to: end },
+  } });
+  const step = { action: 'store', collection: 'times', id: '{{this.key}}', stepId: 'times', read: ['last'], on: 'always' };
+  it.each<[string, 2 | 3, Record<string, unknown>]>([
+    ...NEW.map(([name, raw]): [string, 2 | 3, Record<string, unknown>] => [name, JSON.stringify(raw).includes('"after"') ? 3 : 2, raw]),
+    ['outputs, env and a condition on a failure way together', 2, all([])],
+    ['those with steps', 3, all([step, { action: 'notify', channel: 'Kestrel', text: '{{this.last}}', if: { field: 'this.announce', on: true }, required: true }])],
+  ])('with %s is stored in format %i and reads back the same', (_name, format, raw) => {
+    const text = textOf(raw);
+    expect(JSON.parse(text).start).toMatchObject({ format });
+    for (const w of [STORED, known]) {
+      const back = parseWorkflow(text, w);
+      expect(back.ok ? workflowText(back.workflow) : back.problem).toBe(text);
+    }
   });
 });
 

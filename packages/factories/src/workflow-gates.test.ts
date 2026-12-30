@@ -48,6 +48,12 @@ describe('the ask card beside its answers', () => {
     expect(missingWords(form[0]!)).toBe('Choose an order to continue');
     expect(missingWords(form[1]!)).toBe('Fill in review focus to continue');
   });
+
+  it('asks for a required field called constructor that nobody answered', () => {
+    const form = [{ id: 'constructor', label: 'Builder', kind: 'text', required: true } as Field];
+    expect(firstMissing(form, {})?.id).toBe('constructor');
+    expect(firstMissing(form, { constructor: 'Acme' })).toBeNull();
+  });
 });
 
 describe('which card asks what a run waits on now', () => {

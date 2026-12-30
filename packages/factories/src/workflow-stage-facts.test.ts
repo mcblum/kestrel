@@ -5,6 +5,7 @@ import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
 import { parseWorkflow, workflowText, type Workflow } from '@kestrel/agent-contract/workflows';
 import { draftWorkflowView } from './factory-draft-view.ts';
 import { versionChange } from './workflow-changes.ts';
+import { stepFacts, stepFactWords } from './workflow-step-views.ts';
 import { factLines, stageFacts } from './workflow-stage-facts.ts';
 
 type Raw = Record<string, unknown>;
@@ -30,11 +31,28 @@ const define = (raw: Raw): Workflow => {
 describe('stageFacts', () => {
   it('words what a stage hands over, its env as written, and when each way is taken', () => {
     const def = define(stages());
-    expect(stageFacts(def, 'check')).toEqual({ ways: [null], env: [], outputs: [
+    expect(stageFacts(def, 'check')).toEqual({ ways: [null], env: [], after: [], outputs: [
       { ref: 'check.blocked', takes: 'Blocked: true or false' },
       { ref: 'check.track', takes: 'Track: one of "beta" (Beta), "stable" (Stable), required' },
     ] });
-    expect(stageFacts(def, 'ship')).toEqual({ ways: [null, 'Only if "Check the build: Track" is "Beta"', null], outputs: [], env: [{ name: 'TRACK', text: '{{check.track}}' }] });
+    expect(stageFacts(def, 'ship')).toEqual({ ways: [null, 'Only if "Check the build: Track" is "Beta"', null], outputs: [], after: [], env: [{ name: 'TRACK', text: '{{check.track}}' }] });
+  });
+
+  it('words the steps after a stage, in a draft\'s review as well', () => {
+    const after = [
+      { action: 'notify', channel: '#releases', text: 'Out: {{this.summary}}', name: 'Tell the team', if: { field: 'this.track', equals: 'stable' }, required: true },
+      { action: 'store', collection: 'times', id: '{{this.key}}', write: { ended: '{{this.endedAt}}' }, on: 'always' },
+      { action: 'notify', channel: '#ops', text: 'It failed.', on: 'fail' },
+    ];
+    const def = define(stages({ after }));
+    expect(stepFacts(def, 'check').map((s) => [s.id, s.name, stepFactWords(s)])).toEqual([
+      ['after-1', 'Tell the team', '#releases · On success · if "Track" is "Stable" · Required'],
+      ['after-2', 'Store in times', 'Always'],
+      ['after-3', 'Notify #ops', 'On failure'],
+    ]);
+    const view = draftWorkflowView(workflowText(def), BUILT_IN_ROLES, { roles: [], agents: [] });
+    expect(view.stages.find((s) => s.id === 'check')!.facts).toContain('After: Notify #ops · On failure · It failed.');
+    expect(view.stages.find((s) => s.id === 'check')!.facts).toContain('After: Store in times · Always · ended: {{this.endedAt}}');
   });
 
   it('is shown in a factory draft\'s review', () => {
@@ -48,6 +66,18 @@ describe('stageFacts', () => {
 
 describe('versionChange', () => {
   const before = define(stages());
+  it('names a step added, changed, removed and moved', () => {
+    const ops = { action: 'notify', channel: '#ops', text: 'It failed.', on: 'fail' };
+    const times = { action: 'store', collection: 'times', id: '{{this.key}}', write: { ended: '{{this.endedAt}}' }, on: 'always' };
+    const one = define(stages({ after: [ops] }));
+    const two = define(stages({ after: [ops, times] }));
+    expect(versionChange(before, one)).toBe('Adds the step Notify #ops after Check the build');
+    expect(versionChange(one, two)).toBe('Adds the step Store in times after Check the build');
+    expect(versionChange(two, one)).toBe('Removes the step Store in times after Check the build');
+    expect(versionChange(one, define(stages({ after: [{ ...ops, text: 'Broken.' }] })))).toBe('Changes the step Notify #ops after Check the build');
+    expect(versionChange(two, define(stages({ after: [times, ops] })))).toBe('Reorders the steps after Check the build');
+  });
+
   it('names a change to what a stage hands over, to a command\'s environment and to when a way is taken', () => {
     const outputs = (before.stages.check!.outputs!).slice(1);
     expect(versionChange(before, define(stages({ outputs })))).toBe('Changes what Check the build hands over');

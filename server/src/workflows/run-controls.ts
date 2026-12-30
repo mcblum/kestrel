@@ -19,7 +19,7 @@ export function controlOf(name: string | undefined, body: Record<string, unknown
     case 'resume':
       return { type: 'resume' };
     case 'stop':
-      return { type: 'stop', reason: text(body.reason)?.slice(0, 500) || 'Stopped by you.' };
+      return { type: 'stop', reason: text(body.reason)?.slice(0, 500) || 'Stopped by you.', ...(body.now === true ? { now: true as const } : {}) };
     case 'answer': {
       const stage = text(body.stage);
       const to = text(body.to);

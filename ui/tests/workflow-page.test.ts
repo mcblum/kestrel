@@ -51,13 +51,13 @@ test('the controls are the runner\'s routes, for runs on any computer; a gate is
   // The gate is the drawn card (WorkflowAskCard.tsx), built from the run as its conversation's card is.
   assert.match(source('RunAsk.tsx'), /gatePayloadOf\(w, /);
   assert.match(source('RunAsk.tsx'), /answerGate\(/);
-  assert.match(page, /if \(!confirming\) return setConfirming\(true\); setConfirming\(false\); void controlRun\(w\.id, 'stop'\)/);
+  assert.match(page, /if \(!confirming\) return setConfirming\(true\); setConfirming\(false\); void controlRun\(w\.id, 'stop', stopping \? \{ now: true \} : \{\}\)/);
   // The workflow's controls sit at the right of the run's title: Pause or Resume workflow and Stop workflow (asked
   // twice), from any computer. Retry and Skip are the stage's, in its split, never in this row.
   assert.match(page, /<StopButton run=\{w\} \/>/);
   assert.match(page, /Confirm stop/);
   assert.match(page, /'Stop workflow'/);
-  assert.match(page, /\{!onCard && \(w\.state === 'running' \|\| w\.state === 'waiting'\) && <button.*>Pause workflow</);
+  assert.match(page, /\{!onCard && !isStopping\(w\) && \(w\.state === 'running' \|\| w\.state === 'waiting'\) && <button.*>Pause workflow</);
   assert.match(page, /\{!onCard && w\.state === 'paused' && <button.*>Resume workflow</);
   assert.doesNotMatch(page, /Retry stage|Skip stage/);
   assert.match(source('WorkflowPage.tsx'), /<PageHeader title=\{title\} line=\{line\} actions=\{<RunControls run=\{run\} \/>\} \/>/);
@@ -384,7 +384,7 @@ test("a run's page is the drawn status card and Stage flow: one action, the requ
   // The original request is folded inside the card, its fold remembered; its one action opens the stage's split.
   assert.match(card, /<details className="run-status-row run-status-request"/);
   assert.match(card, /useRemembered\(`run-request\.\$\{run\.id\}`/);
-  assert.match(card, /onClick=\{\(\) => selection\.show\(last\.key\)\}>\{action\}</);
+  assert.match(card, /onClick=\{\(\) => selection\.show\(opens\.key\)\}>\{action\}</);
   for (const words of ['View gate', 'View request', 'View stage']) assert.ok(card.includes(`'${words}'`));
   assert.doesNotMatch(card, /answerGate/);
   // The cards are the Overview canvas's, with its working trace on the card the run is on; the open card is remembered,
@@ -417,7 +417,7 @@ test("a run's page is the drawn status card and Stage flow: one action, the requ
   assert.match(css, /\.stage-split-command \{[^}]*grid-template-columns:/);
   assert.match(css, /\.stage-split-words \{[^}]*overflow: auto/);
   // Retry and Skip on the visit the run is at now only, never Retry at a gate, nothing while paused; wherever it is held.
-  assert.match(model, /if \(!current \|\| !controllable \|\| run\.state === 'paused'/);
+  assert.match(model, /if \(!current \|\| !controllable \|\| run\.closing \|\| run\.state === 'paused'/);
   // A gate is answered in its split (its own answers, or its card); a stage's permission request with the session's own
   // ApprovalDecision, the same card a Needs you row answers.
   assert.match(split, /simpleGateOf\(run\) \? <GateAnswers/);

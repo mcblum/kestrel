@@ -579,14 +579,15 @@ export class FactoryRequests {
     if (!run || !sent) return;
     // A later outcome (Retry stage there) for a run that has ended or left the stage that asked: its session is told, for
     // its information, and no stage is moved by it. A run still waiting at that stage takes it as any outcome.
-    const moved = !live(run) || (sent.stage !== null && run.at !== sent.stage);
+    const moved = !live(run) || !!run.closing || (sent.stage !== null && run.at !== sent.stage);
     if (final && (c.gen ?? 0) >= 1 && moved) {
       await this.deps.deliver(sent.session, requestLaterOutcomeText(c.factoryName, c.outcome!), false);
       return;
     }
     if (!live(run)) return;
     if (sent.stage) {
-      if (run.at !== sent.stage) return;
+      // Its work is over (skipped, stopped): only its last steps are still being carried out.
+      if (run.at !== sent.stage || run.closing) return;
       // Only the request of the stage's current try moves it: an earlier try's (the stage asked again since) is told for
       // information, and its notes are dropped. The action names that try, so a try begun meanwhile drops it too.
       if (!isCurrentRequest(run, sent.stage, c.arrival)) {

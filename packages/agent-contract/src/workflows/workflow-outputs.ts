@@ -4,6 +4,7 @@
 // Only a pass hands anything over. The values are kept on the run under the stage's id as a gate's answers are, read as
 // `stage.field` by conditions and texts, fixed for that visit, and cleared as soon as the stage is tried or entered
 // again, so a visit never shows an earlier one's. They are data everywhere: never an instruction. Pure and browser-safe.
+import { afterFields } from './workflow-after.ts';
 import { redactSecrets } from './command-secrets.ts';
 import { answerWords, checkAnswers, defaultOf, FORM_FIELDS_MAX, givenFor, isAnswered, parseForm, STAGE_OUTCOME_FIELDS, type Answers, type AnswersRead, type Field } from './workflow-fields.ts';
 import { isRunRef } from './workflow-steps.ts';
@@ -58,11 +59,15 @@ export const allOutputRefs = (stages: Readonly<Record<string, Pick<WorkflowStage
 /** Values handed over, checked against the stage's outputs; `partial` lets a required one be missing. */
 export const checkOutputs = (outputs: readonly Field[], values: unknown, partial = false): AnswersRead => checkAnswers(outputs, values, 'The values', partial);
 
-/** A run's answers without what one stage handed over: what it came to otherwise (its outcome) stays. */
-export function withoutOutputs(answers: Readonly<Record<string, Answers>>, id: string, stage: Pick<WorkflowStage, 'outputs'>): Record<string, Answers> {
-  const kept = answers[id];
-  if (!stage.outputs || !kept || !stage.outputs.some((f) => f.id in kept)) return answers;
-  const rest = Object.fromEntries(Object.entries(kept).filter(([field]) => !stage.outputs!.some((f) => f.id === field)));
+/** A run's answers without what one stage handed over, or its steps read: what it came to otherwise (its outcome) stays. */
+export const withoutOutputs = (answers: Readonly<Record<string, Answers>>, id: string, stage: Pick<WorkflowStage, 'outputs' | 'after'>): Record<string, Answers> =>
+  withoutFields(answers, id, [...(stage.outputs ?? []), ...afterFields(stage)]);
+
+/** A run's answers without these fields of one stage; the same object when it has none of them. */
+export function withoutFields(answers: Readonly<Record<string, Answers>>, id: string, fields: readonly Field[]): Record<string, Answers> {
+  const kept = givenFor(answers, id);
+  if (!kept || !fields.some((f) => Object.hasOwn(kept, f.id))) return answers;
+  const rest = Object.fromEntries(Object.entries(kept).filter(([field]) => !fields.some((f) => f.id === field)));
   const { [id]: _gone, ...others } = answers;
   return Object.keys(rest).length > 0 ? { ...others, [id]: rest } : others;
 }

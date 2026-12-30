@@ -5,6 +5,7 @@ import { opener, openSession } from '../route.ts';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import { usePushedArrivals } from './factoryData.ts';
 import { historyOf } from './runHistory.ts';
+import { RunSteps } from './RunSteps.tsx';
 import { receiptOf } from '../components/WorkflowAskCard.tsx';
 
 const timeOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -21,7 +22,7 @@ export function RunHistoryList({ run: w, links = false }: { run: Run; links?: bo
   const started = arrival ? (arrival.source.kind === 'you' ? 'Started by hand' : arrival.decision === 'routed' ? 'Foreman routed the request' : 'Request received') : 'Run started';
   return <section className="wa-history" aria-label="Run history">
     <h2>Run history</h2>
-    {lines.map((h, i) => <div key={i}><time>{timeOf(h.at)}</time><span><b>{h.title}</b><small>{h.text}{h.tries > 1 ? ` · Try ${h.tries}` : ''}</small></span>
+    {lines.map((h, i) => <div key={i}><time>{timeOf(h.at)}</time><div><b>{h.title}</b><small>{h.text}{h.tries > 1 ? ` · Try ${h.tries}` : ''}</small>{h.steps && <RunSteps steps={h.steps} />}</div>
       {links && h.session && <a className="end" role="link" tabIndex={0} {...opener((newTab) => openSession(h.session!, newTab))}>Open session ↗</a>}</div>)}
     <div><time>{timeOf(w.startedAt)}</time><span><b>{started}</b><small>{w.startWait ? 'Waiting for start options' : w.def.name}</small></span></div>
   </section>;

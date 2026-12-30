@@ -1,5 +1,8 @@
 export * from './workflow.ts';
 export * from './workflow-run.ts';
+export * from './workflow-attempt.ts';
+export * from './workflow-closing.ts';
+export * from './workflow-told.ts';
 export * from './workflow-steps.ts';
 export * from './workflow-fields.ts';
 export * from './workflow-input.ts';
@@ -9,6 +12,7 @@ export * from './workflow-outputs.ts';
 export * from './workflow-env.ts';
 export * from './workflow-format.ts';
 export * from './workflow-ways.ts';
+export * from './workflow-after.ts';
 export * from './workflow-chain.ts';
 export * from './workflow-command-input.ts';
 export * from './stage-ran.ts';

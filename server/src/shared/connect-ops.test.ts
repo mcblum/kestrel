@@ -96,7 +96,7 @@ const GOOD: Record<string, Record<string, unknown>> = {
   'session.refold': { parentId: 'p1', childId: 'c1', foldId: 'f1' },
   'session.detachFold': { childId: 'c1', foldId: 'f1', side: 'child' },
   'session.ask': { fromId: 'p1', fromTitle: 'Release', toId: 'c1', message: 'Add the dark ones too.' },
-  'run.stop': { run: 'run-1', reason: 'Stopped by you.' },
+  'run.stop': { run: 'run-1', reason: 'Stopped by you.', now: true },
   'run.control': { run: 'run-1', control: 'answer', stage: 'approve', to: 'execute', answers: { size: '16384' }, revision: 'rev-1', note: 'Go ahead.' },
   // Workstreams and session actions on any computer of the account (Matt, 2026-12-20).
   'workstream.stop': { workstreamId: 'w1' },

@@ -64,6 +64,10 @@
 .floor .stage-card[data-state=attention] .working-trace { --working-trace-color: var(--s-amber); }
 .floor .stage-card .canvas-meta { gap: 7px; }
 .floor .stage-card .canvas-state .run-mark { color: inherit; }
+/* What became of its steps, beside the visit's own state: only a failed one is coloured. */
+.floor .stage-card-steps { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--s-muted); }
+.floor .stage-card-steps svg { flex: none; }
+.floor .stage-card-steps[data-failed] { color: light-dark(#b43832, #f4988d); }
 .floor .stage-card-open { flex: none; align-self: center; margin-inline-start: auto; color: var(--s-muted); }
 /* The stage's place: a circle, and a diamond for a gate, as the workflow's flow rail draws them. */
 .floor .stage-number {

@@ -132,7 +132,7 @@ describe('followups, on two desks of one account', () => {
     if (!parsed.ok) throw new Error(parsed.problem);
     const report = async (desk: Desk) => {
       let run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Daily' }, def: parsed.workflow, machine: desk.id(), lead: null, project: null, input: { kind: 'session', text: 'Go.' } as never, inFactory: { id: 'f1', name: 'Mine' } }, Date.now()), { type: 'started' }, Date.now()).run;
-      await new StepActions(stepDeps({ ws: desk.workspace } as unknown as Parameters<typeof stepDeps>[0])).pass([run], async (_id, event) => (run = workflowStep(run, event, Date.now()).run));
+      await new StepActions({ ...stepDeps({ ws: desk.workspace } as unknown as Parameters<typeof stepDeps>[0]), current: async () => run }).pass([run], async (_id, event) => (run = workflowStep(run, event, Date.now()).run));
       expect(run).toMatchObject({ state: 'ended' });
     };
     for (const desk of [laptop, mini]) for (const id of ['a', 'b']) await desk.workspace.factoryStore.put('f1', 'items', id, { text: `Look at ${id}` }, 'test');

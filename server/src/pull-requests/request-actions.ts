@@ -12,7 +12,7 @@ import type { SessionView } from '@kestrel/agent-contract/core';
 import { PR_STEPS } from '@kestrel/agent-contract/reviews';
 import { baseBranchRefusal, NEEDS_REQUEST, noRequestRefusal, requestChoicesOf, requestStepOf } from '@kestrel/code-review';
 import type { Run, RunData, RunEvent } from '@kestrel/agent-contract/workflows';
-import { stageKind } from '@kestrel/agent-contract/workflows';
+import { attemptOf, stageKind } from '@kestrel/agent-contract/workflows';
 import type { HostKind } from '@kestrel/agent-contract/core';
 import type { WorkflowActions } from '../workflows/runner.ts';
 import { CommitRequired, type PRForm } from './create.ts';
@@ -143,7 +143,8 @@ export class RunPublications {
  */
 export function runMayMerge(run: Run | null, pilot?: { repairOf?: string; number: number }, number?: number): boolean {
   if (!run || isPRRun(run)) return true;
-  if (!live(run)) return false;
+  // Closing, only the steps after its stage are left: a merge the user stopped or skipped is not made meanwhile.
+  if (!live(run) || run.closing) return false;
   const step = actionAt(run)?.step;
   if (step === 'merge') return true;
   const kept = requestOf(run);
@@ -155,7 +156,7 @@ export class RequestActions implements WorkflowActions {
   constructor(private readonly deps: RequestActionDeps) {}
 
   handles(run: Run): boolean {
-    return !isPRRun(run) && live(run) && !!run.lead && actionAt(run) !== null;
+    return !isPRRun(run) && live(run) && !run.closing && !!run.lead && actionAt(run) !== null;
   }
 
   async pass(runs: readonly Run[], send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {
@@ -211,7 +212,8 @@ export class RequestActions implements WorkflowActions {
     if ((at.step === 'draft' || at.step === 'open') && kept.number !== undefined) return save({ index: 1 });
     const still = async () => {
       const now = await this.deps.workspace.runs.get(run.id);
-      return !!now && live(now) && now.at === at.stage;
+      // Stopped, skipped or tried again meanwhile: a run whose steps after the stage run is still live and at it, its work over.
+      return !!now && live(now) && !now.closing && now.at === at.stage && attemptOf(now, at.stage) === attemptOf(run, at.stage);
     };
     const opening = at.step === 'draft' || at.step === 'open';
     if (opening && (this.deps.branchWorking?.(session) ?? session.state === 'running')) {

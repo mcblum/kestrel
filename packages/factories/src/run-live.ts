@@ -3,13 +3,13 @@
 // waited most, and where attempts failed most, over the last 30 days). Each is one rule here; the server works the
 // trouble spots out with the view it pushes (workflows/service.ts), once per change, and the page reads them. Pure and
 // browser-safe.
-import { endedFailed, runGroup, type Run, type RunStep } from '@kestrel/agent-contract/workflows';
+import { endedFailed, isStopping, runGroup, type Run, type RunStep } from '@kestrel/agent-contract/workflows';
 
 /** A run's status as the workflow's page words it. */
-export type FlowStatus = 'waiting' | 'stopped' | 'paused' | 'retrying' | 'running' | 'failed' | 'finished';
-export const FLOW_STATUS_WORDS: Record<FlowStatus, string> = { waiting: 'Waiting on you', stopped: 'Stopped', paused: 'Paused', retrying: 'Retrying', running: 'Running', failed: 'Failed', finished: 'Finished' };
+export type FlowStatus = 'waiting' | 'stopped' | 'paused' | 'stopping' | 'retrying' | 'running' | 'failed' | 'finished';
+export const FLOW_STATUS_WORDS: Record<FlowStatus, string> = { waiting: 'Waiting on you', stopped: 'Stopped', paused: 'Paused', stopping: 'Stopping', retrying: 'Retrying', running: 'Running', failed: 'Failed', finished: 'Finished' };
 
-export function flowStatus(w: Pick<Run, 'state' | 'at' | 'stages'> & Partial<Pick<Run, 'wait' | 'endedAs'>>): FlowStatus {
+export function flowStatus(w: Pick<Run, 'state' | 'at' | 'stages'> & Partial<Pick<Run, 'wait' | 'endedAs' | 'closing'>>): FlowStatus {
   // An action waiting on the outside world is drawn by its group: only one that asks for the user waits on them.
   if (w.state === 'waiting' && w.wait) return runGroup(w) === 'waiting' ? 'waiting' : runGroup(w) === 'stopped' ? 'stopped' : 'running';
   if (w.state === 'waiting') return 'waiting';
@@ -17,6 +17,9 @@ export function flowStatus(w: Pick<Run, 'state' | 'at' | 'stages'> & Partial<Pic
   if (w.state === 'paused') return 'paused';
   if (endedFailed(w)) return 'failed';
   if (w.state === 'ended') return 'finished';
+  if (isStopping(w)) return 'stopping';
+  // Its work is over, however many tries that took.
+  if (w.closing) return 'running';
   return w.at && (w.stages[w.at]?.tries ?? 0) > 1 ? 'retrying' : 'running';
 }
 

@@ -20,8 +20,8 @@ export interface PagerAct {
   dedupKey: string;
 }
 
-/** The alert a trigger with no dedup key of its own opens: the same for every try of that stage of that run. */
-export const defaultDedupKey = (run: string, stage: string): string => `kestrel/${run}/${stage}`;
+/** The alert a trigger with no dedup key of its own opens: the same for every try of that stage, or of that step after it, of that run. */
+export const defaultDedupKey = (run: string, stage: string, step?: string): string => `kestrel/${run}/${stage}${step ? `/${step}` : ''}`;
 
 /** The text cut to PagerDuty's summary, never through the middle of a character. */
 function summaryOf(text: string): string {

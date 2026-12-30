@@ -14,7 +14,7 @@ import { act, call, useApp } from '../store.ts';
 import { toasts } from '../toasts.ts';
 import { useMinuteNow } from '../useNow.ts';
 import { Section, To } from './Floor.tsx';
-import { ago, failedOnTheWay, runStage } from './floorModel.ts';
+import { ago, failedOnTheWay, finishedWords, runStage, runStatus } from './floorModel.ts';
 import { ProjectById } from './Marks.tsx';
 import { inOverviewView, isOverviewView, OVERVIEW_VIEWS, overviewRuns, type OverviewRun, type OverviewView } from './overviewRuns.ts';
 import { RunsBar } from './Queue.tsx';
@@ -58,7 +58,7 @@ interface RowProps {
 }
 
 /** The link and Acknowledge are apart, so opening a run never acknowledges it. */
-const OverviewRow = memo(function OverviewRow({ row, factoryName, now, busy, checked, toggle, acknowledge }: RowProps) {
+export const OverviewRow = memo(function OverviewRow({ row, factoryName, now, busy, checked, toggle, acknowledge }: RowProps) {
   const { run, kind, isNew, at } = row;
   const title = useRunTitle()(run);
   const resolved = useRunProject(run);
@@ -73,7 +73,7 @@ const OverviewRow = memo(function OverviewRow({ row, factoryName, now, busy, che
     </To></span></td>
     <td title={project}><ProjectById id={resolved?.id ?? null} name={project} /></td>
     <td title={stage}>{stage}</td>
-    <td title={warned ?? undefined}><span className="state"><ToneMark tone={warned ? 'warned' : TONE[kind]} label={warned ?? ''} size={15} />{kind}{isNew && ' · New'}</span></td>
+    <td title={warned ?? undefined}><span className="state"><ToneMark tone={warned ? 'warned' : TONE[kind]} label={warned ?? ''} size={15} />{finishedWords(run) ?? (runStatus(run) === 'Stopping' ? 'Stopping' : kind)}{isNew && ' · New'}</span></td>
     <td><time>{ago(at, now)}</time>
       {isNew && <button type="button" className="secondary-button small" disabled={busy} aria-label={`Acknowledge ${title}`} onClick={() => acknowledge([run])}>Acknowledge</button>}</td>
   </tr>;

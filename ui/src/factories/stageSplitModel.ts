@@ -27,6 +27,9 @@ export const FACTS_DEFAULT = 300;
 export const FACTS_MIN = 200;
 export const FACTS_MAX = 520;
 
+/** What the report beside the facts always keeps, however wide those were dragged on a wider pane. */
+export const REPORT_MIN = 240;
+
 /** The facts column's width: the person's, kept within its bounds, or the default until they drag it. */
 export function factsWidth(stored: string): number {
   const wanted = Number(stored);
@@ -65,7 +68,8 @@ export function visitActions(run: Run, current: boolean, controllable: boolean):
   const none = { retry: false, skip: false, primaryRetry: false };
   // Ended as failed by its stage's failure way: that visit offers Retry, which reopens the run there (`failedEndStage`).
   if (failedEndStage(run)) return current && controllable ? { retry: true, skip: false, primaryRetry: true } : none;
-  if (!current || !controllable || run.state === 'paused' || run.state === 'ended' || run.startWait || !run.at) return none;
+  // Its work is over and its steps are under way: neither tries it again nor goes past it (the engine refuses both).
+  if (!current || !controllable || run.closing || run.state === 'paused' || run.state === 'ended' || run.startWait || !run.at) return none;
   const gate = isGate(run, run.at);
   // A card gate is decided on its card, whose own way out never approves; the engine refuses a bare Skip there.
   const cardGate = gate && !!run.def.stages[run.at]?.card;

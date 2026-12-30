@@ -5,7 +5,7 @@
 // naming the required field. Pure and browser-safe.
 import { END, gateChoices, picksOwnWay } from '@kestrel/agent-contract/workflows';
 import { flatAnswers, leftOutWay, openWays, type Run } from '@kestrel/agent-contract/workflows';
-import { isAnswered, parseForm, type Answers, type AnswerValue, type Field, type FieldKind } from '@kestrel/agent-contract/workflows';
+import { givenFor, isAnswered, parseForm, type Answers, type AnswerValue, type Field, type FieldKind } from '@kestrel/agent-contract/workflows';
 import { holds } from '@kestrel/agent-contract/workflows';
 import type { SuggestionButton } from '@kestrel/agent-contract/core';
 
@@ -177,7 +177,7 @@ export function nextStageOf(run: Pick<Run, 'def' | 'options' | 'answers' | 'rout
 
 /** The first required field left unanswered, which the card's "Next" line asks for ("Choose an order to continue"). */
 export function firstMissing(form: readonly Field[], answers: Readonly<Record<string, unknown>>): Field | null {
-  return form.find((f) => f.required && !isAnswered((answers[f.id] ?? null) as AnswerValue | null)) ?? null;
+  return form.find((f) => f.required && !isAnswered((givenFor(answers, f.id) ?? null) as AnswerValue | null)) ?? null;
 }
 
 /** "Choose an order to continue", "Fill in review focus to continue". */

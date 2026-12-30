@@ -153,7 +153,7 @@ test('a command stage draws Vault secrets between Shell command and Prompt, and 
   assert.match(way, /^wf-way-row"><label>Outcome.*<label>When.*<label>Go to.*>Remove way<\/button><div class="wf-way-rule"><details><summary data-workflow-field="to\[0\]\.if">Route condition \(optional\)<\/summary>/);
   assert.match(way, /<p class="settings-help">When the stage passes, it goes to Report results\./);
   assert.equal(routeHelp({ when: 'x', stage: 'r' }, 'Finish', true, true), 'When someone makes this choice, the workflow can go to Finish only if this condition is met.');
-  // A failure way has no route condition, as before.
+  // The only failure way has no route condition, as before.
   const fail = renderToStaticMarkup(createElement(WorkflowStageEditor, { workflow, def: def({ ...command, to: [{ when: 'Broke', stage: 'end', on: 'fail' }] }), id: 'check', update: () => {}, remove: () => {} }));
   assert.doesNotMatch(fail, /wf-way-rule/);
 });

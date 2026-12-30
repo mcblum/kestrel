@@ -1,7 +1,7 @@
 // A run’s current stage, decisions and recorded history.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import type { Run } from '@kestrel/agent-contract/workflows';
+import { isStopping, type Run } from '@kestrel/agent-contract/workflows';
 import type { WorkflowSummary } from '@kestrel/factories';
 import { isBuiltInWorkflow, PR_CONTROL_REFUSAL } from '@kestrel/agent-contract/reviews';
 import { InteractionCard } from '../components/InteractionCard.tsx';
@@ -42,11 +42,18 @@ import { PAUSE_RUN } from '../cardCancels.ts';
 /** The card a waiting run shows, by what it waits on. */
 const CARD_LABEL: Partial<Record<RunStatus, string>> = { 'Agent question': 'Agent question', 'Design review': 'Design review', 'QA failure': 'QA failure', 'Gate': 'Gate' };
 
-/** Stop, asked twice: the run ends where it is, on whichever computer runs it; a pull request workflow's card is cancelled. */
+/**
+ * Stop, asked twice: the run ends where it is, on whichever computer runs it; a pull request workflow's card is
+ * cancelled. A run that is stopping already, finishing the steps that always run, offers Stop now, which leaves them.
+ */
 function StopButton({ run: w }: { run: Run }) {
   const [confirming, setConfirming] = useState(false);
+  const stopping = isStopping(w);
+  // Stop asked once and the run now stopping: the first press of Stop now is its own question.
+  useEffect(() => setConfirming(false), [stopping]);
   if (!canStopRun(w)) return null;
-  return <button type="button" className="secondary-button small" onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void controlRun(w.id, 'stop'); }}>{confirming ? 'Confirm stop' : 'Stop workflow'}</button>;
+  return <button type="button" className="secondary-button small" onClick={() => { if (!confirming) return setConfirming(true); setConfirming(false); void controlRun(w.id, 'stop', stopping ? { now: true } : {}); }}
+    title={stopping ? 'Stop without finishing the steps that are left' : undefined}>{confirming ? 'Confirm stop' : stopping ? 'Stop now' : 'Stop workflow'}</button>;
 }
 
 /**
@@ -58,7 +65,7 @@ export function RunControls({ run: w }: { run: Run }) {
   const onCard = isBuiltInWorkflow(w.workflow.id);
   const run = (control: RunControl) => void controlRun(w.id, control);
   return <>
-    {!onCard && (w.state === 'running' || w.state === 'waiting') && <button type="button" className="secondary-button small" onClick={() => run('pause')}>Pause workflow</button>}
+    {!onCard && !isStopping(w) && (w.state === 'running' || w.state === 'waiting') && <button type="button" className="secondary-button small" onClick={() => run('pause')}>Pause workflow</button>}
     {!onCard && w.state === 'paused' && <button type="button" className="secondary-button small" onClick={() => run('resume')}>Resume workflow</button>}
     <StopButton run={w} />
   </>;

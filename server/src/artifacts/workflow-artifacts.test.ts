@@ -245,6 +245,8 @@ describe('what a run made', () => {
     // The next day's run saves the same words under the same name: a version of its own.
     const tuesday = await save('report.md', 'tuesday', 'report', 'same');
     expect(await artifacts.lastSaved({ id: 'monday' }, 'report')).toEqual({ artifactId: monday.record.id, versionId: monday.version.id, name: 'report.md', keptOff: null, sent: { state: 'pending' } });
+    expect(await artifacts.lastSaved({ id: 'monday' }, 'report', monday.version.at)).toMatchObject({ versionId: monday.version.id });
+    expect(await artifacts.lastSaved({ id: 'monday' }, 'report', monday.version.at + 1)).toBeNull();
     expect(await artifacts.lastSaved({ id: 'tuesday' }, 'report')).toMatchObject({ artifactId: monday.record.id, versionId: tuesday.version.id });
     expect(await artifacts.lastSaved({ id: 'wednesday' }, 'report')).toBeNull();
     await store.remove(monday.record.id);

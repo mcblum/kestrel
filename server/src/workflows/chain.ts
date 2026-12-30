@@ -42,7 +42,7 @@ export class ChainActions implements WorkflowActions {
   constructor(private readonly host: ChainHost) {}
 
   handles(run: Run): boolean {
-    return live(run) && (callAt(run) !== null || requestAt(run) !== null);
+    return live(run) && !run.closing && (callAt(run) !== null || requestAt(run) !== null);
   }
 
   async pass(runs: readonly Run[], send: (id: string, event: RunEvent) => Promise<Run | null>): Promise<void> {

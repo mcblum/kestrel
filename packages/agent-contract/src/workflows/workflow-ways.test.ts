@@ -374,9 +374,9 @@ describe('the stored format', () => {
   });
 
   it('refuses a format it does not know, saying to update, saved or stored', () => {
-    for (const raw of [{ ...plain, format: 3 }, { ...plain, start: { stage: 'a', format: 3 } }]) for (const w of [known, STORED]) {
+    for (const raw of [{ ...plain, format: 4 }, { ...plain, start: { stage: 'a', format: 4 } }]) for (const w of [known, STORED]) {
       const parsed = parseWorkflow(raw, w);
-      expect(parsed.ok ? '' : parsed.problem).toContain('written in format 3, and this Kestrel reads up to format 2. Update Kestrel');
+      expect(parsed.ok ? '' : parsed.problem).toContain('written in format 4, and this Kestrel reads up to format 3. Update Kestrel');
     }
     expect(problem({ ...plain, start: { stage: 'a', format: 2, more: 1 } })).toContain('start.more');
     expect(problem({ ...plain, start: { stage: 'b', format: 2 } })).toContain('there is no stage "b"');

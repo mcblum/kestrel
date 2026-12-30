@@ -20,6 +20,7 @@ export function RunMark({ status, failed, warned }: { status: RunStatus; failed?
   if (status === 'Failed') return <ToneMark tone="failed" label="Failed" />;
   if (status === 'Finished' && warned) return <ToneMark tone="warned" label={`Finished, ${warned}`} />;
   if (status === 'Finished') return <ToneMark tone="done" label="Finished" />;
+  if (status === 'Stopping') return <ToneMark tone="live" label="Stopping" />;
   if (status === 'Running') return <ToneMark tone="live" label="Running" />;
   return <ToneMark tone={needsYou(status) ? 'waiting' : 'live'} label={status} />;
 }

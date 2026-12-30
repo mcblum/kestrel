@@ -31,6 +31,8 @@ export interface NotifyContext {
   workflow: string;
   run: string;
   stage: string;
+  /** The step after the stage that sends it, and what its visit's one message is known by, so a receiver can drop a repeat. */
+  step?: { id: string; key: string };
 }
 
 /** How long a webhook may take to answer. */
@@ -146,7 +148,7 @@ export function messageFor(kind: NotifyChannel['kind'], text: string, ctx: Notif
     case 'teams':
       return { text };
     default:
-      return { workflow: ctx.workflow, run: ctx.run, stage: ctx.stage, text };
+      return { workflow: ctx.workflow, run: ctx.run, stage: ctx.stage, ...(ctx.step ? { step: ctx.step.id, key: ctx.step.key } : {}), text };
   }
 }
 
@@ -157,7 +159,7 @@ export type PagerParams = Pick<StepParams, 'event' | 'severity' | 'dedupKey'>;
 const pagerActOf = (params: PagerParams, ctx: NotifyContext): PagerAct => ({
   event: params.event ?? 'trigger',
   severity: params.severity ?? PAGER_DEFAULT_SEVERITY,
-  dedupKey: params.dedupKey ?? defaultDedupKey(ctx.run, ctx.stage),
+  dedupKey: params.dedupKey ?? defaultDedupKey(ctx.run, ctx.stage, ctx.step?.id),
 });
 
 /** The one post a channel's message is: its address, checked, and the body its kind takes. */

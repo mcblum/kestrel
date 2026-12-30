@@ -5,7 +5,7 @@
 // design/stage-split); which one is open is remembered per run, and closing puts the focus back on its card.
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { STAGE_SPLIT_ID } from './stageSplitModel.ts';
-import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, CircleX } from 'lucide-react';
 import type { Run } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
 import { PageSection } from '../components/PageSection.tsx';
@@ -52,6 +52,9 @@ export function badgeOf(run: Run, e: TraceEvent): string {
   return needsYou(status) ? 'Needs you' : status;
 }
 
+/** Whether the steps after this visit's work are under way. */
+const isFinishing = (run: Run, e: TraceEvent): boolean => !!run.closing && run.state === 'running' && e.steps.some((s) => s.state === 'running' || s.state === 'waiting');
+
 /** Whether a visit is the same stage come round again straight after the one before it. */
 const isRepeat = (events: readonly TraceEvent[], i: number): boolean => i > 0 && events[i]!.attempt > 1 && events[i - 1]!.stage === events[i]!.stage;
 
@@ -75,10 +78,11 @@ function StageCard({ run, e, n, previous, selected, onOpen }: { run: Run; e: Tra
   const badge = badgeOf(run, e);
   const waiting = e.live && e.tone === 'waiting';
   const running = e.live && e.tone === 'live';
+  const finishing = !!e.stepsLine && isFinishing(run, e);
   const day = sameDay(e.at, previous) ? null : dayOf(e.at);
   return <button type="button" id={stageCardId(e.key)} className="canvas-card stage-card" data-tone={e.tone} data-state={waiting ? 'attention' : undefined}
     data-selected={selected || undefined} aria-expanded={selected} aria-controls={selected ? STAGE_SPLIT_ID : undefined}
-    aria-label={`Stage ${n}, ${e.title}: ${badge}. ${selected ? 'Its details are open below' : 'Open its details'}`} onClick={onOpen}>
+    aria-label={`Stage ${n}, ${e.title}: ${badge}${e.stepsLine ? `, ${e.stepsLine.words.toLowerCase()}` : ''}. ${selected ? 'Its details are open below' : 'Open its details'}`} onClick={onOpen}>
     <span className="canvas-meta">
       <span className={`stage-number${icon === 'gate' ? ' gate' : ''}`}><span>{n}</span></span>
       <StageKindIcon icon={icon} size={13} />
@@ -89,9 +93,10 @@ function StageCard({ run, e, n, previous, selected, onOpen }: { run: Run; e: Tra
     <span className="canvas-note" title={e.headline}>{e.headline}</span>
     <span className="canvas-foot">
       <span className="canvas-state">{running ? <span className="working-pulse" aria-hidden /> : <ToneMark tone={e.tone} label={badge} size={13} />}{badge}</span>
+      {e.stepsLine && <span className="stage-card-steps" data-failed={e.stepsLine.failed || undefined}>{e.stepsLine.failed && <CircleX size={13} aria-hidden />}{e.stepsLine.words}</span>}
       {selected ? <ChevronUp className="stage-card-open" size={14} aria-hidden /> : <ChevronDown className="stage-card-open" size={14} aria-hidden />}
     </span>
-    {(running || waiting) && <span className="working-trace" aria-hidden />}
+    {(running || waiting || finishing) && <span className="working-trace" aria-hidden />}
   </button>;
 }
 

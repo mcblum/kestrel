@@ -55,7 +55,7 @@ function runtimeOn(me: string, runs: Record<string, { machine: string }>) {
   const rt = Object.assign(Object.create(SessionRuntime.prototype) as SessionRuntime, self);
   return {
     controlRun: (id: string, event: RunEvent) => rt.controlRun(id, event),
-    stopRun: (id: string, reason?: string) => rt.stopRun(id, reason),
+    stopRun: (id: string, reason?: string, now?: boolean) => rt.stopRun(id, reason, now),
     receive: (args: RunControlArgs) => held.receive('run.control', args),
     control, ask, takeNote, self, held,
   };
@@ -86,6 +86,11 @@ describe('SessionRuntime.controlRun', () => {
     expect(r.ask).toHaveBeenCalledWith('node02', 'run.stop', { run: 'run-1', reason: 'Stopped by you.' }, undefined);
     await r.stopRun('run-2');
     expect(r.control).toHaveBeenCalledWith('run-2', { type: 'stop', reason: 'Stopped by you.' });
+    // Stop now, for a run that is stopping, goes the same way.
+    await r.controlRun('run-1', controlOf('stop', { now: true })!);
+    expect(r.ask).toHaveBeenLastCalledWith('node02', 'run.stop', { run: 'run-1', reason: 'Stopped by you.', now: true }, undefined);
+    await r.stopRun('run-2', undefined, true);
+    expect(r.control).toHaveBeenLastCalledWith('run-2', { type: 'stop', reason: 'Stopped by you.', now: true });
   });
 
   it('says why when the other computer refuses, or when this one is not connected', async () => {

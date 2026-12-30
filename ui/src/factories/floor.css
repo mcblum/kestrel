@@ -874,8 +874,9 @@
 .floor .runs-table :is(th, td):nth-child(4) {
   width: 16%;
 }
+/* Wide enough for "Finished · 1 failed step" with its mark. */
 .floor .runs-table th:nth-child(5) {
-  width: 116px;
+  width: 184px;
 }
 /* Wide enough for the longest action ("Answer question ↗") inside the listing inset. */
 .floor .runs-table th:last-child {

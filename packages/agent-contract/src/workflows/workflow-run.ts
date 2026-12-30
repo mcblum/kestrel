@@ -39,6 +39,8 @@ import { NOTE_MAX, RUN_NOTES_MAX, type RunNote, type RunNoteRequest } from '../s
 // - What a stage hands over (`outputs`; workflow-outputs.ts) is kept there as well, from a pass alone, and taken away the
 //   moment the stage is tried or entered again. A session stage with a way that tests its own is routed by the engine.
 //   A failure takes the first failure way that is open (workflow-ways.ts).
+// - A stage with steps after it (`after`; workflow-closing.ts) closes: once its work is over for good, however it came
+//   out, its steps run one by one while the run stays under way at it, and only then does the run go on, end or stop.
 // Pure and browser-safe.
 import { whatCameInText, ARRIVAL_DATA_MAX, isSwitchedKind, type ArrivalValue, type SwitchedInputKind } from './workflow-input.ts';
 import { END, workflowText, isSessionStage, parseStoredWorkflow, parseWorkflow, picksOwnWay, fieldScopeOf, stageKind, isCarriedOut, STORED, type Workflow, type WorkflowStage, type StageTo } from './workflow.ts';
@@ -46,6 +48,10 @@ import { answersLines, checkAnswers, keptAnswers, STAGE_OUTCOME_FIELDS, unanswer
 import { stageRequestLine } from '../factories/factory-requests.ts';
 import { NEST_ID } from '../factories/factory-ids.ts';
 import { holds, leftOutWords } from './workflow-conditions.ts';
+import { attemptOf, visitOf } from './workflow-attempt.ts';
+import { beginClosing, closingRefusal, cutClosing, isStopping, lateStep, nextStep, openVisit, readClosing, settleLate, settleStep, stepLinesOf, stepUnderWay, stopClosing, visitOpen, withAnswered, type AfterResult, type Closing, type StepLine, type VisitEnd } from './workflow-closing.ts';
+import { RUN_TOLD_MAX, RUN_TOLD_TEXT_MAX, withTold, type RunTold } from './workflow-told.ts';
+import { AFTER_STEP_MINUTES, afterFields } from './workflow-after.ts';
 import { failWay, flatAnswers, leftOutWay, openWays, passWay, routedByOutputs, skipWays } from './workflow-ways.ts';
 import { checkOutputs, handedOverText, handOverText, withoutOutputs } from './workflow-outputs.ts';
 import { CARD_TOO_LARGE, decisionPayloadFits } from '../factories/factory-card-payload.ts';
@@ -185,6 +191,13 @@ export interface StageRecord {
   tally?: StageTally;
   /** A session stage's try under way (or last): what its session runs on and its spend baseline (shared/stage-ran.ts). */
   ran?: StageRunning;
+  /** A stage with steps after it: when its visit began, and how long it had worked before that (workflow-closing.ts). */
+  enteredAt?: number;
+  workedBefore?: number;
+  /** The try whose visit was closed: its steps were begun, so nothing begins them again for it. */
+  closed?: string;
+  /** The try whose work last answered: whose its answers are, for its steps. */
+  answered?: string;
 }
 
 /**
@@ -211,7 +224,7 @@ export interface RunStep {
   stage: string;
   at: number;
   /** What came of that visit. */
-  outcome: ReportOutcome | 'answered' | 'skipped' | 'timed out' | 'no report' | 'passed' | 'exited' | 'asked' | 'replied' | 'declined' | 'left out';
+  outcome: ReportOutcome | 'answered' | 'skipped' | 'timed out' | 'no report' | 'passed' | 'exited' | 'asked' | 'replied' | 'declined' | 'left out' | /** The run was stopped at it, in the middle of its work (a stage with steps after it; any other leaves no line). */ 'stopped';
   to: string | null;
   summary: string;
   /** A reported visit's one line (`StageReport.headline`); `stepHeadline` falls back for visits without one. */
@@ -232,6 +245,8 @@ export interface RunStep {
    * it ends with share it, and trimming the history to `HISTORY_MAX` never changes it. Absent on a line of an older run.
    */
   attempt?: string;
+  /** What each step after the stage came to in that visit, in order (workflow-closing.ts). */
+  after?: StepLine[];
 }
 
 /** What a stage waits on the user for. */
@@ -332,6 +347,8 @@ export interface Run {
   reason: string | null;
   history: RunStep[];
   notes?: RunNote[];
+  /** While a stage's work is over and its steps are not (workflow-closing.ts): still a run under way. */
+  closing?: Closing;
   /** What its actions keep (a request's number, the run Autopilot started), plain JSON the step never reads. */
   data: RunData;
   /** The stages it goes through, chosen when it started, or null to follow each stage's own ways. */
@@ -374,18 +391,6 @@ export interface Run {
    */
   artifacts?: Record<string, PinnedArtifact>;
 }
-
-/** One thing a notify stage told the user through Kestrel's own notification: news once, by its key. */
-export interface RunTold {
-  key: string;
-  stage: string;
-  text: string;
-  at: number;
-}
-/** What a run keeps of what it told. */
-export const RUN_TOLD_MAX = 20;
-/** What one Kestrel notification from a run says. */
-export const RUN_TOLD_TEXT_MAX = 1_000;
 
 export interface StartWait {
   given: Answers;
@@ -430,7 +435,11 @@ export type RunEvent =
   /** Time passed: the stage's and the workflow's limits are checked. */
   | { type: 'timeout' }
   /** Stopped. `internal` when Kestrel stopped it because something failed (a stage could not start or be shown), not a person. */
-  | { type: 'stop'; reason: string; data?: RunData; internal?: true }
+  | { type: 'stop'; reason: string; data?: RunData; internal?: true; /** Stop now: the steps of a run already stopping are left out too. */ now?: true }
+  /** A step after a stage came out so (workflows/step-actions.ts), carried out by that try of it. */
+  | { type: 'step'; stage: string; attempt: string; step: string; try: number; result: AfterResult }
+  /** Kestrel started again: the step that was under way gets its whole time, since none passed for it meanwhile. */
+  | { type: 'steps-again' }
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'retry'; data?: RunData }
@@ -449,6 +458,8 @@ export type RunAct =
   /** Carry out (or look again at) the action of the stage it is at. */
   | { type: 'run-action'; stage: string; action: string }
   | { type: 'raise-gate'; stage: string; question: string; choices: StageTo[]; form?: Field[] }
+  /** Carry out the step after the stage that is under way. `halt`: the stage's work is stopped first, for this reason. */
+  | { type: 'run-step'; stage: string; step: string; halt?: string }
   /** Ask the person for the options the run waits for. */
   | { type: 'raise-options'; fields: Field[]; given: Answers }
   /** Words for the user (a control that cannot be used now); nothing changed. */
@@ -530,6 +541,8 @@ function touched(run: Run, now: number): Run {
   const add = counting(run) ? elapsed : 0;
   const next = { ...run, activeMs: run.activeMs + add, since: now, updatedAt: now };
   // The stage it is at was working or waiting meanwhile; a stopped or ended run's time is no stage's.
+  // The time of the steps after a stage is the run's, not the stage's.
+  if (run.closing) return next;
   if (!elapsed || !run.at || !(run.state === 'running' || run.state === 'waiting' || run.state === 'paused')) return next;
   return counting(run) ? tallied(next, run.at, { workMs: elapsed }) : tallied(next, run.at, { waitMs: elapsed });
 }
@@ -594,12 +607,6 @@ export function landedOf(run: Pick<Run, 'data'>): Landed {
   return typeof held === 'object' && held !== null && !Array.isArray(held) ? (held as Landed) : {};
 }
 
-/**
- * One visit of a stage: the stage and how many times the run entered it. Every try of a visit, the user's Try again
- * included, shares it; coming round to the stage again is another visit.
- */
-export const visitOf = (run: Pick<Run, 'stages'>, stage: string): string => `${stage}:${run.stages[stage]?.runs ?? 1}`;
-
 /** Whether two states of a run are the same but for the clock. */
 const sameRun = (a: Run, b: Run): boolean => {
   // A stage's working and waiting time moves with the clock as `activeMs` does.
@@ -639,6 +646,81 @@ const withLine = (run: Run, line: RunStep): Run => ({ ...run, ...withFailedVisit
 
 function stopped(run: Run, reason: string): StepResult {
   return { run: { ...run, state: 'stopped', deadline: null, held: null, wait: null, ask: null, reason }, act: { type: 'stop', reason } };
+}
+
+// ---- closing a visit -------------------------------------------------------------------------------------------------------
+
+/** What the visit's line says of it, for its steps. */
+const lineWords = (line: RunStep | undefined): Pick<VisitEnd, 'summary' | 'headline'> => ({ summary: line?.report ?? line?.summary ?? '', headline: line ? stepHeadline(line) : '' });
+
+/**
+ * A stage's work is over for good, its line just written: every way out of a visit goes through here. Its steps run
+ * first, when it has any; then the run goes where `end` says, or stops.
+ */
+function closeVisit(run: Run, id: string, now: number, end: Pick<VisitEnd, 'result' | 'error' | 'exit' | 'to' | 'as' | 'stop'>): StepResult {
+  if (!visitOpen(run, id)) return end.stop ? stopped(run, end.stop.reason) : leave(run, end.to!, now, end);
+  const said = end.result === 'stopped' || end.result === 'skipped' ? { summary: '', headline: '' } : lineWords(run.history.at(-1));
+  // Stopped or skipped, the work may still be going on: it is ended before the first step.
+  return onward(beginClosing(run, id, now, { ...said, ...end }), now, end.stop?.reason ?? (end.result === 'skipped' ? 'Skipped by the user.' : undefined));
+}
+
+/** On to the next step, or, with none left, out of the visit. */
+function goOn(run: Run, now: number, halt?: string): StepResult {
+  const next = nextStep(run, now);
+  const { closing, ...rest } = next;
+  if (closing!.step) return { run: next, act: { type: 'run-step', stage: closing!.stage, step: closing!.step, ...(halt !== undefined ? { halt } : {}) } };
+  if (!closing!.stop) return leave(rest, closing!.to!, now, closing!);
+  const over = stopped(closing!.landed ? { ...rest, at: closing!.landed.at } : rest, closing!.stop.reason);
+  return { ...over, run: { ...over.run, endedAs: closing!.stop.by === 'user' ? 'stopped' : 'failed' } };
+}
+
+/** The run's own time limit, in words, once it is past it. */
+const outOfMinutes = (run: Run): string | null => (run.activeMs > run.def.limits.minutes * MINUTE ? `It ran past its limit of ${run.def.limits.minutes} minutes.` : null);
+
+/** On, unless the run's minutes are used up, whichever event says so first: then only the steps that always run are left, and it stops, in the words of the failure it was already stopping for. */
+function onward(run: Run, now: number, halt?: string): StepResult {
+  const past = run.closing!.stopping ? null : outOfMinutes(run);
+  return goOn(past ? stopClosing(run, { reason: past, by: 'failure' }) : run, now, halt);
+}
+
+/** A run whose step under way is past its time, moved on as its timer moves it; null when it is not. Out of minutes too, that is said first. */
+function stepExpired(run: Run, now: number): StepResult | null {
+  if (!stepUnderWay(run) || run.state !== 'running' || run.deadline === null || now < run.deadline) return null;
+  const on = checkTime(run, now)!;
+  return stepExpired(on.run, now) ?? on;
+}
+
+/** What came of a step. Its time comes first, so a result says the same whether it or the timer is heard first. */
+function onStep(run: Run, event: Extract<RunEvent, { type: 'step' }>, now: number): StepResult {
+  const late = stepExpired(run, now);
+  if (!late) return stepCame(run, event, now);
+  const came = stepCame(late.run, event, now);
+  return came.act.type === 'none' ? { run: came.run, act: late.act } : came;
+}
+
+/** The step under way moves the run on; one given up on meanwhile only has its line put right. */
+function stepCame(run: Run, event: Extract<RunEvent, { type: 'step' }>, now: number): StepResult {
+  const { result } = event;
+  const landed = result.outcome === 'waiting' || !result.landed || Object.keys(result.landed).length === 0 ? run : { ...run, data: { ...run.data, landed: { ...landedOf(run), ...result.landed } } };
+  const at = stepUnderWay(run);
+  if (!at || at.attempt !== event.attempt || at.id !== event.step) return { run: settleLate(landed, event.attempt, event.step, result, now), act: NONE };
+  // An earlier try of the same step that landed after all has done it; one that failed is not this try's failure.
+  if (event.try !== at.try && result.outcome !== 'done') return { run: landed, act: NONE };
+  if (result.outcome === 'waiting') return { run: { ...landed, closing: { ...landed.closing!, wait: clip(result.line, SUMMARY_MAX) } }, act: NONE };
+  const settled = settleStep(landed, result, now);
+  // Paused, no step starts: Resume goes on from the next one.
+  return run.state === 'paused' ? { run: settled, act: NONE } : onward(settled, now);
+}
+
+/** Stop pressed while a run finishes its steps: once, only its `always` steps are left; again (or Stop now), none. */
+function onStopClosing(given: Run, event: Extract<RunEvent, { type: 'stop' }>, now: number): StepResult {
+  const paused = given.state === 'paused' ? now - (given.paused?.at ?? now) : 0;
+  const run: Run = { ...given, state: 'running', paused: null, deadline: given.deadline === null ? null : given.deadline + paused };
+  const again = run.closing!.stopping || (event.now && isStopping(run));
+  if (again) return goOn(cutClosing(run, now), now);
+  const stopping = stopClosing(run, { reason: event.reason, by: event.internal ? 'failure' : 'user' });
+  const at = stepUnderWay(stopping);
+  return at ? { run: stopping, act: paused ? { type: 'run-step', stage: at.stage, step: at.id } : NONE } : goOn(stopping, now);
 }
 
 // ---- the words a stage is given --------------------------------------------------------------------------------------
@@ -748,7 +830,7 @@ function enter(run: Run, id: string, now: number, passed = 0): StepResult {
   if (run.visits >= run.def.limits.stages) return stopped(run, `It reached its limit of ${run.def.limits.stages} stages before it got to the end; it was about to go to "${stageOf(run, id).name}".`);
   const stage = stageOf(run, id);
   const rec = recordOf(run, id);
-  const next: Run = withRecord({ ...run, at: id, visits: run.visits + 1, state: 'running', reason: null, wait: null, ask: null }, id, { runs: rec.runs + 1, tries: 1, asks: 0, askKind: undefined, drawings: undefined, revisedDrawings: undefined, approvalComments: undefined });
+  const next: Run = withRecord({ ...run, at: id, visits: run.visits + 1, state: 'running', reason: null, wait: null, ask: null }, id, { runs: rec.runs + 1, tries: 1, ...(stage.after ? { enteredAt: undefined } : {}), asks: 0, askKind: undefined, drawings: undefined, revisedDrawings: undefined, approvalComments: undefined });
   return attempt(next, id, now, null);
 }
 
@@ -784,12 +866,12 @@ function leftOut(run: Run, id: string, now: number, passed: number): StepResult 
 function attempt(given: Run, id: string, now: number, why: string | null): StepResult {
   const stage = stageOf(given, id);
   // What it handed over before belongs to the try before: taken away first, whatever comes of this one.
-  const run = { ...unended(given), answers: withoutOutputs(given.answers, id, stage) };
+  const run = openVisit({ ...unended(given), answers: withoutOutputs(given.answers, id, stage) }, id, now);
   const kind = stageKind(stage.does);
   const deadline = now + stage.timeoutMinutes * MINUTE;
   // A stage that runs under a card's approval is entered, retried or resumed only while that approval holds.
   const unapproved = approvalProblem(run, id, now);
-  if (unapproved) return stopped(withLine(run, { stage: id, at: now, outcome: 'blocked', to: null, summary: unapproved }), `"${stage.name}" did not run: ${unapproved}`);
+  if (unapproved) return closeVisit(withLine(run, { stage: id, at: now, outcome: 'blocked', to: null, summary: unapproved }), id, now, { result: 'failed', error: unapproved, stop: { reason: `"${stage.name}" did not run: ${unapproved}`, by: 'failure' } });
   if (kind === 'gate') return raised(tallied({ ...run, state: 'waiting', deadline: null }, id, { asked: 1 }), id, now);
   if (isCarriedOut(kind)) return { run: { ...run, state: 'running', wait: null, deadline }, act: { type: 'run-action', stage: id, action: 'action' in stage.does ? stage.does.action : kind } };
   if (kind === 'command') return { run: { ...run, deadline }, act: { type: 'run-command', stage: id, command: 'command' in stage.does ? stage.does.command : '', timeoutMinutes: stage.timeoutMinutes } };
@@ -869,15 +951,33 @@ function failed(run: Run, id: string, now: number, why: string): StepResult {
   const stage = stageOf(run, id);
   const rec = recordOf(run, id);
   if (rec.tries <= stage.retries) return attempt(tallied(withRecord(run, id, { tries: rec.tries + 1 }), id, { retries: 1 }), id, now, why);
-  return stopped(run, `${why} The stage "${stage.name}" had no tries left (${stage.retries + 1} in all), so the run stopped.`);
+  return closeVisit(run, id, now, { result: run.history.at(-1)?.outcome === 'timed out' ? 'timed out' : 'failed', error: why, ...exitOf(run, id), stop: { reason: `${why} The stage "${stage.name}" had no tries left (${stage.retries + 1} in all), so the run stopped.`, by: 'failure' } });
 }
+
+/** A command's exit code, for the steps after it: read from the line it just wrote (`Exit 3. …`), null for any other. */
+const exitOf = (run: Run, id: string): { exit?: number } => {
+  const line = run.history.at(-1);
+  const code = 'command' in stageOf(run, id).does && line?.stage === id && line.outcome !== 'timed out' ? /^Exit (\d+)/.exec(line.summary) : null;
+  return code ? { exit: Number(code[1]) } : {};
+};
 
 // ---- the step -------------------------------------------------------------------------------------------------------
 
-const isAt = (run: Run, stage: string): boolean => run.at === stage && (run.state === 'running' || run.state === 'waiting');
+const isAt = (run: Run, stage: string): boolean => run.at === stage && !run.closing && (run.state === 'running' || run.state === 'waiting');
+
+/** The run is stopped in the middle of a stage's work: only the steps that always run still do. */
+function stopVisit(run: Run, stop: NonNullable<VisitEnd['stop']>, now: number, result: 'stopped' | 'failed' = 'stopped'): StepResult {
+  return closeVisit(withLine(run, { stage: run.at!, at: now, outcome: result, to: null, summary: stop.reason }), run.at!, now, { result, error: stop.reason, stop });
+}
 
 function checkTime(run: Run, now: number): StepResult | null {
-  if (run.activeMs > run.def.limits.minutes * MINUTE) return stopped(run, `It ran past its limit of ${run.def.limits.minutes} minutes.`);
+  const past = outOfMinutes(run);
+  if (run.closing) {
+    // Out of minutes, the steps that always run still do, each within its own time.
+    if (past && !run.closing.stopping) return onStopClosing(run, { type: 'stop', reason: past, internal: true }, now);
+    return run.state === 'running' && run.deadline !== null && now >= run.deadline ? goOn(settleStep(run, lateStep(run), now), now) : null;
+  }
+  if (past) return run.at && visitOpen(run, run.at) ? stopVisit(run, { reason: past, by: 'failure' }, now) : stopped(run, past);
   if (run.state === 'running' && run.at && run.deadline !== null && now >= run.deadline) {
     const stage = stageOf(run, run.at);
     return failed(withLine(run, { stage: run.at, at: now, outcome: 'timed out', to: null, summary: '' }), run.at, now, `The stage "${stage.name}" passed its time limit of ${stage.timeoutMinutes} minutes.`);
@@ -906,7 +1006,7 @@ function onReport(run: Run, stage: string, report: StageReport, now: number, as?
   const read = s.outputs && report.outcome === 'done' ? checkOutputs(s.outputs, values) : null;
   if (read && !read.ok) return onReport(run, stage, { ...said, outcome: 'failed', to: null, summary: `${read.problem}${report.summary ? ` It said: ${report.summary}` : ''}` }, now, undefined, failures, claims);
   const outcome = report.outcome === 'blocked' ? null : stageOutcome(recordOf(run, stage), report, as, failures);
-  const answered: Run = tallied(outcome ? { ...run, answers: { ...run.answers, [stage]: { ...outcome, ...(read?.ok ? read.answers : {}) } } } : run, stage, { sentBack: typeof outcome?.sentBack === 'number' ? outcome.sentBack : 0, ...claimsAdd(claims) });
+  const answered: Run = tallied(outcome ? withAnswered({ ...run, answers: { ...run.answers, [stage]: { ...outcome, ...(read?.ok ? read.answers : {}) } } }, stage) : run, stage, { sentBack: typeof outcome?.sentBack === 'number' ? outcome.sentBack : 0, ...claimsAdd(claims) });
   const card = reportCard(run, stage, report, now);
   // A failed report goes by the stage's fail way when it has one, and its line says where, as a failed command's does.
   const failedBy = report.outcome === 'failed' ? failWay(answered, stage) : null;
@@ -914,15 +1014,16 @@ function onReport(run: Run, stage: string, report: StageReport, now: number, as?
   const picked = report.outcome === 'done' && routedByOutputs(stage, s) ? passWayOf(answered, stage) : null;
   const to = report.outcome === 'failed' ? failedBy?.stage ?? null : picked?.stage ?? report.to;
   const noted = withLine(withRecord(answered, stage, { report: { ...said, to: picked?.stage ?? report.to }, ...(card ? { card } : {}) }), { stage, at: now, outcome: report.outcome, to, summary: report.summary, ...(report.headline ? { headline: report.headline } : {}) });
-  if (report.outcome === 'blocked') return stopped(noted, `The stage "${s.name}" is blocked: ${report.summary || 'it did not say why.'}`);
+  const why = report.summary || 'it did not say why.';
+  if (report.outcome === 'blocked') return closeVisit(noted, stage, now, { result: 'failed', error: why, stop: { reason: `The stage "${s.name}" is blocked: ${why}`, by: 'failure' } });
   if (report.outcome === 'failed') {
-    if (failedBy) return leave(noted, failedBy.stage, now, failedBy);
-    return failed(noted, stage, now, `The stage "${s.name}" reported that it failed: ${report.summary || 'it did not say why.'}`);
+    if (failedBy) return closeVisit(noted, stage, now, { result: 'failed', error: why, to: failedBy.stage, as: failedBy.as });
+    return failed(noted, stage, now, `The stage "${s.name}" reported that it failed: ${why}`);
   }
   // A done report leaves only by a way that is not for a failure; a destination only a fail way reaches is no choice of it.
   const way = picked ?? (report.to ? wayTo(noted, stage, report.to) : null);
   if (!way) return failed(noted, stage, now, `The stage "${s.name}" named no choice open to it.`);
-  return leave(noted, way.stage, now, way);
+  return closeVisit(noted, stage, now, { result: 'passed', error: '', to: way.stage, as: way.as });
 }
 
 /** A done report's card data, checked again against the stage's template; anything else keeps none. */
@@ -942,7 +1043,7 @@ function onExit(run: Run, event: Extract<RunEvent, { type: 'exit' }>, now: numbe
   const read = s.outputs && (code === 0 || finish) ? (event.misfit !== undefined ? { ok: false as const, problem: event.misfit } : checkOutputs(s.outputs, event.values, finish)) : null;
   const misfit = read && !read.ok ? read.problem : null;
   const passed = (code === 0 || finish) && misfit === null;
-  const kept = read?.ok ? { ...run, answers: { ...run.answers, [stage]: read.answers } } : run;
+  const kept = read?.ok ? withAnswered({ ...run, answers: { ...run.answers, [stage]: read.answers } }, stage) : run;
   const way = !passed ? failWay(kept, stage) : finish ? null : passWayOf(kept, stage);
   const to = passed && finish ? END : way?.stage ?? null;
   const summary = clip(misfit !== null ? `Exit ${code}, but what it handed over does not fit: ${misfit}${output ? ` ${output}` : ''}` : `Exit ${code}.${output ? ` ${output}` : ''}`, SUMMARY_MAX);
@@ -950,7 +1051,7 @@ function onExit(run: Run, event: Extract<RunEvent, { type: 'exit' }>, now: numbe
   // The stage's record carries the command's own words when it wrote some, so a later stage's {{stage.summary}} reads them.
   const noted = withLine(withRecord(kept, stage, { report: { outcome: passed ? 'done' : 'failed', to, summary: report ?? summary, evidence: [] } }),
     { stage, at: now, outcome: passed ? 'passed' : misfit !== null ? 'failed' : 'exited', to, summary, ...(report ? { report } : {}) });
-  if (to) return leave(noted, to, now, way);
+  if (to) return closeVisit(noted, stage, now, { result: passed ? 'passed' : 'failed', error: passed ? '' : summary, exit: code, to, as: way?.as });
   return failed(noted, stage, now, misfit !== null ? `The command of "${s.name}" ran, but what it handed over does not fit: ${misfit}` : `The command of "${s.name}" failed (exit ${code}).`);
 }
 
@@ -960,6 +1061,8 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
   switch (event.type) {
     case 'stop':
       if (over || run.state === 'stopped') return tell('The run is not running.');
+      if (run.closing) return onStopClosing(withData(run, event.data), event, now);
+      if (run.at && visitOpen(run, run.at)) return stopVisit(withData(run, event.data), { reason: event.reason, by: event.internal ? 'failure' : 'user' }, now, event.internal ? 'failed' : 'stopped');
       return stopped(withData(run, event.data), event.reason);
     case 'pause':
       if (run.state !== 'running' && run.state !== 'waiting') return tell('Only a running run can be paused.');
@@ -968,6 +1071,10 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       if (run.state !== 'paused' || !run.paused) return tell('The run is not paused.');
       const away = now - run.paused.at;
       const back: Run = { ...run, state: run.paused.from, paused: null, held: null, reason: run.ask ? null : run.reason, deadline: run.deadline === null ? null : run.deadline + away };
+      if (back.closing) {
+        const at = stepUnderWay(back);
+        return at ? { run: back, act: { type: 'run-step', stage: at.stage, step: at.id } } : onward(back, now);
+      }
       if (run.held) return workflowStep(back, run.held, now);
       // Waiting on the person at a gate or for its options: their card is raised again (it was put away, or is renewed).
       if (back.state === 'waiting' && !back.ask && !back.wait) {
@@ -980,15 +1087,17 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       if (run.startWait) return tell('It waits for its options before its first stage: answer them first.');
       const reopenAt = failedEndStage(run);
       if (!reopenAt && (!run.at || over)) return tell('The run has ended, so there is no stage to try again.');
+      if (run.closing) return tell(closingRefusal(run));
       if (run.state === 'paused') return tell('Resume the run first.');
       const id = reopenAt ?? run.at!;
       // A wait under way keeps its time across Try again (a run from before `data.waits` included): seeded before it is cleared.
       const kept = run.state === 'waiting' && run.wait?.until !== undefined ? seedWait(run, visitOf(run, id), run.wait.until) : run;
-      return attempt(tallied(withRecord(withData({ ...kept, state: 'running', at: id, reason: null, wait: null, ask: null, ...(reopenAt ? { reopened: (run.reopened ?? 0) + 1 } : {}) }, event.data), id, { tries: 1 }), id, { retries: 1 }), id, now, null);
+      return attempt(tallied(withRecord(withData({ ...kept, state: 'running', at: id, reason: null, wait: null, ask: null, ...(reopenAt ? { reopened: (run.reopened ?? 0) + 1 } : {}) }, event.data), id, { tries: 1, ...(stageOf(run, id).after && !visitOpen(run, id) ? { enteredAt: undefined } : {}) }), id, { retries: 1 }), id, now, null);
     }
     case 'skip': {
       if (run.startWait) return tell('It waits for its options before its first stage: answer them first.');
       if (!run.at || over) return tell('The run has ended, so there is no stage to skip.');
+      if (run.closing) return tell(closingRefusal(run));
       if (run.state === 'paused') return tell('Resume the run first.');
       const s = stageOf(run, run.at);
       const open = skipWays(run, run.at);
@@ -1003,26 +1112,13 @@ function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'r
       const to = way?.stage ?? null;
       if (!way || !to || !open.some((t) => t.stage === to)) return tell(`"${s.name}" goes on to ${open.map((t) => `"${t.stage}"`).join(' or ') || 'no way open now'}; say which.`);
       const noted = withLine({ ...run, state: 'running', reason: null, wait: null, ask: null }, { stage: run.at, at: now, outcome: 'skipped', to, summary: 'Skipped by the user.' });
-      return leave(noted, to, now, way);
+      return closeVisit(noted, run.at, now, { result: 'skipped', error: '', to, as: way.as });
     }
   }
 }
 
 /** A step that changed nothing but the clock gives the run back as it was, so nothing is written. */
 const unlessSame = (previous: Run, result: StepResult): StepResult => (result.act.type === 'none' && sameRun(previous, result.run) ? { run: previous, act: NONE } : result);
-
-/**
- * One try of a stage: the stage, its visit and its try. The user's Try again starts the tries over at 1, so the tries
- * alone would name the first try twice: the retries the stage's tally counts beyond its tries tell such a try apart
- * (`+2`), and a run with no tally is named as before. A pre-made step's record and its ticket card are keyed by it, and
- * an action's result that names a try the run has since left is not the run's to act on.
- */
-export const attemptOf = (run: Run, stage: string): string => {
-  const rec = run.stages[stage];
-  const tries = rec?.tries ?? 1;
-  const again = Math.max(0, (rec?.tally?.retries ?? tries - 1) - (tries - 1));
-  return `${stage}:${rec?.runs ?? 1}:${tries}${again > 0 ? `+${again}` : ''}`;
-};
 
 /** Whether an action's result was carried out by a try of its stage the run has since left (tried again, came round). */
 export const isSuperseded = (run: Run, event: Extract<RunEvent, { type: 'action' }>): boolean => event.attempt !== undefined && event.attempt !== attemptOf(run, event.stage);
@@ -1036,6 +1132,12 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
   // included, is not this try's. Dropped but for its counted writes; the runner takes its card down (`closeStaleStepCards`).
   if (isSuperseded(run, { type: 'action', stage, result, attempt })) return { run, act: NONE };
   const noted = withData(run, result.data);
+  if (run.closing) {
+    // Its work was stopped and turned out done all the same: what it did stands, and the run is stopped at the next stage.
+    if (run.at !== stage || result.outcome !== 'done' || run.closing.result !== 'stopped' || run.closing.landed) return { run: noted, act: NONE };
+    const to = passWayOf(run, stage)?.stage ?? null;
+    return { run: withLine({ ...noted, closing: { ...run.closing, landed: { at: to && to !== END ? to : null } } }, { stage, at: now, outcome: 'passed', to, summary: '' }), act: NONE };
+  }
   const here = run.at === stage && (run.state === 'running' || (run.state === 'waiting' && run.wait !== null));
   if (!here) {
     // Done while the run was stopped at it: what it did stands, and the run is stopped at the next stage.
@@ -1051,24 +1153,24 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
   switch (result.outcome) {
     case 'done': {
       // What a pre-made step recorded is in place before its way is picked: a way out may test it.
-      const kept = stepFields(def.does).length > 0 ? { ...noted, answers: { ...noted.answers, [stage]: stepAnswers(def.does, result.answers) } } : noted;
-      const told = result.told ? { ...kept, told: [...(kept.told ?? []), { key: `${stage}:${run.visits}:${now}`, stage, text: clip(result.told, RUN_TOLD_TEXT_MAX), at: now }].slice(-RUN_TOLD_MAX) } : kept;
+      const kept = stepFields(def.does).length > 0 ? withAnswered({ ...noted, answers: { ...noted.answers, [stage]: stepAnswers(def.does, result.answers) } }, stage) : noted;
+      const told = result.told ? withTold(kept, { key: `${stage}:${run.visits}:${now}`, stage, text: result.told, at: now }) : kept;
       const way = passWayOf(told, stage);
       const to = way?.stage ?? null;
       const summary = clip(result.summary ?? '', SUMMARY_MAX);
       const line = withLine(withRecord(told, stage, { report: { outcome: 'done', to, summary, evidence: [] } }), { stage, at: now, outcome: 'passed', to, summary });
       if (!to) return failed(line, stage, now, `"${def.name}" has no way on when it passes.`);
-      return leave({ ...line, wait: null }, to, now, way);
+      return closeVisit({ ...line, wait: null }, stage, now, { result: 'passed', error: '', to, as: way?.as });
     }
     case 'waiting':
       return { run: { ...noted, state: 'waiting', deadline: null, wait: { line: clip(result.wait.line, SUMMARY_MAX), tone: result.wait.tone, ...(result.wait.on ? { on: result.wait.on } : {}), ...(result.wait.until !== undefined ? { until: result.wait.until } : {}) } }, act: NONE };
     case 'stop':
-      return stopped(withLine(noted, { stage, at: now, outcome: 'blocked', to: null, summary: result.reason }), result.reason);
+      return closeVisit(withLine(noted, { stage, at: now, outcome: 'blocked', to: null, summary: result.reason }), stage, now, { result: 'failed', error: result.reason, stop: { reason: result.reason, by: 'failure' } });
     case 'failed': {
       const way = result.final || recordOf(run, stage).tries > def.retries ? failWay(run, stage) : null;
       const line = withLine({ ...noted, state: 'running', wait: null }, { stage, at: now, outcome: 'failed', to: way?.stage ?? null, summary: result.reason });
-      if (way) return leave(line, way.stage, now, way);
-      return result.final ? stopped(line, `${result.reason} "${def.name}" has no way for a failure, so the run stopped.`) : failed(line, stage, now, result.reason);
+      if (way) return closeVisit(line, stage, now, { result: 'failed', error: result.reason, to: way.stage, as: way.as });
+      return result.final ? closeVisit(line, stage, now, { result: 'failed', error: result.reason, stop: { reason: `${result.reason} "${def.name}" has no way for a failure, so the run stopped.`, by: 'failure' } }) : failed(line, stage, now, result.reason);
     }
   }
 }
@@ -1146,12 +1248,12 @@ function onAnswer(run: Run, previous: Run, event: Extract<RunEvent, { type: 'ans
   const chosen = open.find((t) => t.stage === to);
   if (!chosen) return tell(open.length ? `Choose one of ${named(open)}.` : `No way out of "${s.name}" is open for those answers.`);
   const summary = clip(`${chosen.when || (to === END ? 'Finish' : 'Continue')}${decided?.note ? `: ${decided.note}` : ''}`, SUMMARY_MAX);
-  const withAnswers: Run = answers ? { ...run, answers: { ...run.answers, [event.stage]: answers } } : run;
+  const withAnswers: Run = answers ? withAnswered({ ...run, answers: { ...run.answers, [event.stage]: answers } }, event.stage) : run;
   const approved: Run = decided ? { ...withAnswers, approvals: { ...withAnswers.approvals, [event.stage]: decided } } : withAnswers;
   // A card gate's way that asks for revision is a request for changes (Results' "Sent back").
   const kept = chosen.decision?.role === 'revise' ? tallied(approved, event.stage, { sentBack: 1 }) : approved;
   const noted = withLine(withRecord({ ...kept, state: 'running' }, event.stage, { report: { outcome: 'done', to, summary, evidence: [] } }), { stage: event.stage, at: now, outcome: 'answered', to, summary });
-  return leave(noted, to, now, chosen);
+  return closeVisit(noted, event.stage, now, { result: 'passed', error: '', to, as: chosen.as });
 }
 
 /**
@@ -1169,7 +1271,7 @@ export function workflowStep(previous: Run, event: RunEvent, now: number): StepR
 function withEnding(previous: Run, event: RunEvent, result: StepResult, now: number): StepResult {
   const over = (r: Run) => r.state === 'ended' || r.state === 'stopped';
   if (result.run === previous || !over(result.run) || over(previous)) return result;
-  const endedAs: RunEnding = result.run.state === 'ended' ? (result.run.endedAs === 'failed' ? 'failed' : 'done') : event.type === 'stop' && !event.internal ? 'stopped' : 'failed';
+  const endedAs: RunEnding = result.run.state === 'ended' ? (result.run.endedAs === 'failed' ? 'failed' : 'done') : result.run.endedAs ?? (event.type === 'stop' && !event.internal ? 'stopped' : 'failed');
   return { ...result, run: { ...result.run, endedAt: now, endedAs } };
 }
 
@@ -1188,11 +1290,20 @@ function step(previous: Run, event: RunEvent, now: number): StepResult {
     return { run: { ...run, notes: [...notes, { id: request.id, fromId: request.fromId, fromTitle: request.fromTitle, text: request.note, at: now, session: null }] }, act: NONE };
   }
   if (event.type === 'action') return unlessSame(previous, onAction(run, event.stage, event.result, now, event.attempt));
+  if (event.type === 'step') return unlessSame(previous, onStep(run, event, now));
+  if (event.type === 'steps-again') {
+    if (!run.closing || run.state !== 'running') return { run: previous, act: NONE };
+    const at = stepUnderWay(run);
+    return at ? { run: { ...run, deadline: now + AFTER_STEP_MINUTES * MINUTE }, act: { type: 'run-step', stage: at.stage, step: at.id } } : onward(run, now);
+  }
   if (event.type === 'finish') {
     if (run.state === 'ended' || run.state === 'stopped') return { run: previous, act: NONE };
-    return { run: { ...withData(run, event.data), state: 'ended', at: null, deadline: null, wait: null, ask: null, held: null, paused: null, reason: event.reason }, act: { type: 'end', reason: event.reason } };
+    const { closing: _closing, ...finished } = withData(run, event.data);
+    return { run: { ...finished, state: 'ended', at: null, deadline: null, wait: null, ask: null, held: null, paused: null, reason: event.reason }, act: { type: 'end', reason: event.reason } };
   }
   if (run.state === 'ended' || run.state === 'stopped') return { run: previous, act: NONE };
+  // The work is over: what its session, command or card still says changes nothing any more.
+  if (run.closing && event.type !== 'timeout' && event.type !== 'answer' && event.type !== 'options') return { run: previous, act: NONE };
   if (run.state === 'paused') {
     // Hold what happened to the stage until the user resumes; time and sessions starting are recorded at once.
     if (event.type === 'session' && run.at === event.stage) return { run: withRecord(run, stageOf(run, event.stage).same ?? event.stage, { session: event.session }), act: NONE };
@@ -1289,10 +1400,11 @@ function step(previous: Run, event: RunEvent, now: number): StepResult {
 // ---- what the views say --------------------------------------------------------------------------------------------
 
 /** What a run waits on, for the views and the news: a person at a gate, a session, a command, or nothing. */
-export type RunWait = 'gate' | 'options' | 'ask' | 'outside' | 'session' | 'command' | 'action' | null;
-export function waitsOn(run: Pick<Run, 'state' | 'at' | 'def'> & Partial<Pick<Run, 'wait' | 'ask' | 'startWait'>>): RunWait {
+export type RunWait = 'steps' | 'gate' | 'options' | 'ask' | 'outside' | 'session' | 'command' | 'action' | null;
+export function waitsOn(run: Pick<Run, 'state' | 'at' | 'def'> & Partial<Pick<Run, 'wait' | 'ask' | 'startWait' | 'closing'>>): RunWait {
   if (run.state === 'waiting') return run.wait ? 'outside' : run.ask ? 'ask' : run.startWait ? 'options' : 'gate';
   if (run.state !== 'running' || !run.at) return null;
+  if (run.closing) return 'steps';
   const stage = run.def.stages[run.at];
   if (!stage) return null;
   const kind = stageKind(stage.does);
@@ -1331,6 +1443,8 @@ export function isPartOfAbove(def: Pick<Workflow, 'stages'>, way: readonly strin
 /** When the runner should next send `timeout`: the stage's deadline or the workflow's minutes, whichever is sooner. */
 export function nextTimeout(run: Run): number | null {
   if (run.state !== 'running') return null;
+  // A run that is stopping finishes its last steps whatever its minutes, each within its own time.
+  if (run.closing?.stopping) return run.deadline;
   const minutes = run.since + (run.def.limits.minutes * MINUTE - run.activeMs) + 1;
   return run.deadline === null ? minutes : Math.min(run.deadline, minutes);
 }
@@ -1374,12 +1488,12 @@ export function asRun(raw: unknown): Run | null {
   for (const [id, v] of Object.entries(o(r.stages) ?? {})) {
     const s = o(v);
     if (!s || !(id in def.workflow.stages)) continue;
-    stages[id] = { session: strOrNull(s.session), runs: num(s.runs) ?? 0, tries: num(s.tries) ?? 0, report: reportOf(s.report), ...(num(s.asks) !== null ? { asks: num(s.asks)! } : {}), ...(ASK_KINDS.includes(s.askKind as AskKind) ? { askKind: s.askKind as AskKind } : {}), ...(num(s.failures) !== null ? { failures: num(s.failures)! } : {}), ...(num(s.drawings) !== null ? { drawings: num(s.drawings)! } : {}), ...(num(s.revisedDrawings) !== null ? { revisedDrawings: num(s.revisedDrawings)! } : {}), ...(num(s.raises) !== null ? { raises: num(s.raises)! } : {}), ...(typeof s.approvalComments === 'string' && s.approvalComments.trim() ? { approvalComments: clip(s.approvalComments.trim(), DESIGN_APPROVAL_COMMENTS_MAX) } : {}), ...stageCardOf(s.card, def.workflow, id), ...tallyOf(s.tally), ...ranOf(s.ran) };
+    stages[id] = { session: strOrNull(s.session), runs: num(s.runs) ?? 0, tries: num(s.tries) ?? 0, report: reportOf(s.report), ...(num(s.asks) !== null ? { asks: num(s.asks)! } : {}), ...(ASK_KINDS.includes(s.askKind as AskKind) ? { askKind: s.askKind as AskKind } : {}), ...(num(s.failures) !== null ? { failures: num(s.failures)! } : {}), ...(num(s.drawings) !== null ? { drawings: num(s.drawings)! } : {}), ...(num(s.revisedDrawings) !== null ? { revisedDrawings: num(s.revisedDrawings)! } : {}), ...(num(s.raises) !== null ? { raises: num(s.raises)! } : {}), ...(typeof s.approvalComments === 'string' && s.approvalComments.trim() ? { approvalComments: clip(s.approvalComments.trim(), DESIGN_APPROVAL_COMMENTS_MAX) } : {}), ...stageCardOf(s.card, def.workflow, id), ...tallyOf(s.tally), ...ranOf(s.ran), ...(def.workflow.stages[id]!.after ? visitOfRecord(s) : {}) };
   }
   const paused = o(r.paused);
   const history = (Array.isArray(r.history) ? r.history : []).flatMap((v): RunStep[] => {
     const h = o(v);
-    return h && typeof h.stage === 'string' && num(h.at) !== null && typeof h.outcome === 'string' ? [{ stage: h.stage, at: num(h.at)!, outcome: h.outcome as RunStep['outcome'], to: strOrNull(h.to), summary: clip(String(h.summary ?? ''), SUMMARY_MAX), ...headlineOf(h.headline), ...(typeof h.attempt === 'string' && h.attempt && h.attempt.length <= ATTEMPT_MAX ? { attempt: h.attempt } : {}), ...(num(h.waitedMs) !== null ? { waitedMs: num(h.waitedMs)! } : {}), ...(typeof h.report === 'string' && h.report.trim() ? { report: clip(h.report, SUMMARY_MAX) } : {}), ...stepRanOf(h) }] : [];
+    return h && typeof h.stage === 'string' && num(h.at) !== null && typeof h.outcome === 'string' ? [{ stage: h.stage, at: num(h.at)!, outcome: h.outcome as RunStep['outcome'], to: strOrNull(h.to), summary: clip(String(h.summary ?? ''), SUMMARY_MAX), ...headlineOf(h.headline), ...(typeof h.attempt === 'string' && h.attempt && h.attempt.length <= ATTEMPT_MAX ? { attempt: h.attempt } : {}), ...(num(h.waitedMs) !== null ? { waitedMs: num(h.waitedMs)! } : {}), ...(typeof h.report === 'string' && h.report.trim() ? { report: clip(h.report, SUMMARY_MAX) } : {}), ...stepRanOf(h), ...stepLinesOf(h.after) }] : [];
   });
   return {
     id: r.id,
@@ -1399,6 +1513,7 @@ export function asRun(raw: unknown): Run | null {
     since: num(r.since) ?? 0,
     startedAt: num(r.startedAt) ?? 0,
     updatedAt: num(r.updatedAt) ?? 0,
+    ...((r.state === 'running' || r.state === 'paused') && at !== null ? readClosing(r.closing, def.workflow.stages, SUMMARY_MAX) : {}),
     paused: paused && num(paused.at) !== null && (paused.from === 'running' || paused.from === 'waiting') ? { at: num(paused.at)!, from: paused.from } : null,
     held: null,
     reason: strOrNull(r.reason),
@@ -1431,6 +1546,12 @@ export function asRun(raw: unknown): Run | null {
   };
 }
 
+/** When a stage's visit under way began and which one was closed, read back. */
+const visitOfRecord = (s: Record<string, unknown>): Pick<StageRecord, 'enteredAt' | 'workedBefore' | 'closed' | 'answered'> => ({
+  ...(num(s.enteredAt) !== null ? { enteredAt: num(s.enteredAt)! } : {}), ...(num(s.workedBefore) !== null ? { workedBefore: num(s.workedBefore)! } : {}), ...(typeof s.closed === 'string' ? { closed: s.closed.slice(0, ATTEMPT_MAX) } : {}),
+  ...(typeof s.answered === 'string' ? { answered: s.answered.slice(0, ATTEMPT_MAX) } : {}),
+});
+
 /** The stages that failed, read back: only stages of the definition, each once. */
 function failedVisitsOf(v: unknown, def: Workflow): Pick<Run, 'failedVisits'> {
   if (!Array.isArray(v)) return {};
@@ -1453,7 +1574,7 @@ function toldOf(v: unknown, def: Workflow): { told?: RunTold[] } {
   const told = v.slice(-RUN_TOLD_MAX).flatMap((raw): RunTold[] => {
     const t = o(raw);
     return t && typeof t.key === 'string' && typeof t.stage === 'string' && t.stage in def.stages && typeof t.text === 'string' && num(t.at) !== null
-      ? [{ key: t.key.slice(0, 120), stage: t.stage, text: clip(t.text, RUN_TOLD_TEXT_MAX), at: num(t.at)! }]
+      ? [{ key: t.key.slice(0, 160), stage: t.stage, text: clip(t.text, RUN_TOLD_TEXT_MAX), at: num(t.at)! }]
       : [];
   });
   return told.length > 0 ? { told } : {};
@@ -1499,7 +1620,7 @@ function answersOf(v: unknown, def: Workflow): Record<string, Answers> {
   for (const [id, raw] of Object.entries(o(v) ?? {})) {
     const stage = def.stages[id];
     if (!stage) continue;
-    const fields = stage.form ?? [...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS : stepFields(stage.does)), ...(stage.outputs ?? [])];
+    const fields = [...(stage.form ?? [...(isSessionStage(stage) ? STAGE_OUTCOME_FIELDS : stepFields(stage.does)), ...(stage.outputs ?? [])]), ...afterFields(stage)];
     if (fields.length > 0) out[id] = keptAnswers(fields, raw);
   }
   return out;

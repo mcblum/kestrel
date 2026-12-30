@@ -1,0 +1,44 @@
+/* A stage's steps (StageSteps.tsx): the list's label in a column of its own, then each step's icon and words. */
+.stage-steps { display: grid; gap: 2px 12px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--s-muted); }
+.stage-steps.labelled { grid-template-columns: 48px minmax(0, 1fr); }
+.stage-steps-label { font-size: 12px; }
+.stage-steps-list { display: grid; gap: 2px; min-width: 0; }
+.stage-step { display: flex; align-items: flex-start; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+.stage-step > span { min-width: 0; }
+.step-icon { flex: none; margin-top: 3px; color: var(--s-muted); }
+.stage-step-name { color: var(--s-ink); }
+.stage-step-says { display: block; white-space: pre-wrap; }
+.floor .wf-row-toggle:has(.stage-steps) { align-items: start; }
+.wf-row-toggle .stage-steps { margin-top: 6px; }
+.wf-row-body .stage-steps { margin-top: 6px; }
+
+/* The stage editor's After section (AfterEditor.tsx): each step a row that opens into its fields, its order beside it. */
+.wf-steps { display: grid; gap: 6px; margin-top: 10px; min-width: 0; }
+.wf-step { min-width: 0; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-paper); }
+.wf-step-head { display: flex; align-items: center; min-width: 0; }
+.floor .wf-step-toggle { flex: 1; display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 9px 12px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; font-size: 13px; line-height: 20px; text-align: start; cursor: pointer; }
+.floor .wf-step-toggle:hover { background: var(--s-soft); }
+.wf-step-toggle > span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--s-muted); }
+.wf-step-toggle b { font-weight: 500; color: var(--s-ink); }
+.wf-step-toggle > .wf-chevron { flex: none; margin-top: 3px; }
+.wf-step.open .wf-chevron { transform: rotate(90deg); }
+.wf-step-order { flex: none; display: flex; gap: 4px; padding-inline: 4px 8px; }
+.kestrel .wf-step-order .icon-button { width: 26px; height: 26px; border-radius: 5px; }
+.kestrel .wf-step-order .icon-button:hover:not(:disabled) { background: var(--s-soft); color: var(--s-ink); }
+.kestrel .wf-step-order .icon-button:disabled { opacity: .4; }
+.wf-step > .wf-step-body { grid-template-columns: minmax(0, 1fr); margin-top: 0; padding: 12px; border-top: 1px solid var(--s-line); }
+.wf-step.open .wf-step-toggle { border-end-start-radius: 0; border-end-end-radius: 0; }
+.floor .wf-row .wf-step > .wf-error { margin: 0 12px 10px; }
+.wf-step-body > .wf-fields, .wf-step-body details > .wf-fields:not(details details *) { border: 0; padding: 0; }
+.wf-step-body > .wf-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.wf-step-body > :first-child { margin-top: 0; }
+.wf-step-body .settings-help { margin: 0; }
+.wf-step-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+/* A narrow pane: the label goes over its steps, and a step's order under its words, so names keep whole words. */
+@container factory-page (width < 480px) {
+  .stage-steps.labelled { grid-template-columns: minmax(0, 1fr); }
+  .wf-step-head { flex-wrap: wrap; }
+  .floor .wf-step-toggle { flex-basis: 100%; }
+  .wf-step-order { margin-inline-start: auto; padding-bottom: 6px; }
+}

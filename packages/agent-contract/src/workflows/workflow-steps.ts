@@ -357,6 +357,7 @@ export function textRefsProblem(text: string, stages: ReadonlySet<string>, scope
       if (savers.has(stage)) continue;
       return `"{{${ref}}}" links to an artifact, and "${stage}" cannot save one. Name a stage an agent, a role or a command carries out.`;
     }
+    if (stage === 'this') return `"{{${ref}}}" names the stage a step belongs to, so only a step after a stage may use it.`;
     return `there is nothing called "{{${ref}}}" here. Name an option's id, "stage.field" of a gate's form or a stage's outcome, "stage.summary", "stage.artifactUrl", "run.id" or "run.workflow".`;
   }
   return null;
@@ -398,8 +399,8 @@ function valueOf(ref: string, from: TextSource): string {
   if (ref === 'run.id') return from.id;
   if (ref === 'run.workflow') return clipped(from.workflowName);
   const [stage, part] = ref.split('.');
-  if (stage && isArtifactUrl(ref, from)) return from.artifactUrls?.[stage] ?? '';
-  if (part === 'summary' && stage && !(ref in from.answers)) return clipped(from.summaries[stage] ?? '');
+  if (stage && isArtifactUrl(ref, from)) return givenFor(from.artifactUrls, stage) ?? '';
+  if (part === 'summary' && stage && !(ref in from.answers)) return clipped(givenFor(from.summaries, stage) ?? '');
   return clipped(valueWords(givenFor(from.answers, ref)));
 }
 
@@ -538,7 +539,7 @@ export function stepAnswers(does: unknown, given: Answers | undefined): Answers 
   if (!given) return {};
   const out: Answers = {};
   for (const f of stepFields(does)) {
-    const v = given[f.id];
+    const v = givenFor(given, f.id);
     if (typeof v === 'string') out[f.id] = v.slice(0, 2_000);
     else if (typeof v === 'number' || typeof v === 'boolean') out[f.id] = String(v);
     else if (Array.isArray(v)) out[f.id] = v.join(', ').slice(0, 2_000);

@@ -12,7 +12,7 @@ import { opener, openView } from '../route.ts';
 import { useApp } from '../store.ts';
 import { jobOfWorkflow, jobRunOfRun, leadOf } from '../runLinks.ts';
 import { sinceWords } from '../pages/jobSince.ts';
-import { failedOnTheWay, runStage, runStatus } from './floorModel.ts';
+import { failedOnTheWay, finishedWords, runStage, runStatus } from './floorModel.ts';
 import { endedInFailure } from './runTrace.ts';
 import { useRunTitle } from './runTitles.ts';
 import { runSummaryOf } from './runSummary.ts';
@@ -23,10 +23,10 @@ import { useMachineName } from './workflowPageData.ts';
 export function runResult(run: Run): { tone: ReportTone; words: string } {
   const status = runStatus(run);
   if (status === 'Failed' || endedInFailure(run)) return { tone: 'failed', words: 'Failed' };
-  if (status === 'Finished') return { tone: failedOnTheWay(run) ? 'warned' : 'done', words: 'Succeeded' };
+  if (status === 'Finished') return { tone: failedOnTheWay(run) ? 'warned' : 'done', words: finishedWords(run) ?? 'Succeeded' };
   if (status === 'Stopped') return { tone: 'quiet', words: 'Stopped' };
   if (status === 'Paused') return { tone: 'quiet', words: 'Paused' };
-  if (status === 'Running') return { tone: 'live', words: 'Running' };
+  if (status === 'Running' || status === 'Stopping') return { tone: 'live', words: status };
   return { tone: 'waiting', words: status };
 }
 
@@ -36,6 +36,7 @@ export function workflowWords(run: Run): string {
   if (status === 'Finished') return ['Workflow finished', failedOnTheWay(run)].filter(Boolean).join(' · ');
   if (status === 'Failed') return 'Workflow ended as failed';
   if (status === 'Stopped') return `Workflow stopped at ${runStage(run)}`;
+  if (status === 'Stopping') return `Workflow stopping at ${runStage(run)}`;
   if (status === 'Paused') return `Workflow paused at ${runStage(run)}`;
   return `Workflow ${status === 'Running' ? 'running' : 'waiting'} at ${runStage(run)}`;
 }

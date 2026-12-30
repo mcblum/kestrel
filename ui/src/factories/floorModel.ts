@@ -5,9 +5,9 @@ import { workflowRunsOn, type Workflow } from '@kestrel/agent-contract/workflows
 import { answerWords } from '@kestrel/agent-contract/workflows';
 import { ARRIVALS_PUSHED, type ArrivalSummary, type ArrivalDecision, type ArrivalSourceKind } from '@kestrel/agent-contract/sessions';
 import { runFactoryOf } from '@kestrel/agent-contract/factories';
-import { endedFailed, FAILED_RUN_DAYS_DEFAULT, failedEndStage, firstLine, isRunningNow, leftOutLine, retryClosed, runGroup, type Run } from '@kestrel/agent-contract/workflows';
+import { endedFailed, FAILED_RUN_DAYS_DEFAULT, failedEndStage, firstLine, isRunningNow, isStopping, leftOutLine, retryClosed, runGroup, type Run } from '@kestrel/agent-contract/workflows';
 import { shortLineOf } from '@kestrel/agent-contract/sessions';
-import { endingOf, failedStages, failurePoint } from '@kestrel/factories';
+import { endingOf, failedStages, failedStepsWords, failurePoint } from '@kestrel/factories';
 import { isBuiltInWorkflow, PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
 import { sessionWorkflows, workflowCardKey, workflowCardShown } from '@kestrel/agent-contract/reviews';
 import { projectOn } from '@kestrel/agent-contract/delegation';
@@ -27,7 +27,7 @@ export function routeWorkflows(workflows: readonly { id: string; factory: string
 }
 
 /** A run's status as its row says it: what it waits on the user for, or where it is. */
-export type RunStatus = 'Agent question' | 'Design review' | 'QA failure' | 'Gate' | 'Waiting on you' | 'Running' | 'Paused' | 'Stopped' | 'Failed' | 'Finished';
+export type RunStatus = 'Agent question' | 'Design review' | 'QA failure' | 'Gate' | 'Waiting on you' | 'Running' | 'Stopping' | 'Paused' | 'Stopped' | 'Failed' | 'Finished';
 /** An arrival's status: the foreman's decision, or what it waits on. */
 export type ArrivalStatus = 'Needs a decision' | 'With the foreman' | 'Routed' | 'Declined' | 'Could not start';
 export type Status = RunStatus | ArrivalStatus;
@@ -47,6 +47,8 @@ export const ANSWER_WORDS: Partial<Record<Status, string>> = {
 
 export function runStatus(run: Run): RunStatus {
   if (run.state === 'paused') return 'Paused';
+  // Stopped, with steps that always run still to do: it is a run under way until they are over.
+  if (isStopping(run)) return 'Stopping';
   const group = runGroup(run);
   // Ended as failed, or past a stage whose last visit failed (`endingOf`, the one rule Results and the red count use).
   if (endedFailed(run) || (run.state === 'ended' && endingOf(run) === 'failed')) return 'Failed';
@@ -122,11 +124,23 @@ export function runTitle(run: Pick<Run, 'input' | 'workflow' | 'data' | 'lead'>,
   return stored || given || (number !== undefined ? `Pull request #${number}` : 'Pull request not opened yet');
 }
 
-/** "1 failed stage" for a run that succeeded though a stage failed on the way, tried again or dealt with after; else null. */
+/**
+ * "1 failed stage" for a run that succeeded though a stage failed on the way, tried again or dealt with after, and "1
+ * failed step" for one of its stages' steps that did, which changed nothing the run went by; else null.
+ */
 export function failedOnTheWay(run: Run): string | null {
   if (runStatus(run) !== 'Finished') return null;
   const count = failedStages(run).length;
-  return count ? `${count} failed ${count === 1 ? 'stage' : 'stages'}` : null;
+  return [count ? `${count} failed ${count === 1 ? 'stage' : 'stages'}` : null, failedStepsWords(run)].filter(Boolean).join(' · ') || null;
+}
+
+/**
+ * "Finished · 1 failed step": what a run that went to its end is called when a step after one of its stages failed. Its
+ * card and every list of runs take the words from here; null for any other run, which each words as it did.
+ */
+export function finishedWords(run: Run): string | null {
+  const status = runStatus(run);
+  return status === 'Finished' && failedStepsWords(run) ? `${status} · ${failedOnTheWay(run)}` : null;
 }
 
 /**
@@ -231,7 +245,7 @@ export type RunFilter = (typeof RUN_FILTERS)[number];
 export const isRunFilter = (v: string): v is RunFilter => (RUN_FILTERS as readonly string[]).includes(v);
 export function runShown(run: Run, filter: RunFilter): boolean {
   const status = runStatus(run);
-  return filter === 'All' || (filter === 'Waiting on you' ? needsYou(status) : status === filter);
+  return filter === 'All' || (filter === 'Waiting on you' ? needsYou(status) : status === filter || (filter === 'Running' && status === 'Stopping'));
 }
 
 /** Arrivals' filter: by source kind, decision, project (repository key) and a forgiving text search. */

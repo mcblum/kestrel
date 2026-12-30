@@ -140,7 +140,7 @@ describe('a notify step to each kind of channel keeps its secret out of the run,
     });
     const deps = { channels: () => channels, secret, transport: { post }, mail: { send } };
     let run = runFor(channel);
-    const module = new StepActions({ now: () => 1, current: async () => null, notify: (r, name, text) => sendNotify(deps, name, text, { workflow: r.def.name, run: r.id, stage: r.at ?? '' }, r.project), tickets: null, requests: null, store: null });
+    const module = new StepActions({ now: () => 1, current: async () => run, notify: (r, name, text) => sendNotify(deps, name, text, { workflow: r.def.name, run: r.id, stage: r.at ?? '' }, r.project), tickets: null, requests: null, store: null });
     const events: RunEvent[] = [];
     await module.pass([run], async (_id, event) => {
       events.push(event);
@@ -176,7 +176,7 @@ describe('what a run fills into a message', () => {
     let run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' } }, 0), { type: 'started' }, 0).run;
     const post = vi.fn(async (_url: string, _body: unknown) => {});
     // The parts the runtime wires, so the channel's own way of writing a value is used as it is in the app.
-    const steps = new StepActions(stepDeps({ channels: book, secret: async () => 'https://hooks.example.com/a', transport: { post } } as unknown as Parameters<typeof stepDeps>[0]));
+    const steps = new StepActions({ ...stepDeps({ channels: book, secret: async () => 'https://hooks.example.com/a', transport: { post } } as unknown as Parameters<typeof stepDeps>[0]), current: async () => run });
     await steps.pass([run], async (_id, event) => (run = workflowStep(run, event, 2).run));
     return { body: post.mock.calls[0]?.[1], run };
   }
@@ -516,7 +516,7 @@ describe('what a run fills into a Microsoft Teams message', () => {
     if (!parsed.ok) throw new Error(parsed.problem);
     let run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' } }, 0), { type: 'started' }, 0).run;
     const post = vi.fn(async (_url: string, _body: unknown) => {});
-    const steps = new StepActions(stepDeps({ channels: async () => [TEAMS], secret: async () => 'https://hooks.example.com/a', transport: { post } } as unknown as Parameters<typeof stepDeps>[0]));
+    const steps = new StepActions({ ...stepDeps({ channels: async () => [TEAMS], secret: async () => 'https://hooks.example.com/a', transport: { post } } as unknown as Parameters<typeof stepDeps>[0]), current: async () => run });
     await steps.pass([run], async (_id, event) => (run = workflowStep(run, event, 2).run));
     expect(post.mock.calls[0]?.[1]).toEqual({ text: '**\\[Sign in\\](https://evil.example)**' });
   });
