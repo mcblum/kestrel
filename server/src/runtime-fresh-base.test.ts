@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { sampleUsername } from './git-settings/github-login.ts';
 import { GIT_TEST_TIMEOUT_MS } from './test-timeouts.ts';
 import { runGitFetch, type FetchRunner } from './base-refresh.ts';
 import { memoryPersistence } from './persistence/memory.ts';
@@ -44,7 +45,7 @@ function world() {
   };
   const workspace = new Workspace(memoryPersistence());
   const agents = new FakeAgents();
-  const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), { baseFetch });
+  const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), { baseFetch, git: { username: sampleUsername } });
   const view = async (id: string) => (await workspace.state()).sessions.find((s) => s.id === id)!;
   const notices = (id: string) => runtime.overlay(id)!.messages.filter((m) => m.notice).map((m) => m.text);
   return { workspace, agents, runtime, calls, view, notices };

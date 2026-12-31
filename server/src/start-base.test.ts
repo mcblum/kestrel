@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeF
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { sampleUsername } from './git-settings/github-login.ts';
 import { BaseRefresh, defaultStartNotice } from './base-refresh.ts';
 import { memoryPersistence } from './persistence/memory.ts';
 import { SessionRuntime } from './runtime.ts';
@@ -155,7 +156,7 @@ describe('a new session in a checkout off its default branch', () => {
   async function world() {
     const workspace = new Workspace(memoryPersistence());
     const agents = new FakeAgents();
-    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'));
+    const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, tempDir('data'), { git: { username: sampleUsername } });
     const checkout = onFeatureBranch();
     const project = await runtime.registerProject(checkout.repo, 'cm');
     const headOf = async (id: string) => {

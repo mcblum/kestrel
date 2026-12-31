@@ -10,6 +10,7 @@ import { SELECTABLE_AGENTS, type Agent, type LivePatch } from '@kestrel/agent-co
 import { memoryPersistence } from '../../persistence/memory.ts';
 import type { Persistence } from '../../persistence/types.ts';
 import { createProject } from '../../project-store.ts';
+import { sampleUsername } from '../../git-settings/github-login.ts';
 import { SessionRuntime } from '../../runtime.ts';
 import { memorySettings } from '../../suggestions/prefs.ts';
 import { testTempDir } from '../../test-temp.ts';
@@ -86,7 +87,7 @@ export async function newDesk(service: FakeService, relay: FakeRelay, name: stri
   const adapters = Object.fromEntries(SELECTABLE_AGENTS.map((a): [Agent, AgentAdapter] => [a, { ...fake.adapter(), agent: a }])) as Record<Agent, AgentAdapter>;
   const mcpSecrets = memorySecrets();
   const mcp = opts.mcpServers ? new McpServerStore(persistence, mcpSecrets, (projectId) => desk.secretSync?.credentials(projectId) ?? null, portsBeforeAccount(() => workspace.projectNames())) : null;
-  const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'), mcp ? { mcpServers: mcp } : {});
+  const runtime = new SessionRuntime(workspace, adapters, testTempDir('kestrel-remote-'), { git: { username: sampleUsername }, ...(mcp ? { mcpServers: mcp } : {}) });
   await opts.beforeConnect?.(name, workspace, runtime);
   const sharePath = opts.accountVault ? join(testTempDir('kestrel-vault-'), 'vault-shares.sealed') : null;
   const settings = memorySettings();

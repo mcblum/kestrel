@@ -1,7 +1,7 @@
 // Settings → Git on the server: the cached gh and glab login lookups and "Your username" falling back
 // from one to the other, storing and checking the branch prefix, the prefix a new branch gets (with
 // its fallbacks), and the HTTP route. gh and glab are never run: the runner is a stand-in.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memorySettings } from '../suggestions/prefs.ts';
 import type { CommandRunner } from '../pull-requests/types.ts';
 import { gitSettingsRoute } from './api.ts';
@@ -49,6 +49,25 @@ describe('GitPrefs', () => {
     const reloaded = new GitPrefs({ settings, username: signedIn() });
     expect(await gitSettingsRoute(path, 'GET', async () => ({}), reloaded))
       .toMatchObject({ status: 200, body: { prefs: { merge: true, cancelCiOnConflict: false } } });
+  });
+
+  it('saves a choice that has nothing to do with the username without waiting for gh or glab', async () => {
+    const store = memorySettings();
+    const username = vi.fn(() => new Promise<AccountLogin>(() => undefined)); // a host that never answers
+    const prefs = new GitPrefs({ settings: store, username });
+    await prefs.setAttention({ reason: 'conflicts', watch: false });
+    await prefs.setAutopilot({ merge: true });
+    expect(username).not.toHaveBeenCalled();
+    void prefs.setStartFromLatest(false); // its answer names the account, so only the answer waits
+    await vi.waitFor(async () => expect(await prefs.startFromLatest()).toBe(false));
+    expect((await prefs.attention()).conflicts.watch).toBe(false);
+    expect((await prefs.autopilot()).merge).toBe(true);
+    // That answer is still waiting, and must not hold back the saves after it.
+    await prefs.setAttention({ reason: 'checks-failed', watch: false });
+    await prefs.setAutopilot({ merge: false });
+    expect((await prefs.attention())['checks-failed'].watch).toBe(false);
+    expect((await prefs.autopilot()).merge).toBe(false);
+    expect(await prefs.startFromLatest()).toBe(false);
   });
 
   it('starts on kestrel, and keeps what is saved', async () => {

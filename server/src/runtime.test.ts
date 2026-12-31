@@ -1,4 +1,5 @@
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, existsSync } from 'node:fs';
+import { sampleUsername } from './git-settings/github-login.ts';
 import { until } from './test-agent.ts';
 import type { ChatMessage, LivePatch } from '@kestrel/agent-contract/core';
 import { seedOpenCards } from './runtime/start-options.ts';
@@ -66,7 +67,7 @@ async function setup(now?: () => number, clock?: () => number) {
   const workspace = new Workspace(db, clock);
   const data = realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-rt-')));
   const script = new Script();
-  const runtime = new SessionRuntime(workspace, { claude: script.adapter() }, data, now ? { now } : {});
+  const runtime = new SessionRuntime(workspace, { claude: script.adapter() }, data, { git: { username: sampleUsername }, ...(now ? { now } : {}) });
   return { db, workspace, data, script, runtime };
 }
 

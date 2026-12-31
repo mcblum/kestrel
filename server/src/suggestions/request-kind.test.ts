@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { gitSettingsRoute } from '../git-settings/api.ts';
+import { sampleUsername } from '../git-settings/github-login.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { AttentionWatch } from '../pull-requests/attention-watch.ts';
 import { PullRequestStore } from '../pull-requests/store.ts';
@@ -30,7 +31,7 @@ const passing = { checks: 'passing' as const, failedChecks: undefined };
 async function world() {
   const workspace = new Workspace(memoryPersistence());
   const agents = new FakeAgents();
-  const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-requests-'))));
+  const runtime = new SessionRuntime(workspace, { claude: agents.adapter() }, realpathSync(mkdtempSync(join(tmpdir(), 'kestrel-requests-'))), { git: { username: sampleUsername } });
   const store = new PullRequestStore(() => 0);
   const watch = runtime.watchRequestAttention(store);
   let n = 0;

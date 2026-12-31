@@ -151,26 +151,28 @@ export class GitPrefs {
   }
 
   /** Save a new branch prefix setting; throws GitPrefsRefused with the reason when it is not usable. */
-  setBranchPrefix(raw: unknown): Promise<GitPrefsView> {
-    return this.write(async (username) => ({ branchPrefix: checked(raw, username) }));
+  async setBranchPrefix(raw: unknown): Promise<GitPrefsView> {
+    const username = await this.username();
+    await this.write(async () => ({ branchPrefix: checked(raw, username) }));
+    return this.view();
   }
 
   /** Set whether worktrees fetch the latest branch; refuses anything but true or false. */
-  setStartFromLatest(raw: unknown): Promise<GitPrefsView> {
-    return this.write(async () => {
-      if (typeof raw !== 'boolean') throw new GitPrefsRefused('startFromLatest must be true or false.');
-      return { startFromLatest: raw };
-    });
+  async setStartFromLatest(raw: unknown): Promise<GitPrefsView> {
+    if (typeof raw !== 'boolean') throw new GitPrefsRefused('startFromLatest must be true or false.');
+    await this.write(async () => ({ startFromLatest: raw }));
+    return this.view();
   }
 
-  /** One change after another, each keeping the other settings as they are. */
-  private write(change: (username: AccountLogin) => Promise<Partial<Omit<GitPrefsView, 'username'> & { requestAttention: AttentionPrefs; autopilot: AutopilotPrefs }>>): Promise<GitPrefsView> {
+  /**
+   * One change after another, each keeping the other settings as they are. Never asks gh or glab who is signed in: that
+   * can wait on the network, and a setting that has nothing to do with the username must not wait for it.
+   */
+  private write(change: () => Promise<Partial<Omit<GitPrefsView, 'username'> & { requestAttention: AttentionPrefs; autopilot: AutopilotPrefs }>>): Promise<void> {
     const work = this.writes.then(async () => {
-      const username = await this.username();
-      const changed = await change(username);
+      const changed = await change();
       const next = { branchPrefix: await this.branchPrefix(), startFromLatest: await this.startFromLatest(), requestAttention: await this.attention(), autopilot: await this.autopilot(), ...changed };
       await this.store.putSetting(GIT_PREFS_KEY, JSON.stringify(next));
-      return { branchPrefix: next.branchPrefix, startFromLatest: next.startFromLatest, username };
     });
     this.writes = work.catch(() => undefined);
     return work;
