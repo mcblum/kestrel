@@ -207,6 +207,8 @@ export interface FollowupPlan {
   places: Record<string, { box: string; at: number }>;
   picks: Record<string, PlanPick>;
   needs: Record<string, PlanNeed[]>;
+  /** For an item that is a decision, the choice the plan has it with (`choiceMark`): another choice made since is not in the run until the user adds it. */
+  chose?: Record<string, string>;
   /** The day an item may start, `YYYY-MM-DD`. */
   dates: Record<string, string>;
   /** Each box's tries, oldest first. */

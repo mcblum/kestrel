@@ -9,6 +9,7 @@
 //   f|<id>|p:i:<item key>         { box, at }: the item's one place
 //   f|<id>|p:s:<item key>         off, on or go
 //   f|<id>|p:n:<item key>         what it waits for, with the reasons: apart from its place, so a move never loses one
+//   f|<id>|p:q:<item key>         for a decision, the choice it is in the plan with
 //   f|<id>|p:d:<item key>         the day it may start
 //   f|<id>|p:w:<box>              the tries at a box: which session or request did it, on which computer
 //   f|<id>|p:c:all                the computers its sessions may run on, by id
@@ -29,7 +30,7 @@ import { isSelectableAgent } from '@kestrel/agent-contract/core';
 
 const planField = (id: string): string => `f|${id}|plan`;
 const partPrefix = (id: string): string => `f|${id}|p:`;
-type Part = 't' | 'l' | 'b' | 'i' | 's' | 'n' | 'd' | 'w' | 'c' | 'h' | 'm' | 'r' | 'g' | 'o' | 'k';
+type Part = 't' | 'l' | 'b' | 'i' | 's' | 'n' | 'd' | 'w' | 'c' | 'h' | 'm' | 'r' | 'g' | 'o' | 'k' | 'q';
 /** The one key of a part that is the whole plan's. */
 const ALL = 'all';
 const POLICY = 'policy';
@@ -121,7 +122,7 @@ function asCombine(id: string, raw: unknown): PlanCombine | null {
 function planPart(key: string): { id: string; part: Part; key: string } | null {
   if (!key.startsWith('f|')) return null;
   const end = key.lastIndexOf('|');
-  const m = /^p:([tlbisndwchmrgok]):(.+)$/.exec(key.slice(end + 1));
+  const m = /^p:([tlbisndwchmrgokq]):(.+)$/.exec(key.slice(end + 1));
   if (!m) return null;
   try {
     return { id: key.slice(2, end), part: m[1] as Part, key: decodeURIComponent(m[2]!) };
@@ -151,6 +152,7 @@ export function plansOf(book: Fields): Map<string, FollowupPlan> {
     else if (part.part === 's') { if (PICKS.includes(value)) plan.picks[part.key] = value as PlanPick; }
     else if (part.part === 'n') plan.needs[part.key] = asNeeds(value);
     else if (part.part === 'd') { if (typeof value === 'string') plan.dates[part.key] = value; }
+    else if (part.part === 'q') { if (typeof value === 'string') plan.chose = { ...plan.chose, [part.key]: value }; }
     else if (part.part === 'c') { const computers = strings(value); if (part.key === ALL && computers.length) plan.computers = computers; }
     else if (part.part === 'h') { if (typeof value === 'string') plan.holds = { ...plan.holds, [part.key]: value }; }
     else if (part.part === 'm') { const [hold, item] = [asByHand(value), heldItem(part.key)]; if (hold && item !== null) plan.byHand = { ...plan.byHand, [item]: [...(plan.byHand?.[item] ?? []), hold] }; }
@@ -177,6 +179,7 @@ function fieldsOfPlan(id: string, plan: FollowupPlan | null): Record<string, Fie
   for (const [key, place] of Object.entries(plan.places)) out[partField(id, 'i', key)] = { box: place.box, at: place.at };
   for (const [key, pick] of Object.entries(plan.picks)) out[partField(id, 's', key)] = pick;
   for (const [key, needs] of Object.entries(plan.needs)) if (needs.length) out[partField(id, 'n', key)] = needs.map((n) => ({ ...n }));
+  for (const [key, mark] of Object.entries(plan.chose ?? {})) out[partField(id, 'q', key)] = mark;
   for (const [key, day] of Object.entries(plan.dates)) out[partField(id, 'd', key)] = day;
   for (const [key, work] of Object.entries(plan.work)) if (work.length) out[partField(id, 'w', key)] = work.map((w) => ({ ...w, items: [...w.items] }));
   if (plan.computers?.length) out[partField(id, 'c', ALL)] = [...plan.computers];

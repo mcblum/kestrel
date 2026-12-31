@@ -324,6 +324,25 @@ it('sends a request again for another try, once, and not again after a restart',
   expect((await box(again, id, 'Runner')).work[1]).toMatchObject({ state: 'started' });
 });
 
+it('sends no factory a question nobody answered, of a request an older Kestrel left half made', async () => {
+  const { d, id, session, sent } = await asked();
+  const runner = await box(d, id, 'Runner');
+  await d.workspace.followups.change((fields, now) => {
+    const { followup } = followupOf(fields, id)!;
+    const decision = { options: [{ id: 'more', label: 'Add one' }, { id: 'less', label: 'Remove one' }] };
+    return { book: bookWithChange(fields, id, followup, { ...followup, items: followup.items.map((i) => (i.text === 'Runner' ? { ...i, decision } : i)) }, now), answer: null };
+  });
+  await d.service.plan(id, (plan) => ({ ...plan!, work: { [runner.id]: [{ ...runner.work[0]!, id: 'left', state: 'starting' as const }] } }));
+  d.service.close();
+  const again = d.restarted();
+  open.splice(open.indexOf(d), 1, again);
+  await again.runs.engine.run();
+  await settle(again);
+  expect(await sent()).toHaveLength(1);
+  expect(await again.runtime.factoryRequests.sentBySession(session)).toHaveLength(1);
+  expect((await rowOf(again, id)).plan!.work[runner.id] ?? []).toEqual([]);
+});
+
 it('has a session troubleshoot a request that failed, told why and where, which finishes its items', async () => {
   const { d, id, sent, back, folder } = await asked();
   // A session of a run starts from what origin has.

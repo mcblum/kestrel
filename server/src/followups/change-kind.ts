@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ToolResult } from '@kestrel/agent-contract';
 import { Refused, type FollowupPlan, type Project } from '@kestrel/agent-contract/core';
-import { asPlanChange, layoutOf, RUN_CHANGE_KIND, trackName, type FollowupRow, type ListChange, type NewItem } from '@kestrel/factories';
+import { asPlanChange, layoutOf, RUN_CHANGE_KIND, trackName, type FollowupRow, type ListChange, type NewItem, itemWords } from '@kestrel/factories';
 import type { Suggestion } from '@kestrel/agent-contract/core';
 import type { Draft, Pressed, PressMeta, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 
@@ -112,7 +112,7 @@ function draftOf(payload: Payload, row: FollowupRow): Draft {
   const kept = { ...payload, change: { ...change } };
   if (change.do === 'add-track') return { title: `Add the track “${change.name}” and start it`, reason: `${items.length} ${items.length === 1 ? 'item' : 'items'} for “${row.title}”`, detail: shown(items), payload: kept, buttons: [{ id: 'accept', label: 'Add and start track', primary: true }] };
   if (change.do === 'add') return { title: 'Add an item and start it', reason: `For “${row.title}”`, detail: shown(items), payload: kept, buttons: [{ id: 'accept', label: 'Add and start', primary: true }] };
-  const text = row.items.find((i) => i.key === change.item)?.text ?? '';
+  const text = itemWords(row, change.item);
   return {
     title: change.delete ? 'Remove an item from the run and delete it' : 'Remove an item from the run', reason: change.delete ? 'It is deleted from the followup too.' : 'It stays on the followup for later.', detail: shown([{ text }]), payload: kept,
     buttons: [{ id: 'accept', label: change.delete ? 'Remove and delete item' : 'Remove from run', primary: true }],

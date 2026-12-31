@@ -5,16 +5,21 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Refused, type Followup } from '@kestrel/agent-contract/core';
-import { withRemoved } from '@kestrel/factories';
+import { hasSubsteps, needsDecision, withRemoved } from '@kestrel/factories';
 import { BadRequest } from '../request-fields.ts';
 import { placeKey, withKeys } from '../shared/account-followups.ts';
 
 type Item = Followup['items'][number];
-/** An item as the editor had it: the current list's own key for it. */
-type Known = { key: string; text: string; depth: number; checked: boolean };
+/** An item as the editor had it: the current list's own key for it. Its details only where the edit is about them, which keeps a long list's edit small. */
+type Known = { key: string; text: string; depth: number; checked: boolean; context?: string; notes?: string };
 type Placed = { key: string; depth: number };
 
+/** An item's details and notes as an edit has them; absent: the editor does not know of them. */
+export type EditedDetails = { context?: string; notes?: string };
+
 export interface SavedEdit {
+  /** Per saved item. */
+  details: readonly EditedDetails[];
   original: unknown;
   edit: Followup;
   /** The editor knows of descriptions; one that does not leaves the description as it is. */
@@ -25,6 +30,7 @@ export interface SavedEdit {
 
 const STALE = 'This followup changed. Reopen the editor to load the latest version.';
 const conflict = (what: string): Refused => new Refused(`${what} Copy your words, then reopen the editor to load the latest version.`);
+const said = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 const object = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
 /** The list the editor opened, each item under the key it has now; null when they cannot be told apart. */
@@ -33,7 +39,7 @@ function opened(raw: unknown, current: Followup): { title: string; description: 
   if (!list || typeof list.title !== 'string' || !Array.isArray(list.items)) return null;
   const items = list.items.map(object);
   if (items.some((i) => !i || typeof i.text !== 'string')) return null;
-  const rows = items.map((i) => ({ key: i!.key, text: i!.text as string, depth: typeof i!.depth === 'number' ? i!.depth : 0, checked: i!.checked === true }));
+  const rows = items.map((i) => ({ key: i!.key, text: i!.text as string, depth: typeof i!.depth === 'number' ? i!.depth : 0, checked: i!.checked === true, ...(i!.context !== undefined ? { context: said(i!.context) } : {}), ...(i!.notes !== undefined ? { notes: said(i!.notes) } : {}) }));
   const description = typeof list.description === 'string' ? list.description : '';
   if (rows.length && rows.every((r) => typeof r.key === 'string') && new Set(rows.map((r) => r.key)).size === rows.length) return { title: list.title, description, items: rows as Known[] };
   // An editor that sends no keys: its places say which item is which only while the outline is the same.
@@ -47,6 +53,10 @@ function merged<T>(was: T, here: T, there: T, clash: () => Refused): T {
   if (there === was) return here;
   throw clash();
 }
+
+/** The same for details an edit may say nothing of. `was` absent: the editor did not say what it had, so it had what is there. */
+const mergedDetail = (was: string | undefined, here: string | undefined, there: string, clash: () => Refused): string =>
+  here === undefined ? there : merged(was ?? there, here, there, clash);
 
 /** The keys that did not move between two orders: the longest run of them both have in the same order. */
 function unmoved(a: readonly string[], b: readonly string[]): Set<string> {
@@ -104,8 +114,8 @@ function orderOf(was: readonly string[], here: readonly Placed[], there: readonl
   return order;
 }
 
-/** The list with the user's edit merged into it; throws what stands in the way. */
-export function mergedEdit(given: Followup, { original, edit, editsDescription, itemOrigins }: SavedEdit): Followup {
+/** The list with the user's edit merged into it; throws what stands in the way. `isStarted`: whether a session has the item. */
+export function mergedEdit(given: Followup, { original, edit, editsDescription, details, itemOrigins }: SavedEdit, isStarted: (item: Item) => boolean = () => false): Followup {
   const current = withKeys(given, placeKey);
   const was = opened(original, current);
   if (!was) throw new Refused(STALE);
@@ -115,40 +125,47 @@ export function mergedEdit(given: Followup, { original, edit, editsDescription, 
   const head = { ...rest, title, ...(description ? { description } : {}) };
   if (!Array.isArray(itemOrigins)) {
     // From before origins were sent: nothing says which item a saved line was, so only an untouched, plain list is replaced.
-    const untouched = isDeepStrictEqual(was.items, current.items.map((i) => ({ key: i.key, text: i.text, depth: i.depth ?? 0, checked: i.checked })));
+    const untouched = isDeepStrictEqual(was.items.map(({ context: _context, notes: _notes, ...item }) => item), current.items.map((i) => ({ key: i.key, text: i.text, depth: i.depth ?? 0, checked: i.checked })));
     if (!untouched || (editsDescription && was.description !== (current.description ?? ''))) throw new Refused(STALE);
-    if (current.items.some((entry) => entry.launchKey || entry.context)) throw new Refused('Reopen the editor to preserve item details.');
+    if (current.items.some((entry) => entry.launchKey || entry.context || entry.notes || entry.decision)) throw new Refused('Reopen the editor to preserve item details.');
     return { ...head, items: edit.items };
   }
   if (itemOrigins.length !== edit.items.length) throw new BadRequest('Expected an origin for each edited item.');
   const used = new Set<number>();
   const lines = edit.items.map((item, i) => {
     const origin: unknown = itemOrigins[i];
-    if (origin === null) return { item, from: null, key: randomUUID() as string };
+    if (origin === null) return { item, from: null, key: randomUUID() as string, wrote: details[i] ?? {} };
     if (typeof origin !== 'number' || !Number.isInteger(origin) || !was.items[origin] || used.has(origin)) throw new BadRequest('Invalid item origin.');
     used.add(origin);
-    return { item, from: was.items[origin]!, key: was.items[origin]!.key };
+    return { item, from: was.items[origin]!, key: was.items[origin]!.key, wrote: details[i] ?? {} };
   });
   const now = new Map(current.items.map((item) => [item.key!, item]));
-  const changedWords = (key: string, from: Known): boolean => now.get(key)!.text !== from.text || (now.get(key)!.depth ?? 0) !== from.depth;
+  // A workflow's evidence changes by itself; the rest of an item is somebody's words.
+  const changedWords = (key: string, from: Known): boolean => {
+    const there = now.get(key)!;
+    return there.text !== from.text || (there.depth ?? 0) !== from.depth || (from.notes ?? said(there.notes)) !== said(there.notes) || (!there.source && (from.context ?? said(there.context)) !== said(there.context));
+  };
   // Taken out on one side: it goes, unless the other side changed what it says or where it stands.
   const removed = was.items.filter((from, i) => !used.has(i) && now.has(from.key));
   for (const from of removed) if (changedWords(from.key, from)) throw conflict(`“${now.get(from.key)!.text}”, which you removed, was changed while you were editing.`);
-  const kept = lines.filter(({ item, from, key }) => {
+  const kept = lines.filter(({ item, from, key, wrote }) => {
     if (!from || now.has(key)) return true;
-    if (item.text !== from.text || (item.depth ?? 0) !== from.depth || item.checked !== from.checked) throw conflict(`“${from.text}”, which you changed, was taken out while you were editing.`);
+    if (item.text !== from.text || (item.depth ?? 0) !== from.depth || item.checked !== from.checked || (wrote.notes ?? from.notes) !== from.notes || (wrote.context ?? from.context) !== from.context) throw conflict(`“${from.text}”, which you changed, was taken out while you were editing.`);
     return false;
   });
-  const made = new Map<string, Item>(kept.map(({ item, from, key }) => {
+  const made = new Map<string, Item>(kept.map(({ item, from, key, wrote }) => {
     if (!from) return [key, { ...item, key, ...(current.runSessionId ? { launchKey: randomUUID() } : {}) }];
     const there = now.get(key)!;
     const text = merged(from.text, item.text, there.text, () => conflict(`“${there.text}” was reworded while you were editing it.`));
     const depth = merged(from.depth, item.depth ?? 0, there.depth ?? 0, () => conflict(`“${there.text}” was moved to another place while you were editing.`));
+    // What a workflow wrote is only its own to change, so there the user has notes.
+    const context = there.source ? said(there.context) : mergedDetail(from.context, wrote.context, said(there.context), () => conflict(`The details of “${there.text}” were changed while you were editing them.`));
+    const notes = mergedDetail(from.notes, wrote.notes, said(there.notes), () => conflict(`Your notes on “${there.text}” were changed while you were editing them.`));
     // A check has two states, so where both sides changed it they agree.
     const checked = item.checked === from.checked ? there.checked : item.checked;
-    const { depth: _depth, source, agentCompletion, ...own } = there;
+    const { depth: _depth, context: _context, notes: _notes, source, agentCompletion, ...own } = there;
     return [key, {
-      ...own, text, checked, ...(depth ? { depth } : {}),
+      ...own, text, checked, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(notes ? { notes } : {}),
       ...(source ? { source: text === there.text ? source : { ...source, edited: true as const } } : {}),
       ...(agentCompletion ? { agentCompletion: checked === there.checked ? agentCompletion : { ...agentCompletion, undone: true } } : {}),
     }];
@@ -159,6 +176,14 @@ export function mergedEdit(given: Followup, { original, edit, editsDescription, 
   const order = orderOf(was.items.map((i) => i.key), here, there, new Set(removed.map((i) => i.key)), (key) => itemOf(key).text);
   const items = order.map(itemOf);
   checkHeadings(items, parentsOf(here), parentsOf(there));
+  // Checked here, by what the list is now: the editor may have been open since before the question was asked, or answered.
+  const list = { ...head, items };
+  for (const [index, item] of items.entries()) {
+    if (!item.decision) continue;
+    if (hasSubsteps(list, index)) throw new Refused(`“${item.text}” asks for a decision, so no item can be under it.`);
+    const was = now.get(item.key!);
+    if (item.checked && was && !was.checked && needsDecision({ ...item, checked: false }, isStarted(was))) throw new Refused(`Choose an option for “${item.text}” before you check it off.`);
+  }
   const source = current.source && withRemoved(current.source, removed.map(({ key }) => now.get(key)!));
   return { ...head, ...(source ? { source } : {}), items };
 }

@@ -32,7 +32,7 @@ import type { FiledBefore } from '@kestrel/imported-sessions';
 import { archiveSessions, restoreArchivedIds, pruneArchived, sessionHidden, setArchived, type ArchiveKind } from './shared/archive.ts';
 import { ARCHIVE_AGREED_MAX, archivedValue, archivedWithOf, archivedField, tooManyAgreed } from '@kestrel/agent-contract/sidebar';
 import { withArchiveRefusals } from '@kestrel/agent-contract/sidebar';
-import { fileRefusal } from '@kestrel/agent-contract/sessions';
+import { aboutReplyOf, fileRefusal, ownedByFollowup } from '@kestrel/agent-contract/sessions';
 import { defaultFolder } from '@kestrel/agent-contract/projects';
 import type { ProjectSetup } from '@kestrel/agent-contract/connect';
 import { randomUUID } from 'node:crypto';
@@ -825,7 +825,7 @@ export class Workspace {
   async deleteSession(id: string): Promise<void> {
     const unpinned = await this.db.transaction(async (tx) => {
       // Its sidebars go with it: they are about its conversation and drawn only beside it (shared/asides.ts).
-      for (const aside of (await tx.listSessions()).filter((s) => s.aside?.sessionId === id)) await tx.deleteSession(aside.id);
+      for (const aside of (await tx.listSessions()).filter((s) => s.aside && (s.aside.sessionId === id || aboutReplyOf(s.aside, id)))) await tx.deleteSession(aside.id);
       if (!(await tx.deleteSession(id))) throw new Refused('No such session.');
       await settings.unarchive(tx, 'session', id);
       return this.takePinsOff(tx, [{ kind: 'session', id }]);
@@ -1805,7 +1805,7 @@ export class Workspace {
    */
   async addAside(fromId: string, aside: NewSession & { aside: NonNullable<NewSession['aside']> }, detail: StoredDetail): Promise<Session> {
     const created = await this.db.transaction(async (tx) => {
-      if (!(await tx.getSession(fromId))) throw new Refused(`No such session: ${fromId}`);
+      if (!ownedByFollowup(aside.aside) && !(await tx.getSession(fromId))) throw new Refused(`No such session: ${fromId}`);
       // Its place in the order this computer makes sidebars (AsideOf.order), counted in the same write.
       const order = (Number(await tx.getSetting(ASIDE_ORDER_KEY)) || 0) + 1;
       await tx.putSetting(ASIDE_ORDER_KEY, String(order));

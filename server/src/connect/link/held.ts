@@ -26,7 +26,7 @@ import type { Attachment } from '@kestrel/agent-contract/sessions';
 import { sniffImage } from '../../attachments/naming.ts';
 import type { ConnectHeld } from '@kestrel/agent-contract/connect';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
-import { awaitsContinuing, sendOrder } from '@kestrel/agent-contract/sessions';
+import { awaitsContinuing, ownedByFollowup, sendOrder } from '@kestrel/agent-contract/sessions';
 import { lacksCardKinds, namesOthers, openCardsOf, recoverFindingRelays } from '@kestrel/agent-contract/sessions';
 import { asOpenCards, HEAD_MARKS_MAX, headKindOf, heldImportOf, headLabel, HEADS_LIST } from '@kestrel/agent-contract/computers';
 import { headLinkOf, headWorkstreamOf, hiddenParentOf, namedElsewhere } from '@kestrel/agent-contract/delegation';
@@ -240,6 +240,8 @@ const heldWanted = (state: WorkspaceState, keptOff: ReadonlySet<string>): Sessio
   const parents = new Map(state.sessions.filter((s) => !s.aside && shown(s)).map((s) => [s.id, s]));
   return state.sessions.flatMap((s) => {
     if (!s.aside) return parents.has(s.id) ? [s] : [];
+    // One about a saved followup has no parent session: it is held by its own project, with the followup named as its host.
+    if (ownedByFollowup(s.aside)) return s.aside.stays || !shown(s) ? [] : [{ ...s, hostId: s.aside.sessionId }];
     const parent = parents.get(s.aside.sessionId);
     return parent ? [inParentsProject(s, parent)] : [];
   });

@@ -16,7 +16,8 @@ import { PageHeader, PageHeaderTab } from '../../pages/PageHeader.tsx';
 import { actionClick, openSession, openView } from '../../route.ts';
 import { useOtherComputers } from '../../startComputers.ts';
 import { useApp } from '../../store.ts';
-import { checkItem } from '../actions.ts';
+import { checkItem, pinFollowup } from '../actions.ts';
+import { focusDecision } from '../Decision.tsx';
 import { useRemembered } from '../../factories/remembered.ts';
 import { toasts } from '../../toasts.ts';
 import { AddWork, draftOf, type Draft } from './AddWork.tsx';
@@ -85,16 +86,19 @@ function Review({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (
 const pairs = (conflicts: readonly PlanConflict[]): [string, string][] => conflicts.map((c) => [c.before.key, c.after.key]);
 
 /** What is in the way of the chosen work, and the ways out of it. `nowhere`: steps none of their computers could ever do. */
-function Conflicts({ conflicts, nowhere, view, settle }: { conflicts: readonly PlanConflict[]; nowhere: readonly LaidBox[]; view: PlanView; settle: (box: string) => void }) {
+function Conflicts({ conflicts, nowhere, view, settle, choose }: { conflicts: readonly PlanConflict[]; nowhere: readonly LaidBox[]; view: PlanView; settle: (box: string) => void; choose: (item: string) => void }) {
   if (!conflicts.length && !nowhere.length) return null;
   const orders = conflicts.filter((c) => c.kind === 'order').length;
-  const title = !conflicts.length ? 'Some work has no computer to run on' : nowhere.length ? 'Some of this cannot work' : orders === conflicts.length ? 'This order cannot work' : orders ? 'Some of this cannot work' : 'Something selected waits for work that is not selected';
+  // One that waits for a decision outside the run cannot be put right here: it is answered and added, or started without.
+  const fixable = conflicts.filter((c) => c.kind !== 'decision');
+  const title = !conflicts.length ? 'Some work has no computer to run on' : nowhere.length ? 'Some of this cannot work' : orders === conflicts.length ? 'This order cannot work' : orders ? 'Some of this cannot work' : fixable.length < conflicts.length ? 'Something selected waits for a decision' : 'Something selected waits for work that is not selected';
   return <section className="plan-conflicts" role="alert">
     <strong>{title}</strong>
     <ul>{conflicts.map((c) => <li key={`${c.before.key}\n${c.after.key}`}>
       <span>#{c.after.number} {conflictText(c)}{c.why && <small>{c.why}</small>}</span>
       {conflicts.length > 1 && <span className="plan-panel-actions">
-        <button type="button" className="secondary-button small" disabled={view.busy} onClick={() => void view.act({ do: 'fix', pairs: pairs([c]) })}>{c.kind === 'order' ? 'Fix order' : `Select #${c.before.number}`}</button>
+        {c.kind === 'decision' ? <button type="button" className="secondary-button small" onClick={() => choose(c.before.key)}>Show #{c.before.number}</button>
+          : <button type="button" className="secondary-button small" disabled={view.busy} onClick={() => void view.act({ do: 'fix', pairs: pairs([c]) })}>{c.kind === 'order' ? 'Fix order' : `Select #${c.before.number}`}</button>}
         <button type="button" className="secondary-button small" disabled={view.busy} onClick={() => void view.act({ do: 'anyway', pairs: pairs([c]) })}>Run anyway</button>
       </span>}
     </li>)}{nowhere.map((box) => <li key={box.id}>
@@ -103,7 +107,8 @@ function Conflicts({ conflicts, nowhere, view, settle }: { conflicts: readonly P
     </li>)}</ul>
     {conflicts.length > 0 && <div className="plan-panel-actions">
       {view.undo && <button type="button" className="secondary-button small" disabled={view.busy} onClick={view.undo.run}>Undo</button>}
-      <button type="button" className="secondary-button small" disabled={view.busy} onClick={() => void view.act({ do: 'fix', pairs: pairs(conflicts) })}>{orders === conflicts.length ? 'Fix order' : orders ? 'Fix all' : conflicts.length === 1 ? `Select #${conflicts[0]!.before.number}` : 'Select them'}</button>
+      {fixable.length > 0 ? <button type="button" className="secondary-button small" disabled={view.busy} onClick={() => void view.act({ do: 'fix', pairs: pairs(fixable) })}>{orders === fixable.length ? 'Fix order' : orders ? 'Fix all' : fixable.length === 1 ? `Select #${fixable[0]!.before.number}` : 'Select them'}</button>
+        : conflicts.length === 1 && <button type="button" className="secondary-button small" onClick={() => choose(conflicts[0]!.before.key)}>Show #{conflicts[0]!.before.number}</button>}
       <button type="button" className="secondary-button small" disabled={view.busy} onClick={() => void view.act({ do: 'anyway', pairs: pairs(conflicts) })}>{conflicts.length > 1 ? 'Run all anyway' : 'Run anyway'}</button>
     </div>}
   </section>;
@@ -151,16 +156,17 @@ function RunsOn({ view, here, computers }: { view: PlanView; here: boolean; comp
   </div>;
 }
 
-const OUTSIDE: Record<OutsideItem['why'], string> = { done: 'Complete', later: 'For later', session: 'Existing session' };
+const OUTSIDE: Record<OutsideItem['why'], string> = { done: 'Complete', later: 'For later', session: 'Existing session', decision: 'Needs a decision' };
 
-function Outside({ view, addBack }: { view: PlanView; /** Puts an item left for later in the run again, where its work can be added to. */ addBack: ((item: OutsideItem) => void) | null }) {
+function Outside({ view, running, choose, addBack }: { view: PlanView; running: boolean; /** Shows a question where it is answered. */ choose: (item: string) => void; /** Puts an item left for later in the run again: before it runs, only a question answered since the plan was made. */ addBack: (item: OutsideItem) => void }) {
   const { outside } = view.layout;
   const from = useStartedFrom();
   if (!outside.length) return null;
   return <footer className="plan-outside"><strong>Outside this run</strong>
     {outside.map((o) => <span key={o.key} className="plan-todo"><span className="plan-number">#{o.number}</span>{o.text} · {OUTSIDE[o.why]}{' '}
       {o.session !== undefined && <StartedLinks started={startedBySession(o.session, from)} />}
-      {addBack && o.why === 'later' && <button type="button" className="link-button" disabled={view.busy} aria-label={`Add #${o.number} ${o.text} to this run`} onClick={() => addBack(o)}>Add to run</button>}</span>)}
+      {o.why === 'decision' && <button type="button" className="link-button" aria-label={`Choose an option for #${o.number} ${o.text}`} onClick={() => choose(o.key)}>Choose</button>}
+      {addBack && o.why === 'later' && (running || view.plan?.chose?.[o.key] !== undefined || view.row.items.some((i) => i.key === o.key && i.decision)) && <button type="button" className="link-button" disabled={view.busy} aria-label={`Add #${o.number} ${o.text} to this run`} onClick={() => addBack(o)}>Add to run</button>}</span>)}
   </footer>;
 }
 
@@ -239,6 +245,8 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     const track = layout.tracks.at(-1)?.id ?? ANOTHER_TRACK;
     if (await act({ do: 'move', item: item.key, to: { track } })) setChanging(true);
   };
+  /** The list beside this page, at the question. */
+  const choose = (item: string) => void pinFollowup(row.id).then(() => focusDecision(item));
   // A step this page was opened at: from the session that does it.
   useEffect(() => {
     const go = () => {
@@ -292,7 +300,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     {!editing && draft && <AddWork draft={draft} set={setDraft} tracks={layout.tracks} computers={computers} talk={talk}
       addStep={(step) => { setDraft(null); void view.addStep(step).then(settle(draft)); }} addTrack={(track) => { setDraft(null); void view.addTrack(track).then(settle(draft)); }} />}
     {editing && runs}
-    {editing && <Conflicts conflicts={conflicts} nowhere={nowhere} view={view} settle={setSettings} />}
+    {editing && <Conflicts conflicts={conflicts} nowhere={nowhere} view={view} settle={setSettings} choose={choose} />}
     {editing && visible.length > 0 && <ListingControls label="Select all items" selection={{ visible, picked: new Set(selected), selected, toggle, selectShown: pick }}>
       <span className="plan-hint" title="Drag a grip to move work, or use the arrow keys on it.">{running ? 'Drag a grip to move work, or use the arrow keys on it.' : planCounts(layout, policy)}</span>
       <ListingActionButton label={starting ? 'Starting…' : startLabel(policy, terms, running)} disabled={starting || !chosen.length || conflicts.length > 0 || nowhere.length > 0} onClick={() => void start()} />
@@ -301,7 +309,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
       focusYours={focusYours} markDone={markDone} adding={adding} stopAdding={() => setAdding(false)} termsOf={termsOf}
       stands={stands} addTo={(track) => setDraft(draftFor(track))} remove={(item, place) => setRemoving({ item, place })} />
     {!editing && runs}
-    <Outside view={view} addBack={running ? addBack : null} />
+    <Outside view={view} running={running} choose={choose} addBack={addBack} />
     {removing && <RemoveItem item={removing.item} place={removing.place} close={() => setRemoving(null)} remove={(deletes) => view.remove(removing.item, deletes)} />}
   </>);
 }

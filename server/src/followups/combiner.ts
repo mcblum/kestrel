@@ -14,7 +14,7 @@ import type { Machine } from '@kestrel/agent-contract/computers';
 import { unknownThere } from '@kestrel/agent-contract/connect';
 import { startMayHaveHappened } from '@kestrel/agent-contract/delegation';
 import { defaultFolder, holdsKey } from '@kestrel/agent-contract/projects';
-import { boxesOf, hasStepsToStart, isSameWork, combinedBody, combinedTitle, combinePrompt, combineStand, combiningNow, inScope, isComplete, layoutOf, policyInForce, standingCombines, unaskedWork, workToCombine, type CombineScope, type DoneWork, type FollowupRow, type ItemAccount, type UnaskedWork } from '@kestrel/factories';
+import { boxesOf, hasStepsToStart, isSameWork, combinedBody, combinedTitle, combinePrompt, combineStand, combiningNow, inScope, isComplete, layoutOf, policyInForce, standingCombines, unaskedWork, workToCombine, type CombineScope, type DoneWork, type FollowupRow, type ItemAccount, type UnaskedWork, itemWords } from '@kestrel/factories';
 import { Runner } from '../background/runner.ts';
 import { git } from '../repository/git-run.ts';
 import { isAncestor } from '../git.ts';
@@ -376,7 +376,7 @@ export class RunCombiner {
     if (folderThere) this.startedIn.set(combine.id, folderThere);
     if ((await this.workspace.elsewhere()).children.some((c) => c.childId === combine.id)) await this.workspace.dropChildElsewhere(combine.id);
     const { agent, picked } = await this.runs.engine.builder(project, machine?.id ?? null);
-    const text = (key: string): string => row.items.find((i) => i.key === key)?.text ?? key;
+    const text = (key: string): string => itemWords(row, key);
     await this.runtime.delegation.startPlanned(row.runSessionId!, {
       id: combine.id, title: `Combine the work in ${project.name}`.slice(0, 60), brief: combinePrompt(row, combine, text), project, machine, agent, picked, ...(folder ? { folder } : {}), ...(folderThere ? { folderThere } : {}), fromBase: true,
       linked: async () => undefined,

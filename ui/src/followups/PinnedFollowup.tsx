@@ -49,7 +49,7 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
     <section ref={body} className="fu-railbody">
       <h2 className="rc-title"><FollowupPicker current={row} /></h2>
       <FollowupProgress followup={row} row={row} />
-      <FollowupItems followup={row} where={row} className="fu-items fu-pin-items"
+      <FollowupItems followup={row} where={row} host="column" className="fu-items fu-pin-items"
         menu={actionsOf}
         trailing={(text, menu) => <ItemMenu text={text} menu={menu} />} />
     </section>

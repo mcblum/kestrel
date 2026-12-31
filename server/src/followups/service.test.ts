@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { memoryPersistence } from '../persistence/memory.ts';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { followupForMoment, followupId, followupsView, itemPrompt, type FollowupEntry } from '@kestrel/factories';
-import { FollowupsService, type FollowupSaved } from './service.ts';
+import { LIST_IS_FULL, FollowupsService, type FollowupSaved } from './service.ts';
 import { FollowupBook } from './book.ts';
 import { followupsRoute } from './routes.ts';
 import { followupTools } from './agent-tools.ts';
@@ -282,6 +282,23 @@ describe('FollowupsService', () => {
     await expect(service.patch({ id }, { addItem: ' ' }, false)).rejects.toThrow('Each item needs');
     await service.patch({ id }, { followupArchived: true }, false);
     await expect(service.patch({ id }, { addItem: 'Third' }, false)).rejects.toThrow('Restore this followup');
+  });
+
+  it('adds an item with details, and refuses details too long or a list too large to share, keeping what is there', async () => {
+    const { service, save, deps } = setup();
+    await save({ sessionId: 's1', turn: 'turn', replyId: 'r1', followup: merge });
+    const id = followupId('s1', 'turn');
+    const items = async () => (await new FollowupsService(deps).view()).rows.find((r) => r.id === id)!.items;
+    await service.patch({ id }, { addItem: { text: ' Compare ', context: ' Two\nlines ' } }, false);
+    expect((await items()).at(-1)).toMatchObject({ text: 'Compare', context: 'Two\nlines' });
+    await expect(service.patch({ id }, { addItem: { text: 'Compare', context: 'x'.repeat(1_001) } }, false)).rejects.toThrow('up to 1000');
+    let refused = '';
+    for (let n = 0; n < 120 && !refused; n++) await service.patch({ id }, { addItem: { text: `Item ${n}`, context: '"'.repeat(1_000) } }, false).catch((e: Error) => { refused = e.message; });
+    expect(refused).toBe(LIST_IS_FULL);
+    const kept = await items();
+    // It can still be checked off, and a shorter item fits.
+    await service.patch({ id }, { item: 0, checked: true }, false);
+    expect((await items()).length).toBe(kept.length);
   });
 
   it('keeps launch links and context on the same item across an edit and reload', async () => {

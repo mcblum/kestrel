@@ -15,7 +15,7 @@ function changeRow(id: string, change: (row: FollowupRow) => FollowupRow): void 
   if (view) applyFollowups({ ...view, rows: view.rows.map((row) => row.id === id ? change(row) : row) });
 }
 
-const endpoint = (sessionId: string | null, turn: string) => sessionId === null ? `/api/followups/${encodeURIComponent(turn)}` : `/api/sessions/${encodeURIComponent(sessionId)}/followup/${encodeURIComponent(turn)}`;
+export const followupEndpoint = (sessionId: string | null, turn: string) => sessionId === null ? `/api/followups/${encodeURIComponent(turn)}` : `/api/sessions/${encodeURIComponent(sessionId)}/followup/${encodeURIComponent(turn)}`;
 
 /** Asks one thing of a followup's plan, and holds the plan as it is afterwards. Throws why it was refused. */
 export async function askPlan(id: string, change: PlanAsk): Promise<FollowupPlan | null> {
@@ -30,7 +30,7 @@ export async function checkItem(where: { sessionId: string | null; turn: string;
   const before = held()?.rows.find((row) => row.id === where.id);
   changeRow(where.id, (row) => ({ ...row, items: row.items.map((entry, i) => i === item ? { ...entry, checked } : entry) }));
   try {
-    await call(endpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]), ...(expectSession ? { expectSession } : {}) }) });
+    await call(followupEndpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]), ...(expectSession ? { expectSession } : {}) }) });
     return true;
   } catch (error) {
     if (before) changeRow(where.id, row => ({ ...row, items: row.items.map((entry, i) =>
@@ -63,17 +63,33 @@ export async function archiveFollowup(row: Pick<FollowupRow, 'id' | 'title'>, ar
   }
 }
 
+type Details = Pick<Followup['items'][number], 'context' | 'notes'>;
+/** Of an item's details, those the user wrote anew. */
+function changedDetails(was: Details | undefined, now: Details): Details {
+  const differs = (part: keyof Details) => (now[part] ?? '') !== (was?.[part] ?? '');
+  return { ...(differs('context') ? { context: now.context ?? '' } : {}), ...(differs('notes') ? { notes: now.notes ?? '' } : {}) };
+}
+
 /** `projectId`: the project chosen for a followup written by hand, only when it was changed; one from a reply has its session's. */
-export async function editFollowup(sessionId: string | null, turn: string, original: Followup, edit: Followup, itemOrigins: (number | null)[], projectId?: string | null): Promise<void> {
-  await call(endpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit, itemOrigins, ...(projectId === undefined ? {} : { projectId }) }) });
+export async function editFollowup(sessionId: string | null, turn: string, row: Followup, edited: Followup, itemOrigins: (number | null)[], projectId?: string | null): Promise<void> {
+  // Details travel only with the items this edit is about (changed or removed), or a long list would not fit one request.
+  const edit = { ...edited, items: edited.items.map((item, n) => ({ text: item.text, depth: item.depth, checked: item.checked, ...changedDetails(itemOrigins[n] == null ? undefined : row.items[itemOrigins[n]], item) })) };
+  const isAbout = (place: number): boolean => {
+    const at = itemOrigins.indexOf(place);
+    return at < 0 || 'context' in edit.items[at]! || 'notes' in edit.items[at]!;
+  };
+  const original = { title: row.title, description: row.description, items: row.items.map((item, place) => ({
+    ...(item.key ? { key: item.key } : {}), text: item.text, depth: item.depth, checked: item.checked, ...(isAbout(place) ? { context: item.context ?? '', notes: item.notes ?? '' } : {}),
+  })) };
+  await call(followupEndpoint(sessionId, turn), { method: 'PATCH', body: JSON.stringify({ original, edit, itemOrigins, ...(projectId === undefined ? {} : { projectId }) }) });
 }
 
 /** The last addition to each followup, which the next one waits for: requests sent at once may arrive in any order. */
 const adding = new Map<string, Promise<void>>();
 
 /** Add an item at the end of a list as it is then, after those added before it. Throws why it was refused. */
-export async function addItem(row: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'>, text: string): Promise<void> {
-  const add = () => call<void>(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ addItem: text }) });
+export async function addItem(row: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'>, text: string, details = ''): Promise<void> {
+  const add = () => call<void>(followupEndpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ addItem: details ? { text, context: details } : text }) });
   // One that was refused is told where it was added; those after it still go.
   const added = (adding.get(row.id) ?? Promise.resolve()).then(add, add);
   adding.set(row.id, added);
@@ -86,7 +102,7 @@ export async function addItem(row: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'
 
 /** Make a followup from a finished reply; null when the reply has none. */
 export async function createFollowup(sessionId: string, turn: string): Promise<Followup | null> {
-  return (await call<{ followup: Followup | null }>(endpoint(sessionId, turn), { method: 'POST', body: '{}' })).followup;
+  return (await call<{ followup: Followup | null }>(followupEndpoint(sessionId, turn), { method: 'POST', body: '{}' })).followup;
 }
 
 /** Pin a followup beside every page, or (null) close the pinned one, which unpins it. */
@@ -118,7 +134,7 @@ const tellsRun = (row: FollowupRow): boolean => row.plan !== undefined || !row.r
 export async function registerItemLaunch(row: FollowupRow, item: number, launchKey: string, attempt: string): Promise<void> {
   const entry = row.items[item];
   if (entry?.key && tellsRun(row)) await askPlan(row.id, { do: 'hold', item: entry.key, attempt });
-  await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({
+  await call(followupEndpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({
     item, launchKey, expectSession: entry?.launchedSessionId ?? null, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
   }) });
 }
@@ -131,7 +147,7 @@ export async function releaseItemLaunch(row: FollowupRow, item: number, attempt:
 
 export async function linkItemLaunch(row: FollowupRow, launchKey: string, id: string, expectSession: string | null, attempt: string): Promise<void> {
   try {
-    await call(endpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id, expectSession, launchAttempt: attempt }) });
+    await call(followupEndpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({ launchKey, launchedSessionId: id, expectSession, launchAttempt: attempt }) });
   } catch (error) {
     reportRefusal(`Session started, but its followup link could not be saved. ${messageFor(error)}`);
   }

@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Followup } from '@kestrel/agent-contract/core';
 import { asPlanAsk } from './followup-plan-asks.ts';
-import { planFromProposal, type PlanProposal } from './followup-plan-proposal.ts';
+import { planFromProposal, reviewContext, type PlanProposal } from './followup-plan-proposal.ts';
 import { boxesOf, boxesToStart, layoutOf, NEW_TRACK, planItems, trackName, type PlanFacts } from './followup-plan.ts';
+import { boxPrompt, boxRequest } from './followup-plan-brief.ts';
+import { NOTES_ARE_THE_USERS, type FollowupRow } from './followups.ts';
 import { changeRun, removalOf, type RunChange, type RunState } from './followup-run-changes.ts';
 
 const NOW = 1_800_000_000_000;
@@ -27,6 +29,33 @@ const begun = (s: RunState, key: string): RunState => {
 };
 const checked = (s: RunState, key: string): RunState => ({ ...s, list: { ...s.list, items: s.list.items.map((i) => (i.key === key ? { ...i, checked: true } : i)) } });
 const NEW = 'new-item-1';
+
+describe('the user’s notes on an item of a run', () => {
+  const noted = (): RunState => { const s = small(); return { ...s, list: { ...s.list, items: s.list.items.map((i) => (i.key === 'a' ? { ...i, context: 'Evidence', notes: 'Leave it', source: { id: 'a', state: 'open', at: 1 } } : i)) } }; };
+  const row = (s: RunState) => ({ ...s.list, id: 'f', turn: 't', at: 0, sessionId: null, sessionTitle: '', projectId: 'p1', archived: false, replyId: null }) as FollowupRow;
+
+  it('go to whoever does the work and to the review, apart from the evidence', () => {
+    const s = noted();
+    const items = planItems(layout(s)).filter((i) => i.key !== 'c');
+    const box = { name: 'Part' };
+    const one = boxPrompt(row(s), box, items.slice(0, 1), { earlier: [], before: null });
+    expect(one).toContain('Evidence');
+    expect(one).toMatch(/own notes on this item: "Leave it"/);
+    const both = boxPrompt(row(s), box, items, { earlier: [], before: null });
+    expect(both).toContain('"context":"Evidence","notes":"Leave it"');
+    expect(both).toContain(NOTES_ARE_THE_USERS);
+    expect(boxRequest(row(s), box, items)).toMatch(/Evidence\n {2}The user’s own notes on this item: Leave it/);
+    expect(reviewContext(s.list, places, facts.sessionOf, '2026-12-31', { text: '', from: 'built-in' })).toContain('"notes":"Leave it"');
+  });
+
+  it('are there again when a deleted item is put back', () => {
+    const s = noted();
+    const undo = removalOf(s.plan, s.list, 'a', true);
+    const ask = asPlanAsk(JSON.parse(JSON.stringify(undo))) as RunChange;
+    const back = change(change(s, { do: 'remove', item: 'a', delete: true }), ask);
+    expect(back.list.items.find((i) => i.key === 'a')).toMatchObject({ context: 'Evidence', notes: 'Leave it' });
+  });
+});
 
 describe('adding an item during a run', () => {
   it('gives it a step of its own after what has started, which waits for the user', () => {

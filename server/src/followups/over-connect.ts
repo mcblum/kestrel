@@ -69,6 +69,9 @@ export async function checkFollowupShown(deps: FollowupsOverConnectDeps, id: str
 /** Refuses an edited checklist whose words have a key shape: saved, it would leave the account and the phone at once. */
 export function checkEditTravels(edit: Record<string, unknown>): void {
   const words = (value: unknown): string => (typeof value === 'string' ? value : '');
-  const items = (Array.isArray(edit.items) ? edit.items : []).map((item: unknown) => ({ text: words((item as { text?: unknown } | null)?.text), checked: false }));
+  const items = (Array.isArray(edit.items) ? edit.items : []).map((item: unknown) => {
+    const { text, context, notes } = (item ?? {}) as Record<string, unknown>;
+    return { text: words(text), context: words(context), notes: words(notes), checked: false };
+  });
   if (holdsAKey({ title: words(edit.title), description: words(edit.description), items })) throw new Refused(FOLLOWUP_EDIT_HOLDS_KEY);
 }

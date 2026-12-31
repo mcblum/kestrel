@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { ArtifactStore } from './artifacts/store.ts';
 import { ArtifactUpkeep } from './artifacts/upkeep.ts';
 import { dropCopies, savedCopiesOf, uncommittedInWorktree, type Uncommitted } from './artifacts/copies.ts';
@@ -859,7 +860,7 @@ export class SessionRuntime implements McpSessions {
           await this.updateFollowup(session, turn, current => {
             if (!current) return proposed;
             if (current.title === proposed.title && current.items.length === proposed.items.length &&
-                current.items.every((item, i) => item.text === proposed.items[i]?.text && (item.depth ?? 0) === (proposed.items[i]?.depth ?? 0))) return current;
+                current.items.every((item, i) => item.text === proposed.items[i]?.text && (item.depth ?? 0) === (proposed.items[i]?.depth ?? 0) && isDeepStrictEqual(item.decision, proposed.items[i]?.decision))) return current;
             throw new Refused('This turn already has a different saved checklist.');
           });
         }),

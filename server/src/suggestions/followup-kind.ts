@@ -28,7 +28,7 @@ export function followupKind(save: (session: Session, turn: string, checklist: F
       if (starter.followup || ctx.messages.some(m => m.suggestion?.kind === 'followup' && m.suggestion.payload.turn === turn)) {
         return { type: 'skip', text: 'This turn already has a followup or suggestion.' };
       }
-      return { type: 'show', draft: { title, payload: { turn, description, items: items.map(({ text, depth, context }) => depth || context ? { text, depth: depth ?? 0, ...(context ? { context } : {}) } : text) },
+      return { type: 'show', draft: { title, payload: { turn, description, items: items.map(({ text, depth, context, decision }) => depth || context || decision ? { text, depth: depth ?? 0, ...(context ? { context } : {}), ...(decision ? { decision } : {}) } : text) },
         buttons: [{ id: 'save', label: 'Create followup', primary: true }, { id: 'dismiss', label: 'Not now' }] } };
     },
     async press(ctx, suggestion, button) {

@@ -16,7 +16,7 @@ import { notCarriedRefusal, refusedThere, unreachableRefusal, type Machine } fro
 import { tooLargeToBring } from '../shared/remote-carry.ts';
 import { Refused } from '@kestrel/agent-contract/core';
 import type { ElsewherePlacement } from '../arrange-elsewhere.ts';
-import { asideTitle, sanitizeAside } from '@kestrel/agent-contract/sessions';
+import { asideTitle, ownedByFollowup, sanitizeAside } from '@kestrel/agent-contract/sessions';
 import { isSelectableAgent } from '@kestrel/agent-contract/core';
 import type { AccountHead } from '@kestrel/agent-contract/computers';
 import { FOLLOWUP_TIMEOUT_MS } from '../followups/ask-time.ts';
@@ -390,7 +390,9 @@ export async function remoteActionRoute(parts: readonly string[], method: string
 export function asideHeadFrom(parent: AccountHead, made: Body, now: number): AccountHead | null {
   const aside = sanitizeAside(made.aside);
   const id = typeof made.id === 'string' && made.id ? made.id : null;
-  if (!id || !aside || aside.sessionId !== parent.id || !isSelectableAgent(made.agent)) return null;
+  // Made again from a followup's own sidebar: it stands where that one stood.
+  const owner = parent.aside && ownedByFollowup(parent.aside) ? parent.aside.sessionId : parent.id;
+  if (!id || !aside || aside.sessionId !== owner || !isSelectableAgent(made.agent)) return null;
   const { link: _link, workstream: _workstream, openCards: _cards, pendingInputIds: _inputs, lastReply: _reply, requestRef: _ref, marks: _marks, settings: _settings, review: _review, archived: _archived, archivedWith: _with, archivedWithContainer: _container, stopped: _stopped, completedAt: _completed, jobRun: _run, ranBy: _ranBy, scheduledWorkspace: _scheduled, guide: _guide, ...place } = parent;
   const createdAt = typeof made.createdAt === 'number' ? made.createdAt : now;
   return {
@@ -400,7 +402,7 @@ export function asideHeadFrom(parent: AccountHead, made: Body, now: number): Acc
     agent: made.agent,
     state: 'done',
     note: '',
-    hostId: parent.id,
+    hostId: owner,
     aside,
     filing: 'hidden',
     request: null,

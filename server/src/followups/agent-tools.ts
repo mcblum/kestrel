@@ -4,7 +4,7 @@
 // Followups tab names the session and offers Undo), through the one write every check goes through (service.patch).
 // It archives a followup it offered at any time, and the one it was started from once nothing on it is open,
 // unless that list is run by a plan: archiving would end the run before its finished work was brought together.
-import { orchestrates, trackOf, type FollowupRow } from '@kestrel/factories';
+import { orchestrates, trackOf, type FollowupRow, decisionLines, lacksOptions, needsDecision, OPTIONS_MISSING, notesOf, REPORTED_ITEM_WORDS, USER_NOTES_WORDS } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import type { ToolResult } from '@kestrel/agent-contract';
@@ -43,13 +43,31 @@ export function ownFollowups(rows: readonly FollowupRow[], sessionId: string): F
 export const readableFollowups = (rows: readonly FollowupRow[], sessionId: string): FollowupRow[] =>
   [...ownFollowups(rows, sessionId), ...rows.filter((row) => orchestrates(row, sessionId) && !offered(row, sessionId) && !startedFrom(row, sessionId))];
 
+/** What a question asks and what the user chose, under its line. */
+function askedLines(item: Item): string[] {
+  if (!item.decision) return [];
+  const pad = '  '.repeat((item.depth ?? 0) + 2);
+  const started = item.launchedSessionId !== undefined;
+  const state = needsDecision(item, started) ? 'A question only the user answers, in the followup. Do not choose for them and do not start its work. Its options:' : 'The user’s decision:';
+  return [...(item.context ? [item.context] : []), state, ...decisionLines(item, started)].map((line) => `${pad}${line.replace(/\s+/g, ' ')}`);
+}
+
+/** What an open item says under its title: its details and who wrote them, and the user's notes. */
+function detailLines(item: Item): string[] {
+  if (item.checked) return [];
+  const pad = '  '.repeat((item.depth ?? 0) + 2);
+  const line = (label: string, words: string | undefined): string[] => (words ? [`${pad}${label} ${words.replace(/\s+/g, ' ')}`] : []);
+  return [...line(item.source ? 'From the workflow:' : 'Details:', item.decision ? undefined : item.context), ...line(USER_NOTES_WORDS, notesOf(item))];
+}
+
 /** The followups as the agent reads them: each item with its key, checked or not, and which one is this session's. */
 export function followupsText(rows: readonly FollowupRow[], sessionId: string): string {
   if (!rows.length) return 'This session has no followups: it offered none, and it was not started from a followup item.';
   return rows.map((row) => [
     `Followup ${JSON.stringify(row.title)} (id: ${row.id})${offered(row, sessionId) ? ', offered by this session' : orchestrates(row, sessionId) ? `, whose run this session orchestrates${trackOf(row, sessionId) === null ? '' : ' one track of'}` : ''}`,
     ...(row.description ? [row.description] : []),
-    ...row.items.map((item) => `${'  '.repeat((item.depth ?? 0) + 1)}[${item.checked ? 'x' : ' '}] ${item.text} (key: ${item.key})${item.launchedSessionId === sessionId ? '  ← this session was started from this item' : ''}`),
+    ...row.items.flatMap((item) => [`${'  '.repeat((item.depth ?? 0) + 1)}[${item.checked ? 'x' : ' '}] ${item.text} (key: ${item.key})${item.launchedSessionId === sessionId ? '  ← this session was started from this item' : ''}`, ...askedLines(item), ...detailLines(item)]),
+    ...(row.items.some((item) => item.source) ? [REPORTED_ITEM_WORDS] : []),
   ].join('\n')).join('\n\n');
 }
 
@@ -114,6 +132,8 @@ export function followupTools(sessionId: string, deps: FollowupToolDeps): { foll
       const mine = entry.launchedSessionId === sessionId;
       if (!mine && !offered(row, sessionId)) throw new Refused(`“${entry.text}” in “${row.title}” belongs to another session. Check only the item this session was started from.`);
       if (entry.checked === checked) return `“${entry.text}” in “${row.title}” is already ${checked ? 'checked' : 'unchecked'}.`;
+      if (checked && lacksOptions(entry)) throw new Refused(OPTIONS_MISSING);
+      if (checked && needsDecision(entry, mine)) throw new Refused(`“${entry.text}” is a question for the user, who has not chosen an option, so it cannot be checked off.`);
       if (mine && checked && entry.launchKey) {
         await deps.patch(row, { completion: { key: entry.launchKey, worker: sessionId, title: await deps.titleOf(sessionId), ...(said ? { result: said } : {}) } });
         return `Checked “${entry.text}” in “${row.title}”.`;

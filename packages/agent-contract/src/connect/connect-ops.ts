@@ -521,11 +521,13 @@ export interface ConnectOpArgs {
 }
 
 /**
- * A change to a followup, one of two: check or uncheck an item by its place, with the `outline` ([text, depth] of every
+ * A change to a followup, one of three: choose an option of a question (`rev`: the question as it was read,
+ * @kestrel/factories `decisionRev`; `option` null: no choice any more); check or uncheck an item by its place, with the `outline` ([text, depth] of every
  * item) it was read with; or save an edited checklist (items added, reworded, moved or removed), with the `original` it
  * was made from and, per saved item, its place in that original or null for a new one (`itemOrigins`).
  */
 export type FollowupChange =
+  | { choose: { key: string; option: string | null; rev: string } }
   | { item: number; checked: boolean; outline: [string, number][] }
   | { original: Record<string, unknown>; edit: Record<string, unknown>; itemOrigins: (number | null)[] };
 
@@ -780,8 +782,17 @@ const startLead = (a: Args, field: string): Checked<RunStartLead> => {
 const followupPlace = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const CHECK_FIELDS = ['item', 'checked', 'outline'];
 const EDIT_FIELDS = ['original', 'edit', 'itemOrigins'];
+const CHOOSE_FIELDS = ['choose'];
 /** One change to a followup: its shape and size here; what it may say is the followup's own check (server followups/edit.ts), for a window and a phone alike. */
 function followupChange(a: Args): Checked<Args> {
+  if (a.choose !== undefined) {
+    if ([...CHECK_FIELDS, ...EDIT_FIELDS].some((f) => a[f] !== undefined)) return fail('Choose an option on its own, with no other change.');
+    const asked = record(a, 'choose');
+    if (!asked.ok) return asked;
+    if (Object.keys(asked.value).some((k) => k !== 'key' && k !== 'option' && k !== 'rev')) return fail('choose takes only key, option and rev.');
+    const choose = all({ key: text(400)(asked.value, 'key'), option: asked.value.option === null ? { ok: true, value: null } : text(64)(asked.value, 'option'), rev: text(100)(asked.value, 'rev') });
+    return choose.ok ? { ok: true, value: { choose: choose.value } } : choose;
+  }
   const edits = EDIT_FIELDS.some((f) => a[f] !== undefined);
   if (edits && CHECK_FIELDS.some((f) => a[f] !== undefined)) return fail('Check an item or save an edit, not both.');
   const outline = a.outline;
@@ -1263,8 +1274,8 @@ export const CONNECT_OPS: { readonly [K in ConnectOp]: OpSpec } = {
   // Matt, 2026-12-23: what the chat window does to a followup, a phone does too; the same writes, the same refusals.
   'session.followupItem': {
     notHeld: 'account book: a followup is the account\'s own record, written where it is asked and carried to every computer by its sync (followups/book.ts)',
-    mapsTo: 'PATCH /api/sessions/:id/followup/:turn (check, uncheck, add, edit and remove items)',
-    fields: ['sessionId', 'turn', ...CHECK_FIELDS, ...EDIT_FIELDS],
+    mapsTo: 'PATCH /api/sessions/:id/followup/:turn (choose an option, check, uncheck, add, edit and remove items)',
+    fields: ['sessionId', 'turn', ...CHOOSE_FIELDS, ...CHECK_FIELDS, ...EDIT_FIELDS],
     check: (a) => {
       const change = followupChange(a);
       return change.ok ? all({ sessionId: id(a, 'sessionId'), turn: id(a, 'turn'), ...spread(change) }) : change;

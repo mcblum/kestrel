@@ -124,7 +124,7 @@ export function registerFollowupOps(held: HeldFunnel, deps: FollowupOpsDeps): vo
     if (from !== null) await checkFollowupShown({ workspace: deps.workspace, followups, keptOff: deps.projectKeptOff() }, id, false);
     const asked = asPlanAsk(change);
     // Put back by Undo here, words with a key shape were on the list already. Another device was never shown such a list.
-    if (from !== null && asked.do === 'restore' && asked.deleted) checkEditTravels({ items: asked.deleted.rows.flatMap(({ text, context }) => [{ text }, { text: context }]) });
+    if (from !== null && asked.do === 'restore' && asked.deleted) checkEditTravels({ items: asked.deleted.rows.flatMap(({ text, context, notes, choice }) => [{ text }, { text: context }, { text: notes }, { text: choice?.label }, { text: choice?.detail }]) });
     await runs.plans.ask(id, change, from !== null ? deps.mayStart : undefined);
     if (from !== null || asked.do !== 'hold') return {};
     const row = (await followups.view()).rows.find((r) => r.id === id);

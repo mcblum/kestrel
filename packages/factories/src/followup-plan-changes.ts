@@ -241,7 +241,7 @@ function wentAhead(plan: FollowupPlan, layout: PlanLayout, pairs: readonly PlanP
 }
 
 /** What is in the way, in one sentence. */
-export const conflictText = (c: PlanConflict): string => `“${c.after.text}” waits for “${c.before.text}”${c.kind === 'left-out' ? ', which is not selected' : ', which cannot be done first in this order'}.`;
+export const conflictText = (c: PlanConflict): string => `“${c.after.text}” waits for “${c.before.text}”${c.kind === 'decision' ? ', a decision that is not in the run. Choose an option and add it to the run, or start without it' : c.kind === 'left-out' ? ', which is not selected' : ', which cannot be done first in this order'}.`;
 
 /** The plan after one change; throws the reason it may not be made. */
 export function changePlan(given: FollowupPlan, list: Followup, asked: PlanChange, ctx: ChangeContext): FollowupPlan {

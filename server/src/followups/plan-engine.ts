@@ -17,7 +17,7 @@ import type { Machine } from '@kestrel/agent-contract/computers';
 import { remoteStartRun, startMayHaveHappened } from '@kestrel/agent-contract/delegation';
 import { sessionRequestProblem } from '@kestrel/agent-contract/factories';
 import { AGENT_TITLE_MAX, checkAgentTitle } from '@kestrel/agent-host/shared/agent-title';
-import { blockersOf, boxesOf, boxesToStart, boxPrompt, boxRequest, computersFor, itemsToStart, layoutOf, nextDayAt, startedByWork, troubleshoots, workNote, type EarlierWork, type FailedTry, type FollowupRow, type LaidBox, type LaidItem, type PlanFacts, type PlanLayout } from '@kestrel/factories';
+import { blockersOf, boxesOf, boxesToStart, boxPrompt, boxRequest, computersFor, itemsToStart, layoutOf, nextDayAt, needsDecision, startedByWork, troubleshoots, workNote, type EarlierWork, type FailedTry, type FollowupRow, type LaidBox, type LaidItem, type PlanFacts, type PlanLayout, choiceMark } from '@kestrel/factories';
 import { Runner } from '../background/runner.ts';
 import type { PickedRun } from '../delegation.ts';
 import type { SessionRuntime } from '../runtime.ts';
@@ -32,6 +32,7 @@ const SETTLE_MS = 200;
 const ROOM_AGAIN_MS = 60_000;
 /** The same for a computer that takes nothing now: nothing says here when it wakes. */
 const COMPUTER_AGAIN_MS = 15_000;
+const ASKS_FIRST = 'One of its items asks for a decision. Choose an option first.';
 
 export const planBoxNotStarted = (name: string, why: string): string => `“${name}” did not start: ${why}`;
 
@@ -285,10 +286,10 @@ export class PlanEngine {
     return asked.reached ? (left ? null : { elsewhere: true }) : { unsure: `${machine.name} has not answered yet.` };
   }
 
-  private async link(t: Try): Promise<void> {
+  private async link(t: Try, exists = false): Promise<void> {
     const { plan } = await this.runs.plans.row(t.row.id);
     const tries = Object.values(plan?.work ?? {}).flatMap((work) => work.map((w) => w.id));
-    await this.lists.patch({ id: t.row.id }, { planLaunch: { keys: t.work.items, session: t.work.id, tries } });
+    await this.lists.patch({ id: t.row.id }, { planLaunch: { keys: t.work.items, session: t.work.id, tries, exists } });
   }
 
   /** The last look before a session is started: the plan still has this try, nobody else has its items, and the list may go there. */
@@ -299,15 +300,25 @@ export class PlanEngine {
     // One left half started may be at work there already, so its try is kept and asked of again.
     const wait = (why: string) => (left ? new Unsure(why) : new NotNow(why));
     if (boxesOf(layout).some((b) => b.items.some((i) => i.own && t.work.items.includes(i.key)))) throw wait('One of its items is done by a session of its own.');
+    // Another computer changed the answer before it heard of this start: never the work of an option the user took back.
+    const changed = t.items.some((item) => choiceMark(t.row.items.find((i) => i.key === item.key)!, true) !== choiceMark(row.items.find((i) => i.key === item.key) ?? t.row.items.find((i) => i.key === item.key)!, true));
+    if (changed && !left) throw new NotNow('The choice of one of its items changed.');
+    // Reserved by an older Kestrel, which knows no questions, or its answer was taken back: here nothing was started yet.
+    if (this.asks(row, t.work)) throw machine ? wait(ASKS_FIRST) : new NotNow(ASKS_FIRST);
     // Both the words about to be sent, which are the list's as it was reserved, and the list as it is now.
     if (machine && ((await staysHere(this.runtime, this.workspace, t.row)) || (await staysHere(this.runtime, this.workspace, row)))) throw wait(FOLLOWUP_STAYS_HERE);
+  }
+
+  /** Whether a try has a question the user has not answered. */
+  private asks(row: FollowupRow, work: PlanWork): boolean {
+    return row.items.some((i) => i.key !== undefined && work.items.includes(i.key) && needsDecision(i, true));
   }
 
   private async session(t: Try, left: boolean): Promise<void> {
     const { row, box, work } = t;
     if (left) {
       const state = await this.workspace.state();
-      if ([...state.sessions, ...state.archived.sessions].some((s) => s.id === work.id)) return this.link(t);
+      if ([...state.sessions, ...state.archived.sessions].some((s) => s.id === work.id)) return this.link(t, true);
       await this.stillWanted(t, this.machineOf(work), left);
       // Asked of another computer and not known to be answered: asked again under the same id, which it starts once.
       if ((await this.workspace.elsewhere()).children.some((c) => c.childId === work.id)) await this.workspace.dropChildElsewhere(work.id);
@@ -409,6 +420,7 @@ export class PlanEngine {
     const sent = (await requests.sentBySession(row.runSessionId!)).find((s) => s.ref === work.id);
     // Kestrel stopped after it was sent: it is on its way already, and its outcome comes back.
     if (sent && !sent.uncertain) return sent.arrival;
+    if (this.asks((await this.now(row.id)).row, work)) throw sent ? new Unsure(ASKS_FIRST) : new NotNow(ASKS_FIRST);
     const factories = (await this.runtime.factories.homes()).factories;
     const factory = factories.find((f) => f.id === box.factory);
     if (!factory) throw new Refused('Its factory is not on this account any more. Choose another in the box’s settings.');

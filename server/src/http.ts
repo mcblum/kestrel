@@ -28,10 +28,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { WebSocketServer, type WebSocket } from 'ws';
 import { attachBearings, bearingsRoute } from './bearings/routes.ts';
 import { askOfPlan, runList, runListOn } from './followups/held-ops.ts';
+import { discussDecision, readDiscuss, type DiscussDeps } from './followups/discuss.ts';
+import { judgedFollowup } from './followups/stays.ts';
 import { staysHere } from './followups/plan-places.ts';
 import { attachFollowups, followupsRoute } from './followups/routes.ts';
 import { attachScopes, scopesRoute } from './scope-of-work/routes.ts';
-import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type SessionView } from '@kestrel/agent-contract/core';
+import { isSelectableAgent, SELECTABLE_AGENTS, type Agent, type ChatMessage, type Project, type Session, type SessionView } from '@kestrel/agent-contract/core';
 import { conversationStamp, whereIsMachine, type Machine } from '@kestrel/agent-contract/computers';
 import { notHereRefusal } from '@kestrel/agent-contract/connect';
 import { thisComputer } from '@kestrel/agent-contract/core';
@@ -161,6 +163,8 @@ export const BYTES_HEADERS: Readonly<Record<string, string>> = {
 import { artifactLibraryRoute } from './artifacts/library.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** A saved followup's whole outline with the details its edit is about (followups/edit.ts): a hundred items of any script fit. */
+const FOLLOWUP_BODY_BYTES = 1024 * 1024;
 /** A `kestrel store` request may carry a batch of records (`STORE_BATCH_BYTES_MAX`, with room for the envelope). */
 const STORE_COMMAND_BODY_BYTES = 5 * 1024 * 1024;
 /** What a body over the cap is refused with: a sentence the page can show as it is. */
@@ -452,8 +456,8 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   async function listedAsideThere(machine: Machine, parentId: string, made: Record<string, unknown>, replaced: string | null): Promise<Record<string, unknown> | null> {
     // Made again with another agent: the one that computer said it replaced is gone, whether or not its head ever
     // reached the feed. Only that one: a late answer never takes away a newer sidebar of the same key.
-    if (replaced) await workspace.account.replaced(machine.id, [replaced]);
     const parent = await workspace.account.head(parentId);
+    if (replaced) await workspace.account.replaced(machine.id, [replaced]);
     const head = parent && asideHeadFrom(parent, made, Date.now());
     if (!head?.aside) return null;
     // Never one dropped here already (replaced, or deleted in the feed), nor one a newer sidebar of the same parent and
@@ -479,6 +483,33 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
   /** How a session on another computer is acted on there, through the funnel, or null with no runtime. */
   function remoteDeps(): RemoteActionDeps | null {
     return runtime ? { perform: (op, args, opts) => runtime.held.perform(op, args, opts), drafts: runtime.attachments, listed: listedThere, listedAside: listedAsideThere, projectThere, placed: placeElsewhere(workspace) } : null;
+  }
+
+  /** What a sidebar about a followup's question is made with (followups/discuss.ts). */
+  function discussDeps(followups: Pick<import('./followups/service.ts').FollowupsService, 'view'>, live: SessionRuntime): DiscussDeps {
+    return {
+      followup: async (id) => {
+        // Takes in what is on a transcript only, so the book has it.
+        await followups.view();
+        return judgedFollowup(workspace, live.connectKeptOff, id);
+      },
+      sessions: async () => (await workspace.view()).sessions,
+      asides: live.asides,
+      agentHere: async (asked) => {
+        const here = live.availableAgents().filter(isSelectableAgent);
+        const agent = asked && here.includes(asked) ? asked : here[0];
+        if (!agent) throw new Refused('No agent is available on this computer to talk to.');
+        return agent;
+      },
+      openThere: async (session, request) => {
+        const there = await madeElsewhere(await remoteSession(session.id));
+        const deps = remoteDeps();
+        if (!there || !deps) return null;
+        const answer = await remoteActionRoute(['api', 'sessions', session.id, 'asides'], 'POST', async () => ({ ...request }), session.id, there.machine, deps);
+        const made = answer.status === 200 && 'body' in answer ? (answer.body as { session?: Session } | undefined)?.session : undefined;
+        return made ?? null;
+      },
+    };
   }
 
   /** The account's other computers a session may be started on from here (each asked through the funnel); none with no account. */
@@ -622,7 +653,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // A change to a followup goes to the account's followups here, whichever computer's session offered it
     // (followups/service.ts): never forwarded, since that computer has no operation for it and reads the same book.
     if (parts[1] === 'sessions' && parts[3] === 'followup' && parts.length === 5 && method === 'PATCH') {
-      const answer = await sessionPage.route(parts, method, url, () => readJson(req));
+      const answer = await sessionPage.route(parts, method, url, () => readJson(req, FOLLOWUP_BODY_BYTES));
       if (answer && !('bytes' in answer)) return send(req, res, answer.status, answer.body);
     }
     // A session's outputs are the account's artifacts, read here wherever the session runs (kestrel-artifacts.md, section 7).
@@ -836,6 +867,10 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     // Bearings: moments, its status and its settings (bearings/routes.ts).
     const bearings = options.bearings ? await bearingsRoute(parts, method, () => readJson(req), url.searchParams, options.bearings) : null;
     if (bearings) return send(req, res, bearings.status, bearings.body);
+    // The sidebar about a question in a saved followup (followups/discuss.ts).
+    if (parts[1] === 'followups' && parts.length === 3 && parts[2] === 'discuss' && method === 'POST' && options.followups && runtime) {
+      return send(req, res, 200, { session: await discussDecision(discussDeps(options.followups, runtime), readDiscuss(await readJson(req), isSelectableAgent)) });
+    }
     if (parts[1] === 'followups' && parts.length === 3 && method === 'POST' && options.followups?.runs && (parts[2] === 'run' || parts[2] === 'plan' || parts[2] === 'undo-completion')) {
       const runs = options.followups.runs;
       const body = await readJson(req);
@@ -925,7 +960,7 @@ export function createKestrelServer(workspace: Workspace, givenPolicy: AccessPol
     if (factories) return send(req, res, factories.status, factories.body);
     const drafts = runtime ? await factoryDraftsRoute(parts, method, () => readJson(req), runtime.factoryDrafts, runtime.held) : null;
     if (drafts) return send(req, res, drafts.status, drafts.body);
-    const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req), options.followups) : null;
+    const followups = options.followups ? await followupsRoute(parts, method, () => readJson(req, FOLLOWUP_BODY_BYTES), options.followups) : null;
     if (followups) return send(req, res, followups.status, followups.body);
     // The Scopes of Work (scope-of-work/routes.ts).
     const scopes = await scopesRoute(parts, method, () => readJson(req), workspace.scopes, runtime ? (id, work) => runtime.scopeReceipt(id, work) : undefined);

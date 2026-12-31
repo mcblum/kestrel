@@ -1,15 +1,24 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FollowupItems, FollowupProgress, ProjectName } from './FollowupCard.tsx';
-import { FOLLOWUP_DESCRIPTION_MAX, FOLLOWUP_ITEM_MAX, type FollowupRow } from '@kestrel/factories';
-import { messageFor, NEW_FOLLOWUP, setEditingFollowup, useApp } from '../store.ts';
+import { FOLLOWUP_DESCRIPTION_MAX, FOLLOWUP_DETAILS_MAX, FOLLOWUP_ITEM_MAX, FOLLOWUP_NOTES_MAX, needsDecision, type FollowupRow } from '@kestrel/factories';
+import { appStore, messageFor, NEW_FOLLOWUP, setEditingFollowup, useApp } from '../store.ts';
 import { useHereProjects } from '../awayProjects.ts';
 import { ProjectPicker } from '../components/ProjectPicker.tsx';
 import { DialogShell } from '../components/DialogShell.tsx';
 import { Undo2 } from 'lucide-react';
 import { editFollowup, saveNewFollowup } from './actions.ts';
+import { DetailsFields, DetailsToggle } from './ItemDetails.tsx';
 
 /** `slot`: the line's place in this editor, for focus and for the item it came from; not the item's own `key`. */
-type DraftItem = { slot: number; text: string; checked: boolean; depth: number };
+type DraftItem = Pick<FollowupRow['items'][number], 'context' | 'notes' | 'source'> & { slot: number; text: string; checked: boolean; depth: number };
+
+const isBlank = (item: DraftItem): boolean => !item.text.trim() && !item.context?.trim() && !item.notes?.trim();
+
+/** What is too long in an item, by name; null when all of it fits. Said rather than cut, so no words are lost. */
+function tooLong({ text, context, notes, source }: DraftItem): string | null {
+  const over = (what: string, words: string | undefined, max: number) => ((words?.trim().length ?? 0) > max ? `${what} of “${text.trim().slice(0, 60)}” can have at most ${max.toLocaleString('en-US')} characters, and has ${words!.trim().length.toLocaleString('en-US')}.` : null);
+  return over('The title', text, FOLLOWUP_ITEM_MAX) ?? (source ? null : over('The details', context, FOLLOWUP_DETAILS_MAX)) ?? over('Your notes', notes, FOLLOWUP_NOTES_MAX);
+}
 
 /** The project of a followup written by hand. One it has from another computer, or archived, is listed too, so it is named. */
 function ProjectField({ value, current, busy, onSelect }: { value: string | null; current: string | null; busy: boolean; onSelect: (id: string | null) => void }) {
@@ -29,10 +38,16 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
   const [projectId, setProjectId] = useState(row.projectId);
   const [title, setTitle] = useState(row.title);
   const [description, setDescription] = useState(row.description ?? '');
-  const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, slot) => ({ text: item.text, checked: item.checked, slot, depth: item.depth ?? 0 })));
+  const [items, setItems] = useState<DraftItem[]>(() => row.items.map((item, slot) => ({ text: item.text, checked: item.checked, slot, depth: item.depth ?? 0, context: item.context, notes: item.notes, source: item.source })));
+  // The item whose details are open, by its slot.
+  const [openAt, setOpenAt] = useState<number | null>(() => {
+    const key = appStore.get().editingItem;
+    const at = key === null ? -1 : row.items.findIndex((item) => item.key === key);
+    return at < 0 ? null : at;
+  });
   const nextSlot = useRef(items.length);
   const list = useRef<HTMLDivElement>(null);
-  const focus = useRef<{ slot: number; caret: number } | null>(creating ? null : { slot: 0, caret: 0 });
+  const focus = useRef<{ slot: number; caret: number } | null>(creating ? null : { slot: openAt ?? 0, caret: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState(false);
@@ -40,7 +55,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     if (busy) return;
     const changed = projectId !== row.projectId || title !== row.title || description !== (row.description ?? '') || items.length !== row.items.length || items.some((item, index) => {
       const initial = row.items[index]!;
-      return item.text !== initial.text || item.checked !== initial.checked || item.depth !== (initial.depth ?? 0);
+      return item.text !== initial.text || item.checked !== initial.checked || item.depth !== (initial.depth ?? 0) || (item.context ?? '') !== (initial.context ?? '') || (item.notes ?? '') !== (initial.notes ?? '');
     });
     if (changed) setDiscard(true);
     else close();
@@ -51,32 +66,41 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     const input = list.current?.querySelector<HTMLTextAreaElement>(`[data-slot="${slot}"]`);
     input?.focus();
     input?.setSelectionRange(caret, caret);
+    input?.scrollIntoView({ block: 'nearest' });
     focus.current = null;
   }, [items]);
   async function save() {
     if (busy) return;
     if (!title.trim() || !items.some(item => item.text.trim())) {
-      setError('Enter a title and at least one todo.');
+      setError('Enter a title and at least one item.');
       return;
     }
     // An empty last line is a place to keep typing. Other empty items may have children.
     const saved = [...items];
-    while (saved.length && !saved.at(-1)!.text.trim()) saved.pop();
+    while (saved.length && isBlank(saved.at(-1)!)) saved.pop();
     if (saved.some(item => !item.text.trim())) {
-      setError('Fill in the empty todo or delete its line.');
+      setError('Give the empty item a title or delete its line.');
+      return;
+    }
+    const long = saved.find((item) => tooLong(item));
+    if (long) {
+      setOpenAt(long.slot);
+      setError(tooLong(long)!);
       return;
     }
     setBusy(true);
     try {
-      const checklist = { title, description, items: saved.map(({ text, depth, checked }) => ({ text, depth, checked })) };
+      const checklist = { title, description, items: saved.map(({ text, depth, checked, context, notes }) => ({ text, depth, checked, ...(context !== undefined ? { context } : {}), ...(notes !== undefined ? { notes } : {}) })) };
       if (creating) await saveNewFollowup(checklist, projectId);
-      else await editFollowup(row.sessionId, row.turn, { title: row.title, description: row.description, items: row.items }, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null), projectId === row.projectId ? undefined : projectId);
+      else await editFollowup(row.sessionId, row.turn, row, checklist, saved.map(({ slot }) => slot < row.items.length ? slot : null), projectId === row.projectId ? undefined : projectId);
       close();
     } catch (failure) {
       setError(messageFor(failure));
       setBusy(false);
     }
   }
+  /** A question has its evidence and options, and only notes left from before it was one to write in. */
+  const hasDetails = (index: number): boolean => { const from = row.items[items[index]!.slot]; return !from?.decision || from.notes !== undefined; };
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number) {
     if (e.nativeEvent.isComposing) return;
     const item = items[i]!;
@@ -91,9 +115,13 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     const before = items.slice(0, i);
     const after = items.slice(stop);
     const changeDepth = (delta: number) => branch.map(entry => ({ ...entry, depth: entry.depth + delta }));
-    if (e.key === 'Tab' && !e.shiftKey) {
+    if (e.key === 'ArrowDown' && e.altKey && e.shiftKey) {
       e.preventDefault();
-      if (i && items[i - 1]!.depth >= item.depth) {
+      setOpenAt(item.slot);
+    } else if (e.key === 'Tab' && !e.shiftKey) {
+      // Under its heading already, or with its details open, Tab goes on to the next control.
+      if (openAt !== item.slot && i && items[i - 1]!.depth >= item.depth) {
+        e.preventDefault();
         focus.current = { slot: item.slot, caret: start };
         setItems([...before, ...changeDepth(1), ...after]);
       }
@@ -104,7 +132,7 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
       const split = boundary < 0 ? after.length : boundary;
       focus.current = { slot: item.slot, caret: start };
       setItems([...before, ...after.slice(0, split), ...changeDepth(-1), ...after.slice(split)]);
-    } else if (erase && !item.text && items.length > 1) {
+    } else if (erase && isBlank(item) && items.length > 1) {
       e.preventDefault();
       const target = items[i - 1] ?? items[i + 1]!;
       focus.current = { slot: target.slot, caret: i ? target.text.length : 0 };
@@ -143,13 +171,21 @@ export function Editor({ row: latest, header }: { row: FollowupRow; header: (clo
     </label>
     <FollowupProgress followup={{ title, items }} />
     <div ref={list}><FollowupItems followup={{ title, items }} where={null} className="fu-items fu-pin-items"
-      trailing={() => <span className="fu-menu-space" aria-hidden />}
       editing={{
+        locked: index => { const from = row.items[items[index]!.slot]; return !!from && needsDecision(from); },
         check: (index, checked) => setItems(items.map((item, i) => i === index ? { ...item, checked } : item)),
-        text: index => <textarea data-slot={items[index]!.slot} rows={1} aria-label={`Todo ${index + 1}`} maxLength={FOLLOWUP_ITEM_MAX}
-          value={items[index]!.text} placeholder="New todo"
-          onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
-          onKeyDown={e => keys(e, index)} />,
+        text: index => {
+          const isOpen = openAt === items[index]!.slot;
+          return <label className={isOpen ? 'fu-title-field wa-field' : 'fu-title-line'}>{isOpen && <b>Item title</b>}
+            <textarea className={isOpen ? 'wa-entry' : undefined} data-slot={items[index]!.slot} rows={1} aria-label={`Item title ${index + 1}`}
+              value={items[index]!.text} placeholder="Item title"
+              onChange={e => setItems(items.map((item, i) => i === index ? { ...item, text: e.target.value } : item))}
+              onKeyDown={e => keys(e, index)} /></label>;
+        },
+        toggle: index => hasDetails(index) ? <DetailsToggle open={openAt === items[index]!.slot} title={items[index]!.text}
+          onClick={() => setOpenAt(openAt === items[index]!.slot ? null : items[index]!.slot)} /> : <span className="fu-menu-space" aria-hidden />,
+        details: index => openAt === items[index]!.slot && <DetailsFields item={items[index]!}
+          onChange={change => setItems(items.map((item, i) => i === index ? { ...item, ...change } : item))} />,
       }} /></div>
     </fieldset></section>
     <footer className="fu-origin fu-edit-footer">

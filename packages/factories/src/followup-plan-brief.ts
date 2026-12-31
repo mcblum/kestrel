@@ -1,6 +1,6 @@
 // What the doer of a box is told: the items it was given, in order, as data, and how it says each one is done. Pure.
 import type { Followup } from '@kestrel/agent-contract/core';
-import { itemPrompt, REPORTED_ITEM_WORDS, type FollowupRow } from './followups.ts';
+import { itemPrompt, NOTES_ARE_THE_USERS, REPORTED_ITEM_WORDS, USER_NOTES_WORDS, type FollowupRow } from './followups.ts';
 import type { LaidBox, LaidItem } from './followup-plan.ts';
 
 /** Work the box waited for, as its doer is told of it. */
@@ -12,8 +12,9 @@ export interface EarlierWork {
   computer?: string;
 }
 
-const itemLines = (items: readonly LaidItem[]): string => JSON.stringify(items.map((i) => ({ key: i.key, text: i.text, ...(i.under ? { under: i.under } : {}), ...(i.context ? { context: i.context } : {}) })));
+const itemLines = (items: readonly LaidItem[]): string => JSON.stringify(items.map((i) => ({ key: i.key, text: i.text, ...(i.under ? { under: i.under } : {}), ...(i.context ? { context: i.context } : {}), ...(i.notes ? { notes: i.notes } : {}) })));
 const reported = (list: Followup, items: readonly LaidItem[]): string[] => (items.some((i) => list.items[i.index]?.source) ? [REPORTED_ITEM_WORDS] : []);
+const noted = (items: readonly LaidItem[]): string[] => (items.some((i) => i.notes) ? [NOTES_ARE_THE_USERS] : []);
 
 /** A try that failed, as the agent that looks into it is told of it. */
 export interface FailedTry {
@@ -62,10 +63,10 @@ export function boxPrompt(row: FollowupRow, box: Pick<LaidBox, 'name'>, items: r
     ...(told.before && told.before !== told.failed?.session ? [`An earlier session (${told.before}) worked on this and did not finish. Look at what it left before you start.`] : []),
   ];
   if (items.length === 1) return itemPrompt('start', row, items[0]!.index, [how, ...context, `Item key: ${JSON.stringify(items[0]!.key)}`].join('\n\n'));
-  return [how, ...context, `Followup: ${JSON.stringify(row.title)}`, ...(row.description ? [row.description] : []), `This part: ${JSON.stringify(box.name)}`, ...reported(row, items), 'The items, as data:', itemLines(items)].join('\n\n');
+  return [how, ...context, `Followup: ${JSON.stringify(row.title)}`, ...(row.description ? [row.description] : []), `This part: ${JSON.stringify(box.name)}`, ...reported(row, items), ...noted(items), 'The items, as data:', itemLines(items)].join('\n\n');
 }
 
 /** What a factory is asked for a box. It checks nothing off itself: Kestrel does when the request comes back done. */
 export function boxRequest(row: FollowupRow, box: Pick<LaidBox, 'name'>, items: readonly LaidItem[]): string {
-  return [`Please do this work: ${box.name}`, ...(items.length > 1 ? ['All of these items, in this order:'] : []), ...items.map((i) => `- ${i.text}${i.context ? `\n  ${i.context}` : ''}`), ...reported(row, items)].join('\n');
+  return [`Please do this work: ${box.name}`, ...(items.length > 1 ? ['All of these items, in this order:'] : []), ...items.map((i) => `- ${i.text}${i.context ? `\n  ${i.context}` : ''}${i.notes ? `\n  ${USER_NOTES_WORDS} ${i.notes}` : ''}`), ...reported(row, items)].join('\n');
 }

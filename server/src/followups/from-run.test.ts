@@ -110,6 +110,28 @@ describe('the followup a workflow keeps', () => {
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
   });
 
+  it('keeps the user’s notes and title through every later run, while the evidence stays the newest', async () => {
+    const t = setup();
+    await t.run([item('a', { context: 'First log.' }), item('b')]);
+    const was = await t.row();
+    await t.service.saveManual(ID, {
+      original: { title: was.title, items: was.items.map((i) => ({ ...i, notes: '' })) },
+      edit: { title: was.title, items: [{ text: 'My title', depth: 0, checked: false, notes: 'Only list them.' }, { text: 'Look at b', depth: 0, checked: false, notes: 'Later' }] }, itemOrigins: [0, 1],
+    });
+    await t.run([item('a', { text: 'Their title', context: 'Second log.' }), item('b', { text: 'Look at b again' })]);
+    expect((await t.row()).items).toMatchObject([{ text: 'My title', context: 'Second log.', notes: 'Only list them.' }, { text: 'Look at b again', notes: 'Later' }]);
+    // Gone from the report, then back: the notes are still there, and what an agent starts from has both, told apart.
+    await t.run([item('b')]);
+    await t.run([item('a', { context: 'Third log.' }), item('b')]);
+    const row = await t.row();
+    expect(row.items[0]).toMatchObject({ checked: false, text: 'My title', context: 'Third log.', notes: 'Only list them.', source: { state: 'back' } });
+    const prompt = itemPrompt('start', row, 0, 'Go.');
+    expect(prompt).toContain('Third log.');
+    expect(prompt).toMatch(/The user’s own notes on this item: "Only list them\."/);
+    // What the user wrote is said after the words that call the rest automated.
+    expect(prompt.indexOf(REPORTED_ITEM_WORDS)).toBeLessThan(prompt.indexOf('Only list them.'));
+  });
+
   it('brings a checked or a removed item back when its "again" changes, and only then', async () => {
     const t = setup();
     const at = (again: string) => [item('a', { again }), item('b', { again })];

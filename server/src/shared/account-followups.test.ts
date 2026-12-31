@@ -55,6 +55,24 @@ describe('the account’s followups', { timeout: FULL_RECORD_MS }, () => {
     expect(followupOf(bookWithChange(synced, id, current, cleared, 12), id)!.followup.description).toBeUndefined();
   });
 
+  it('keeps the notes on an item in a field of their own, through an older Kestrel’s rewrite of the list, and withholds a key in them', () => {
+    const current = followupOf(made, id)!.followup;
+    const noted = { ...current, items: current.items.map((i, n) => (n === 0 ? { ...i, notes: 'Two\nlines' } : i)) };
+    const book = bookWithChange(made, id, current, noted, 5);
+    const field = `f|${id}|notes:${current.items[0]!.key}`;
+    expect(followupOfField(field)).toBe(id);
+    expect(book[field]).toEqual([5, 'Two\nlines']);
+    expect(followupOf(book, id)!.followup.items[0]!.notes).toBe('Two\nlines');
+    // One that knows no notes writes the outline and leaves the field, as it does any it does not know.
+    const old = bookWithChange(made, id, current, { ...current, items: current.items.map((i, n) => (n === 0 ? { ...i, text: 'Reworded there' } : i)) }, 9);
+    expect(followupOf(mergeFields([book, old]), id)!.followup.items[0]).toMatchObject({ text: 'Reworded there', notes: 'Two\nlines' });
+    const cleared = bookWithChange(book, id, noted, current, 12);
+    expect(followupOf(mergeFields([book, cleared]), id)!.followup.items[0]!.notes).toBeUndefined();
+    const manual = (notes: string) => bookWithNew({}, 'm', { session: null, turn: 'm', project: 'p1', replyId: null, at: 5 }, { ...current, items: [{ ...current.items[0]!, notes }] }, 1);
+    expect(followupIds(travelling(manual('fine'), names()))).toEqual(['m']);
+    expect(followupIds(travelling(manual(`token ${'ghp_' + 'a'.repeat(36)}`), names()))).toEqual([]);
+  });
+
   it('merges two devices checking different items at once without losing either', () => {
     const laptop = check(made, 0, true, 10);
     const phone = check(made, 1, true, 10);

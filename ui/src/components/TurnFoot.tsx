@@ -123,7 +123,7 @@ export const TurnFoot = memo(function TurnFoot({ copyKey, markdown, startedAt, e
             acknowledge={!where && (() => setOpen(false))}
             footer={<div className="fu-foot"><span>From the reply above</span>{where && <FollowupActions row={{ ...shown, ...where }} />}</div>}>
             <FollowupProgress followup={shown} row={row} />
-            <FollowupItems followup={shown} where={shown.followupArchived ? null : where} />
+            <FollowupItems followup={shown} where={shown.followupArchived ? null : where} host="reply" {...(where ? { listId: where.id } : {})} />
           </InteractionCard>
         </div>
       )}

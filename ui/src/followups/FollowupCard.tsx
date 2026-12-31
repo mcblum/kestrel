@@ -4,12 +4,14 @@ import { PageSection } from '../components/PageSection.tsx';
 // the store, so a check made in one shows in all of them.
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Pin } from 'lucide-react';
-import { hasSubsteps, doneCount, itemNote, type FollowupRow } from '@kestrel/factories';
+import { actionText, hasSubsteps, doneCount, itemNote, needsDecision, type FollowupRow } from '@kestrel/factories';
 import type { Followup } from '@kestrel/agent-contract/core';
 import { appStore, reportRefusal, setEditingFollowup, useApp } from '../store.ts';
 import { archiveFollowup, checkItem, openSource, pinFollowup } from './actions.ts';
 import { RunFollowup } from './RunFollowup.tsx';
 import { FollowupList } from './FollowupList.tsx';
+import { ItemDetails, ItemTitle, useOpenItems, type ItemsHost } from './ItemDetails.tsx';
+import { DecisionItem, DecisionScope, DecisionsLeft } from './Decision.tsx';
 import { SplitButton } from '../components/SplitButton.tsx';
 import type { MenuItem } from '@kestrel/agent-contract/core';
 import { contextMenu } from '../menuState.ts';
@@ -24,9 +26,13 @@ export function FollowupProgress({ followup, row, masonry = false }: { followup:
     {followup.description && (masonry ? <CardDescription text={followup.description} />
       : <p className="fu-description">{followup.description}</p>)}
     <div className="fu-progress-heading">
-      <small className="fu-count" aria-live="polite">{done} of {total} complete</small>
+      <div>
+        <small className="fu-count" aria-live="polite">{done} of {total} complete</small>
+        <DecisionsLeft followup={followup} row={row} />
+      </div>
       {row && <div className="fu-run-actions"><RunFollowup row={row} /></div>}
     </div>
+    {row && <DecisionScope row={row} />}
     <div className="fu-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Followup progress">
       <i style={{ width: `${total ? (100 * done) / total : 0}%` }} />
     </div>
@@ -62,47 +68,69 @@ function itemMenu(text: string, own?: ItemMenuOf): ItemMenuOf {
 }
 
 /** The items as checkboxes; with `where`, a check is saved (else, a copy with no row yet, they are read only). */
-export function FollowupItems({ followup, where, visible, trailing, menu, editing, className = 'fu-items' }: {
-  followup: Followup;
+export function FollowupItems({ followup, where, visible, trailing, menu, editing, host = 'card', listId, className = 'fu-items' }: {
+  followup: Followup & Pick<Partial<FollowupRow>, 'plan'>;
   visible?: ReadonlySet<number>;
   /** What an item's menu offers besides Copy text (right-click, and the ··· that `trailing` draws). */
   menu?: (item: number, text: string) => ItemMenuOf;
   where: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'> | null;
+  /** Which place this list is drawn in, for what is open there. */
+  host?: ItemsHost;
+  /** The saved list's id, also where it is only read. */
+  listId?: string;
   /** Drawn after an item's label (the pinned followup's ··· menu, asked for when it opens). */
   trailing?: (text: string, menu: (button: HTMLElement) => ItemMenuOf) => ReactNode;
   editing?: {
     text: (index: number) => ReactNode;
     check: (index: number, checked: boolean) => void;
+    /** Whether the item is a question with no answer yet: it has no checkbox. */
+    locked?: (index: number) => boolean;
+    /** Drawn after the item's text, and what that opens under it. */
+    toggle: (index: number) => ReactNode;
+    details: (index: number) => ReactNode;
   };
   className?: string;
 }) {
-  const Label = editing ? 'div' : 'label';
-  // Items shown whole where a long one is cut to two lines (followups.css), by their key.
-  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  const [open, toggleOpen] = useOpenItems(editing ? null : listId ?? where?.id ?? null, host, followup.items);
   const keyOf = (item: number) => followup.items[item]?.key ?? String(item);
   function menuOf(item: number, text: string, within: HTMLElement): ItemMenuOf {
-    const own = itemMenu(text, menu?.(item, text));
+    const { context, notes } = followup.items[item]!;
+    const own = itemMenu([text, context, notes].filter(Boolean).join('\n\n'), menu?.(item, text));
+    if (context || notes) return own;
     const key = keyOf(item);
     const words = within.closest('.fu-item-row')?.querySelector('.fu-item-text');
-    if (!whole.has(key) && !(words && words.scrollHeight > words.clientHeight + 1)) return own;
+    if (!open.has(key) && !(words && words.scrollHeight > words.clientHeight + 1)) return own;
     return {
-      items: [...own.items, { id: 'whole', label: whole.has(key) ? 'Show less' : 'Show full text' }],
-      onPick: (picked) => picked.id === 'whole' ? setWhole((now) => now.has(key) ? new Set([...now].filter((k) => k !== key)) : new Set([...now, key])) : own.onPick(picked),
+      items: [...own.items, { id: 'whole', label: open.has(key) ? 'Show less' : 'Show full text' }],
+      onPick: (picked) => picked.id === 'whole' ? toggleOpen(key) : own.onPick(picked),
     };
   }
-  return <FollowupList items={followup.items} visible={visible} className={className} renderItem={(entry, item) => <>
-      <div className="fu-item-row" onContextMenu={editing ? undefined : (event) => {
+  /** An item with its checkbox; a question's, once its answer is taken up, names the chosen action. */
+  const row = (entry: Followup['items'][number], item: number) => {
+    const text = editing ? entry.text : actionText(entry, true);
+    return <div className="fu-item-row" onContextMenu={editing ? undefined : (event) => {
         event.preventDefault();
-        const { items, onPick } = menuOf(item, entry.text, event.currentTarget);
+        const { items, onPick } = menuOf(item, text, event.currentTarget);
         contextMenu.open(event.clientX, event.clientY, items, { onPick });
       }}>
-        <Label className="fu-item-label">
-          <span className="fu-check"><input type="checkbox" checked={entry.checked} aria-label={entry.text || "New todo"} disabled={(!where && !editing) || Boolean(followup.runSessionId && hasSubsteps(followup, item))}
-            onChange={(event) => { if (editing) editing.check(item, event.currentTarget.checked); else if (where) void checkItem(where, item, event.currentTarget.checked, followup.items); }} /></span>
-          {editing ? editing.text(item) : <span className="fu-item-text" data-whole={whole.has(keyOf(item)) || undefined}>{entry.text}</span>}
-        </Label>
-        {trailing?.(entry.text, (button) => menuOf(item, entry.text, button))}
-      </div>
+        <div className="fu-item-label">
+          {!editing?.locked?.(item) && <span className="fu-check"><input type="checkbox" checked={entry.checked} aria-label={`${entry.checked ? 'Reopen' : 'Complete'} ${text || 'new item'}`} disabled={(!where && !editing) || Boolean(followup.runSessionId && hasSubsteps(followup, item))}
+            onChange={(event) => { if (editing) editing.check(item, event.currentTarget.checked); else if (where) void checkItem(where, item, event.currentTarget.checked, followup.items); }} /></span>}
+          {editing ? editing.text(item) : <ItemTitle text={text} item={entry} expanded={open.has(keyOf(item))} onToggle={() => toggleOpen(keyOf(item))} />}
+        </div>
+        {editing?.toggle(item) ?? trailing?.(text, (button) => menuOf(item, text, button))}
+      </div>;
+  };
+  const details = (entry: Followup['items'][number], item: number) => {
+    if (editing) return editing.details(item);
+    if (!open.has(keyOf(item))) return null;
+    // A question's words are its own: only notes left on it from when it was an ordinary item are edited.
+    const isEditable = where && !followup.followupArchived && (!entry.decision || entry.notes);
+    return <ItemDetails item={entry} {...(isEditable ? { onEdit: () => setEditingFollowup(where.id, entry.key ?? null) } : {})} />;
+  };
+  const whole = (entry: Followup['items'][number], item: number) => <>{row(entry, item)}{details(entry, item)}</>;
+  return <FollowupList items={followup.items} visible={visible} className={className} renderItem={(entry, item) => <>
+      {entry.decision && !editing ? <DecisionItem list={followup} where={where} item={entry} settled={() => whole(entry, item)} /> : whole(entry, item)}
       {!editing && itemNote(entry) && <small className="fu-count fu-item-note">{itemNote(entry)}</small>}
       {!editing && entry.launchedSessionId && <ItemSession id={entry.launchedSessionId} />}
     </>} />;
@@ -154,7 +182,8 @@ function CardDescription({ text }: { text: string }) {
 
 /** Preview the next three open steps with their parent labels. Keep indices in the full outline. */
 function previewSteps(items: Followup['items']) {
-  if (items.length <= 3) return undefined;
+  // A short list with a question in it is kept together.
+  if (items.length <= (items.some((item) => item.decision) ? 5 : 3)) return undefined;
   const visible = new Set<number>();
   const parents: number[] = [];
   let remaining = 3;
@@ -175,12 +204,19 @@ function CardPreview({ row }: { row: FollowupRow }) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const preview = previewSteps(row.items);
+  const steps = useRef<HTMLDivElement>(null);
+  function toggle() {
+    setExpanded(!expanded);
+    // Opened up to answer: the first question that was out of sight comes into view.
+    const hidden = expanded ? undefined : row.items.find((item, index) => item.key && !preview?.has(index) && needsDecision(item, !!item.launchedSessionId));
+    if (hidden) requestAnimationFrame(() => steps.current?.querySelector(`[data-decision="${CSS.escape(hidden.key!)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  }
   return <>
-    <div id={id}>
-      <FollowupItems followup={row} where={row.followupArchived ? null : row} visible={expanded ? undefined : preview} />
+    <div id={id} ref={steps}>
+      <FollowupItems followup={row} where={row.followupArchived ? null : row} listId={row.id} visible={expanded ? undefined : preview} />
     </div>
     {preview && <button className="fu-source fu-more" aria-expanded={expanded} aria-controls={id}
-      onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer steps' : `Show all ${row.items.length} steps`}</button>}
+      onClick={toggle}>{expanded ? 'Show fewer steps' : `Show all ${row.items.length} steps`}</button>}
   </>;
 }
 
@@ -199,7 +235,7 @@ export const FollowupCard = memo(function FollowupCard({ row }: { row: FollowupR
       title={row.followupArchived ? row.title : <button type="button" className="fu-select-title" aria-pressed={selected}
         onClick={showInSidebar}>{row.title}</button>}
       onClick={row.followupArchived ? undefined : e => {
-        if (e.target instanceof Element && !e.target.closest('button, input, label, a, dialog') && !window.getSelection()?.toString()) showInSidebar();
+        if (e.target instanceof Element && !e.target.closest('button, input, label, a, dialog, .fu-items') && !window.getSelection()?.toString()) showInSidebar();
       }}>
     <div className="fu-card" data-followup-id={row.id} tabIndex={-1}>
       <FollowupProgress followup={row} row={row} masonry />

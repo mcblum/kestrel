@@ -9,6 +9,7 @@
 import type { ByHand, Followup, FollowupPlan, PlanBox, PlanNeed, PlanPick, PlanWork, StatusKey } from '@kestrel/agent-contract/core';
 import type { SessionHas } from './followup-plan-needs.ts';
 import { isCheckingIn } from './followup-run-checks.ts';
+import { actionContext, actionText, choiceMark, needsDecision, notesOf } from './followup-decisions.ts';
 import { hasSubsteps } from './followups.ts';
 
 /** The box and track that hold the items added since the plan was made. They exist only until one of them is changed. */
@@ -64,6 +65,8 @@ export interface LaidItem {
   number: number;
   text: string;
   context?: string;
+  /** The user's own notes, beside a workflow's `context`. */
+  notes?: string;
   /** The heading it is under. */
   under?: string;
   checked: boolean;
@@ -102,18 +105,23 @@ export interface LaidTrack {
 /** What a track is called, wherever it is named. */
 export const trackName = (track: Pick<LaidTrack, 'name' | 'number'>): string => track.name ?? `Track ${track.number}`;
 
-/** An item the run does not cover: finished before it, already given to a session of its own, or taken out of it and left for later. */
+/**
+ * An item the run does not cover: finished before it, already given to a session of its own, taken out of it or chosen
+ * since the plan and left for later, or a decision the user has not made (`decision`).
+ */
 export interface OutsideItem {
   key: string;
   number: number;
   text: string;
-  why: 'done' | 'session' | 'later';
+  why: 'done' | 'session' | 'later' | 'decision';
   session?: string;
 }
 
 export interface PlanLayout {
   tracks: LaidTrack[];
   outside: OutsideItem[];
+  /** The decisions not in the run, as work: what waits for one of them still does (`blockersOf`). */
+  undecided: LaidItem[];
 }
 
 const byPlace = <T extends { at: number; id: string }>(a: T, b: T): number => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -137,12 +145,20 @@ const heldElsewhere = (item: Item, sessionOf: PlanSessionOf): boolean => {
 
 /** The open items a new plan must cover, each exactly once. */
 export const itemsToPlan = (list: Followup, sessionOf: PlanSessionOf): { item: Item & { key: string }; index: number; number: number }[] =>
-  leafItems(list).map((leaf, i) => ({ ...leaf, number: i + 1 })).filter(({ item }) => !item.checked && !heldElsewhere(item, sessionOf));
+  leafItems(list).map((leaf, i) => ({ ...leaf, number: i + 1 })).filter(({ item }) => !item.checked && !heldElsewhere(item, sessionOf) && !needsDecision(item));
 
 /** The try that holds an item: the latest one it was given to that is not over. */
 export function heldBy(work: readonly PlanWork[], key: string): PlanWork | undefined {
   return [...work].reverse().find((w) => !w.over && w.items.includes(key));
 }
+
+/**
+ * Whether the run or a session has an item's work, or may be about to: what the user confirmed for it stands. A start by
+ * hand that named no session counts for as long as it holds the item, and a session of its own until it is archived.
+ */
+export const isTakenUp = (plan: FollowupPlan | null, item: Followup['items'][number], now: number, isArchived: (session: string) => boolean = () => false): boolean =>
+  (item.launchedSessionId !== undefined && !isArchived(item.launchedSessionId))
+  || (plan?.byHand?.[item.key!] ?? []).some((hold) => (hold.session === undefined ? byHandStands(hold, 'missing', now) : !isArchived(hold.session))) || Object.values(plan?.work ?? {}).some((work) => work.some((w) => !w.over && w.state !== 'refused' && w.items.includes(item.key!)));
 
 /** Where a request or a session stands, before its items are looked at. */
 export function workStand(work: PlanWork, facts: PlanFacts): 'working' | 'needs' | 'stopped' | 'idle' {
@@ -187,6 +203,7 @@ export function layoutOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): 
   const inBox = new Map<string, { item: LaidItem; at: number }[]>();
   const outside: OutsideItem[] = [];
   const loose: LaidItem[] = [];
+  const undecided: LaidItem[] = [];
   // What a try was given stays with the box that tried it, wherever a later merge says the item goes.
   const holder = new Map<string, { box: string; at: number }>();
   for (const [box, work] of Object.entries(plan.work)) {
@@ -207,17 +224,28 @@ export function layoutOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): 
     const theirs = session ?? holds.find(({ made }) => made && !made.archived)?.hold.session ?? null;
     const making = holds.some(({ hold, made }) => byHandStands(hold, made ? (made.archived ? 'archived' : 'live') : 'missing', facts.now));
     const own: LaidItem['own'] = theirs ? { session: theirs, stand: ownStand(theirs, facts) } : making ? { session: null, stand: 'working' } : undefined;
+    const isStarted = held !== undefined || own !== undefined;
+    const context = actionContext(item, isStarted);
     const laid: LaidItem = {
-      key: item.key, index, number: i + 1, text: item.text, checked: item.checked, pick: plan.picks[item.key] ?? 'off',
-      needs: plan.needs[item.key] ?? [], locked: item.checked || held !== undefined || own !== undefined,
+      key: item.key, index, number: i + 1, text: actionText(item, isStarted), checked: item.checked, pick: plan.picks[item.key] ?? 'off',
+      needs: plan.needs[item.key] ?? [], locked: item.checked || isStarted,
       ...(own ? { own } : {}),
-      ...(item.context ? { context: item.context } : {}), ...(headingOf(list, index) ? { under: headingOf(list, index)! } : {}), ...(plan.dates[item.key] ? { date: plan.dates[item.key]! } : {}),
+      ...(context ? { context } : {}), ...(notesOf(item) ? { notes: notesOf(item)! } : {}), ...(headingOf(list, index) ? { under: headingOf(list, index)! } : {}), ...(plan.dates[item.key] ? { date: plan.dates[item.key]! } : {}),
     };
+    // A question is work only once it is answered, and in the run only with the answer the user put into it. What was planned
+    // as an answer and asks nothing any more is other work, which the user has not seen: it is added and confirmed anew.
+    if ((item.decision || plan.chose?.[item.key] !== undefined) && !item.checked && !isStarted && !heldElsewhere(item, facts.sessionOf)) {
+      const asks = needsDecision(item);
+      if (asks || plan.chose?.[item.key] !== (choiceMark(item) ?? undefined)) {
+        undecided.push(laid);
+        return void outside.push({ key: item.key, number: laid.number, text: laid.text, why: asks ? 'decision' : 'later' });
+      }
+    }
     if (box) return void inBox.set(box, [...(inBox.get(box) ?? []), { item: laid, at: place && place.box === box ? place.at : held?.at ?? 0 }]);
-    if (item.checked) return void outside.push({ key: item.key, number: laid.number, text: item.text, why: 'done' });
-    if (heldElsewhere(item, facts.sessionOf)) return void outside.push({ key: item.key, number: laid.number, text: item.text, why: 'session', session: item.launchedSessionId! });
+    if (item.checked) return void outside.push({ key: item.key, number: laid.number, text: laid.text, why: 'done' });
+    if (heldElsewhere(item, facts.sessionOf)) return void outside.push({ key: item.key, number: laid.number, text: laid.text, why: 'session', session: item.launchedSessionId! });
     // Off by the user's own choice and with no place: taken out of the run. One nobody chose anything about yet is new.
-    if (plan.picks[item.key] === 'off' && !own) return void outside.push({ key: item.key, number: laid.number, text: item.text, why: 'later' });
+    if (plan.picks[item.key] === 'off' && !own) return void outside.push({ key: item.key, number: laid.number, text: laid.text, why: 'later' });
     loose.push(laid);
   });
   const boxes = Object.values(plan.boxes).flatMap((box): LaidBox[] => {
@@ -238,7 +266,7 @@ export function layoutOf(plan: FollowupPlan, list: Followup, facts: PlanFacts): 
     .map((id) => ({ id, at: id === NEW_TRACK ? Infinity : plan.tracks[id] ?? Number.MAX_VALUE }))
     .sort(byPlace)
     .map(({ id }, i): LaidTrack => ({ id, number: i + 1, ...(plan.names?.[id] ? { name: plan.names[id] } : {}), boxes: boxes.filter((b) => b.track === id).sort((a, b) => Number(b.started) - Number(a.started) || byPlace(a, b)) }));
-  return { tracks, outside };
+  return { tracks, outside, undecided };
 }
 
 export const boxesOf = (layout: PlanLayout): LaidBox[] => layout.tracks.flatMap((t) => t.boxes);
@@ -250,8 +278,8 @@ export const wanted = (item: LaidItem): boolean => !item.checked && item.pick !=
 
 /** Something in the plan's order that cannot work, or that leaves out what a chosen item waits for. */
 export interface PlanConflict {
-  /** `order`: `before` can never be done first as things are. `left-out`: it is not chosen. */
-  kind: 'order' | 'left-out';
+  /** `order`: `before` can never be done first as things are. `left-out`: it is not chosen. `decision`: it is a decision that is not in the run. */
+  kind: 'order' | 'left-out' | 'decision';
   before: LaidItem;
   after: LaidItem;
   /** The agent's words for why one waits for the other; null when only their place in the track says so. */
@@ -308,6 +336,8 @@ export function conflictsOf(layout: PlanLayout): PlanConflict[] {
         if (!wanted(item) || taken(box, item)) continue;
         for (const need of item.needs) {
           const target = itemAt.get(need.key);
+          const open = need.waived ? undefined : layout.undecided.find((i) => i.key === need.key);
+          if (open) say({ kind: 'decision', before: open, after: item, why: need.why });
           if (need.waived || !target || target.item.checked) continue;
           if (!wanted(target.item)) say({ kind: 'left-out', before: target.item, after: item, why: need.why });
           // One above it in its own track is in place already: what closes the circle is the wait that is not.
@@ -342,7 +372,7 @@ export function workComputer(box: Pick<LaidBox, 'work'>): string | null | undefi
 }
 
 /** What a confirmed box waits for. */
-export type PlanBlocker = { kind: 'box'; box: LaidBox } | { kind: 'item'; item: LaidItem; box: LaidBox } | { kind: 'date'; date: string };
+export type PlanBlocker = { kind: 'box'; box: LaidBox } | { kind: 'item'; item: LaidItem; box: LaidBox } | { kind: 'decision'; item: LaidItem } | { kind: 'date'; date: string };
 
 /** A day as this computer's clock has it, as a plan writes it. */
 export function dayOf(at: number): string {
@@ -363,6 +393,8 @@ export function blockersOf(layout: PlanLayout, box: LaidBox, now: number): PlanB
   const items = box.items.filter((i) => !i.checked && i.pick === 'go');
   for (const item of items) for (const need of item.needs) {
     if (need.waived) continue;
+    const open = layout.undecided.find((i) => i.key === need.key);
+    if (open && !out.some((b) => b.kind === 'decision' && b.item === open)) out.push({ kind: 'decision', item: open });
     for (const other of boxesOf(layout)) {
       const target = other === box ? undefined : other.items.find((i) => i.key === need.key);
       if (target && !target.checked && !out.some((b) => b.kind === 'box' && b.box === other)) out.push({ kind: 'item', item: target, box: other });
@@ -422,8 +454,10 @@ export function boxStand(layout: PlanLayout, box: LaidBox, facts: PlanFacts): Bo
   const blockers = blockersOf(layout, box, facts.now);
   if (!blockers.length && box.by === 'session' && box.hold) return { stand: 'computer', note: box.hold };
   if (!blockers.length) return { stand: box.by === 'you' ? 'needs' : 'room', note: null };
-  const halted = blockers.find((b) => b.kind !== 'date' && boxHalted(layout, b.box, facts));
-  if (halted && halted.kind !== 'date') return { stand: 'waiting', note: `“${halted.box.name}” stopped, so this has not started.` };
+  const open = blockers.find((b) => b.kind === 'decision');
+  if (open) return { stand: 'waiting', note: `Waits for #${open.item.number} ${open.item.text}, which is not in the run.` };
+  const halted = blockers.find((b) => 'box' in b && boxHalted(layout, b.box, facts));
+  if (halted && 'box' in halted) return { stand: 'waiting', note: `“${halted.box.name}” stopped, so this has not started.` };
   const first = blockers[0]!;
   if (first.kind === 'date') return { stand: 'date', note: null };
   return { stand: 'waiting', note: first.kind === 'item' ? `Waits for #${first.item.number} ${first.item.text}` : null };
@@ -434,7 +468,7 @@ function boxHalted(layout: PlanLayout, box: LaidBox, facts: PlanFacts, seen: Rea
   if (seen.has(box.id)) return false;
   if (box.open) return workStand(box.open, facts) === 'stopped';
   const ahead = new Set([...seen, box.id]);
-  return blockersOf(layout, box, facts.now).some((b) => b.kind !== 'date' && boxHalted(layout, b.box, facts, ahead));
+  return blockersOf(layout, box, facts.now).some((b) => 'box' in b && boxHalted(layout, b.box, facts, ahead));
 }
 
 /** Where an item stands, given where its box does. */

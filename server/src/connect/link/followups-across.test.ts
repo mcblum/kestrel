@@ -5,7 +5,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKestrelServer } from '../../http.ts';
-import { MAX_FIELDS, MAX_VALUE, mergeFields } from '@kestrel/agent-contract/sidebar';
+import { MAX_FIELDS, MAX_VALUE, mergeFields, stampSet } from '@kestrel/agent-contract/sidebar';
 import { bookWithNew, keptFollowupId, MAX_FOLLOWUPS, placeKey, runnerField, withKeys } from '../../shared/account-followups.ts';
 import { HOLD_NOT_RECORDED, RUN_CLAIM_UNREACHABLE, RUN_CLAIMED_ELSEWHERE, RUN_NOT_RECORDED, runClaimRefused } from '../../followups/claim.ts';
 import { runList, runListOn } from '../../followups/held-ops.ts';
@@ -16,7 +16,7 @@ import { HELD_BY_HAND } from '../../followups/words.ts';
 import { byHandsOf } from '../../shared/followup-plan-fields.ts';
 import { ConnectDispatcher } from '../dispatcher.ts';
 import { createProject } from '../../project-store.ts';
-import { followupId } from '@kestrel/factories';
+import { decisionRev, followupId } from '@kestrel/factories';
 import { FOLLOWUP_STAYS } from '../../followups/over-connect.ts';
 import type { FakeService } from './connect-fakes.ts';
 import { ServiceRefusal } from './service.ts';
@@ -88,6 +88,42 @@ describe('followups, on two desks of one account', () => {
     expect(await here.view()).toMatchObject({ pinned: null, rows: [{ id, title: 'Before the release', items: [{ text: 'Write the notes' }, { text: 'Post them' }] }] });
   });
 
+  it('notes written on one computer and details on the other both stand on both, and stay after a run’s refresh', async () => {
+    const { laptop, mini } = await account();
+    const [here, there] = [lists(laptop), lists(mini)];
+    const id = (await here.saveManual(null, { title: 'Morning', items: [{ text: 'Media', checked: false, context: 'By hand' }, { text: 'Dump', checked: false }] })).pinned!;
+    await exchange(laptop, mini);
+    const opened = (await there.view()).rows[0]!;
+    const edit = (n: number, more: object) => ({
+      original: { title: 'Morning', items: opened.items.map((i, at) => ({ key: i.key, text: i.text, checked: false, ...(at === n ? { context: i.context ?? '', notes: '' } : {}) })) },
+      edit: { title: 'Morning', items: opened.items.map((i, at) => ({ text: i.text, checked: false, ...(at === n ? more : {}) })) }, itemOrigins: [0, 1],
+    });
+    await there.saveManual(id, edit(0, { notes: 'Leave the files' }));
+    await here.saveManual(id, edit(1, { context: 'Both sides' }));
+    await exchange(mini, laptop, mini);
+    for (const desk of [here, there]) expect((await desk.view()).rows[0]!.items).toMatchObject([{ text: 'Media', context: 'By hand', notes: 'Leave the files' }, { text: 'Dump', context: 'Both sides' }]);
+  });
+
+  it('an edit of long details through the HTTP route is taken whole', async () => {
+    const { laptop } = await account();
+    laptop.runtime.followups = lists(laptop);
+    const items = Array.from({ length: 60 }, (_, n) => ({ text: `Item ${n}`, checked: false }));
+    const id = (await lists(laptop).saveManual(null, { title: 'Long', items })).pinned!;
+    const policy = { token: 'test-token', allowedOrigins: ['http://localhost:5173'], port: 0 };
+    const server = createKestrelServer(laptop.workspace, policy, laptop.runtime, { followups: lists(laptop) });
+    await server.listen();
+    policy.port = (server.server.address() as AddressInfo).port;
+    try {
+      const body = JSON.stringify({ original: { title: 'Long', items }, edit: { title: 'Long', items: items.map((i) => ({ ...i, context: 'é'.repeat(700) })) }, itemOrigins: items.map((_, n) => n) });
+      expect(Buffer.byteLength(body)).toBeGreaterThan(64 * 1024);
+      const saved = await fetch(`http://127.0.0.1:${policy.port}/api/followups/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json', Origin: 'http://localhost:5173' }, body });
+      expect([saved.status, saved.ok ? '' : await saved.text()]).toEqual([200, '']);
+    } finally {
+      await server.close();
+    }
+    expect((await lists(laptop).view()).rows[0]!.items[59]!.context).toBe('é'.repeat(700));
+  });
+
   it('a check and an edit of a Mac mini session’s checklist, made through the laptop’s own HTTP route, reach the Mac mini', async () => {
     const { laptop, mini } = await account();
     mini.fake.script = (turn) => turn.emit({ type: 'message', id: `a${turn.n}`, text: '1. Merge the schema', delta: '', done: true });
@@ -148,6 +184,64 @@ describe('followups, on two desks of one account', () => {
     await report(mini);
     await exchange(mini, laptop);
     expect((await here.view()).rows).toMatchObject([{ items: [{ checked: true, source: { state: 'open' } }, { checked: true, source: { state: 'done' } }] }]);
+  });
+
+  it('a workflow lists the replacement for a chosen action whose session was archived on another computer, and not before', async () => {
+    const { laptop, mini } = await account();
+    const decision = { options: [{ id: 'more', label: 'Add memory' }, { id: 'less', label: 'Run fewer jobs' }] };
+    const parsed = parseWorkflow({ name: 'Daily', start: 'list', stages: { list: { does: { action: 'followup', key: 'daily', title: 'Daily', collection: 'items' }, retries: 0, to: [{ stage: 'end' }] } } }, { roles: BUILT_IN_ROLES, agents: [] });
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const report = async (fields: Record<string, unknown>) => {
+      await laptop.workspace.factoryStore.put('f1', 'items', 'a', fields as never, 'test');
+      let run = workflowStep(newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Daily' }, def: parsed.workflow, machine: laptop.id(), lead: null, project: null, input: { kind: 'session', text: 'Go.' } as never, inFactory: { id: 'f1', name: 'Mine' } }, Date.now()), { type: 'started' }, Date.now()).run;
+      await new StepActions({ ...stepDeps({ ws: laptop.workspace } as unknown as Parameters<typeof stepDeps>[0]), current: async () => run }).pass([run], async (_id, event) => (run = workflowStep(run, event, Date.now()).run));
+      expect(run).toMatchObject({ state: 'ended' });
+    };
+    await report({ text: 'What now?', decision });
+    const here = lists(laptop);
+    const row = async () => (await here.view()).rows[0]!;
+    const { id, turn, items: [asked] } = await row();
+    await here.saveManual(turn, { choose: { key: asked!.key, option: 'more', rev: decisionRev(asked!) } });
+    const project = await createProject(mini.workspace, { name: 'Shop' });
+    const worker = await mini.runtime.start({ agent: 'claude', projectId: project.id, prompt: 'Add memory' });
+    await mini.settle();
+    const heard = async () => { await mini.desk.held!.run(); await laptop.desk.replica!.run(); };
+    await heard();
+    await here.patch({ id }, { runSessionId: 'lead' });
+    await here.saveManual(turn, { launchKey: (await row()).items[0]!.launchKey, launchedSessionId: worker.id });
+
+    await report({ text: 'Replace the worker', decision: null });
+    expect((await row()).items[0]).toMatchObject({ text: 'What now?', choice: { label: 'Add memory' } });
+    await mini.runtime.archiveSession(worker.id);
+    await heard();
+    await until(async () => (await laptop.workspace.view()).archived.sessions.some((s) => s.id === worker.id));
+    expect((await laptop.workspace.state()).archived.sessions).toEqual([]);
+    await report({ text: 'Replace the worker', decision: null });
+    const now = (await row()).items[0]!;
+    expect(now).toMatchObject({ text: 'Replace the worker', checked: false });
+    expect(now).not.toHaveProperty('choice');
+  });
+
+  it('an older Kestrel’s check of an unanswered question reaches the others and counts on none of them', async () => {
+    const { laptop, mini } = await account();
+    const decision = { options: [{ id: 'more', label: 'Add memory' }, { id: 'less', label: 'Run fewer jobs' }] };
+    await laptop.workspace.followups.change((book, now) => bookWithKept(book, { factory: 'f1', key: 'daily', title: 'Daily', project: null, workflow: 'Daily', items: [{ id: 'a', text: 'What now?', decision }] }, now));
+    await exchange(laptop, mini);
+    const [here, there] = [lists(laptop), lists(mini)];
+    const item = async (desk: FollowupsService) => (await desk.view()).rows[0]!.items[0]!;
+    const { key } = await item(there);
+    const { id, turn } = (await there.view()).rows[0]!;
+    // The write itself, as a Kestrel that knows no questions makes it, on a computer whose clock is ahead.
+    await mini.workspace.followups.change((book, now) => ({ book: stampSet(book, { [`f|${id}|i|${key}|checked`]: true }, now + 60_000), answer: null }));
+    await exchange(mini, laptop);
+    expect((await laptop.workspace.followups.book())[`f|${id}|i|${key}|checked`]![1]).toBe(true);
+    for (const desk of [here, there]) expect((await item(desk)).checked).toBe(false);
+    await here.saveManual(turn, { choose: { key, option: 'less', rev: decisionRev(await item(here)) } });
+    await exchange(laptop, mini);
+    for (const desk of [here, there]) expect(await item(desk)).toMatchObject({ checked: false, choice: { option: 'less' } });
+    await there.saveManual(turn, { item: 0, checked: true });
+    await exchange(mini, laptop);
+    for (const desk of [here, there]) expect((await item(desk)).checked).toBe(true);
   });
 
   it('a followup kept by a factory whose every project is kept off never leaves the computer', async () => {

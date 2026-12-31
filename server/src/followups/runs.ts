@@ -4,8 +4,9 @@ import type { SessionRuntime } from '../runtime.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, orchestrates, runInstructions, type FollowupRow } from '@kestrel/factories';
+import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, orchestrates, runInstructions, type FollowupRow, choiceMark, needsDecision, actionText } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
+import { CHOOSE_FIRST } from './edit.ts';
 import type { FollowupsService } from './service.ts';
 import type { RunComputer } from './computers.ts';
 import { usualRunInstructions } from './run-instructions.ts';
@@ -203,8 +204,8 @@ export class FollowupRuns {
   async itemsFor(id: string) {
     const run = await this.runById(id);
     const row = run && (await this.lists.view()).rows.find(entry => entry.id === run.snapshot.id && !entry.followupArchived);
-    return row ? row.items.map(({ text, depth, checked, launchKey, launchedSessionId }) => ({
-      text, depth, checked, key: launchKey, worker: launchedSessionId,
+    return row ? row.items.filter(item => !needsDecision(item, item.launchedSessionId !== undefined)).map(item => ({
+      text: actionText(item, true), depth: item.depth, checked: item.checked, key: item.launchKey, worker: item.launchedSessionId,
     })) : null;
   }
 
@@ -232,6 +233,7 @@ export class FollowupRuns {
       const existing = item.launchedSessionId;
       if (existing) throw new Refused(`This item already has an assigned session (${existing}). Continue it with ask_session.`);
       requireLeaf(row, index);
+      if (needsDecision(item)) throw new Refused(CHOOSE_FIRST);
       const project = state.projects.find(entry => entry.id === run.snapshot.projectId);
       if (run.snapshot.projectId && !project) throw new Refused('The followup project is unavailable.');
       if (project && run.machine && this.runtime.elsewhere?.keptOff().includes(project.id)) throw new Refused('The followup project is kept off Kestrel Connect.');
@@ -249,7 +251,8 @@ export class FollowupRuns {
         const index = latest?.items.findIndex(entry => entry.launchKey === key) ?? -1;
         const target = latest?.items[index];
         if (!latest || latest.followupArchived || !target || target.checked || target.launchedSessionId
-          || target.text !== item.text || target.context !== item.context || target.depth !== item.depth) {
+          || target.text !== item.text || target.context !== item.context || target.notes !== item.notes || target.depth !== item.depth
+          || choiceMark(target) !== choiceMark(item) || needsDecision(target)) {
           throw new Refused('The checklist changed while this assignment was pending. Check session_status and try again.');
         }
         requireLeaf(latest, index);

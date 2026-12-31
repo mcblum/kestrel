@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import type { AgentAdapter } from '@kestrel/agent-contract';
 import { AGENT_LABEL, Refused, type Agent, type ChatMessage, type Session } from '@kestrel/agent-contract/core';
 import type { StoredDetail } from './persistence/types.ts';
-import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, pointSummary, sameAside, type AsideOf, type AsideSubject } from '@kestrel/agent-contract/sessions';
+import { ASIDE_KEY_MAX, ASIDE_NAME, ASIDE_WORD, asideBrief, asideRefusal, asideTitle, followupOwner, ownedByFollowup, pointSummary, sameAside, type AsideOf, type AsideSubject } from '@kestrel/agent-contract/sessions';
 import { forkPointOf, startersOf, turnSpans, turnUnderWay } from '@kestrel/agent-contract';
 import type { NewSession, Workspace } from './workspace.ts';
 
@@ -134,6 +134,8 @@ export class Asides {
     const state = await this.deps.workspace.state();
     const main = state.sessions.find((s) => s.id === sessionId);
     if (!main) throw new Refused('No such session.');
+    // One about a saved followup is asked for again by its own id, on whichever computer runs it.
+    if (main.aside && ownedByFollowup(main.aside)) return this.remade(main, request.agent);
     if (main.aside) throw new Refused(`A ${ASIDE_WORD} has no ${ASIDE_WORD}s of its own: ask about it here.`);
     const agent = request.agent ?? main.agent;
     const existing = state.sessions.find((s) => s.aside && sameAside(s.aside, { sessionId, key: request.key }));
@@ -144,15 +146,25 @@ export class Asides {
     if (!request.agent || existing.agent === agent || !(await this.untouched(existing.id))) return existing;
     // Made again from the same point, about the same thing: what it was told then (its first news) is kept. The new
     // one is checked and built first, so a refusal leaves the old one as it was.
-    const before = await this.deps.conversation(existing.id);
     const { name, summary } = existing.aside!;
-    const made = await this.prepare(main, { ...request, agent, at: existing.aside!.at, subject: request.subject ?? (name ? { name, summary } : null) }, typeof before?.inbox?.[0] === 'string' ? before.inbox[0] : undefined);
+    const made = await this.prepare(main, { ...request, agent, at: existing.aside!.at, subject: request.subject ?? (name ? { name, summary } : null) }, await this.briefOf(existing.id));
+    return this.swap(existing, made);
+  }
+
+  /** What a sidebar was told when it started. */
+  private async briefOf(id: string): Promise<string | undefined> {
+    const first = (await this.deps.conversation(id))?.inbox?.[0];
+    return typeof first === 'string' ? first : undefined;
+  }
+
+  /** Puts `made` in the place of a sidebar nothing was asked in, and removes that one. */
+  private async swap(existing: Session, made: Prepared): Promise<Session> {
     // The swap itself: only while nothing is being asked in the old one, and only if it is still untouched.
     if (this.replying.has(existing.id) || this.swapping.has(existing.id)) return existing;
     this.swapping.add(existing.id);
     try {
       if (!(await this.untouched(existing.id))) return existing;
-      const replacement = await this.deps.workspace.addAside(sessionId, made.session, made.detail);
+      const replacement = await this.deps.workspace.addAside(existing.aside!.sessionId, made.session, made.detail);
       try {
         await this.deps.remove(existing.id);
       } catch (error) {
@@ -163,6 +175,45 @@ export class Asides {
     } finally {
       this.swapping.delete(existing.id);
     }
+  }
+
+  /**
+   * The sidebar about a question in a saved followup that has no conversation to start from: the one there is with that
+   * key, or a new one. It starts a conversation of its own, read only, in the followup's project when this computer has
+   * it, and is told only `subject`. `stays`: nothing of it may leave this computer.
+   */
+  async openAbout(followup: string, request: { key: string; subject: AsideSubject; projectId: string | null; agent: Agent; stays: boolean }): Promise<Session> {
+    const sessionId = followupOwner(followup);
+    const making = `${sessionId}\n${request.key}`;
+    const pending = this.making.get(making);
+    if (pending) return pending;
+    const made = (async () => {
+      const state = await this.deps.workspace.state();
+      const existing = state.sessions.find((s) => s.aside && sameAside(s.aside, { sessionId, key: request.key }));
+      if (existing) return existing;
+      const project = state.projects.find((p) => p.id === request.projectId && !p.away);
+      const { name, summary, context } = request.subject;
+      const of: AsideOf = { sessionId, at: request.key, key: request.key, name, summary, ...(request.stays ? { stays: true as const } : {}) };
+      const ready = this.prepareAbout(of, project?.id ?? null, request.agent, asideBrief(of, context ?? summary));
+      return this.deps.workspace.addAside(sessionId, ready.session, ready.detail);
+    })().finally(() => this.making.delete(making));
+    this.making.set(making, made);
+    return made;
+  }
+
+  private prepareAbout(of: AsideOf, projectId: string | null, agent: Agent, brief: string): Prepared {
+    if (!this.deps.adapterFor(agent)) throw new Refused(`${AGENT_LABEL[agent]} is unavailable.`);
+    return {
+      session: { title: asideTitle(of), agent, startedIn: projectId, startedFolderId: null, groupId: null, state: 'done', note: ASIDE_NAME, aside: of },
+      detail: { messages: [], files: [], agentOutput: '', kestrelTools: 'unknown', agentSessionId: null, settings: { model: '', permission: 'readonly' }, inbox: [brief] },
+    };
+  }
+
+  /** A followup's sidebar with the agent asked for: made again, told the same, while nothing was asked in it. */
+  private async remade(existing: Session, agent: Agent | undefined): Promise<Session> {
+    if (!agent || existing.agent === agent || !(await this.untouched(existing.id))) return existing;
+    const { order: _order, ...of } = existing.aside!;
+    return this.swap(existing, this.prepareAbout(of, existing.startedIn, agent, (await this.briefOf(existing.id)) ?? asideBrief(of, of.summary)));
   }
 
   /** Whether a sidebar is still there and nothing was asked in it. */

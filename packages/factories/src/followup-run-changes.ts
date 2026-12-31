@@ -2,12 +2,13 @@
 // of the run and left on the list for later, or deleted from the list too; and either put back. The list and the plan come out together, for one write, so no plan ever places an item
 // the list does not have. Every other change is of the plan alone (followup-plan-changes.ts). Work that has started is
 // never taken out, and what is added never joins it. Pure.
-import { Refused, RUN_AUTHORITIES, type Followup, type FollowupItemSource, type FollowupPlan, type PlanNeed, type PlanPick, type RunPolicy } from '@kestrel/agent-contract/core';
+import { Refused, RUN_AUTHORITIES, type Followup, type FollowupChoice, type FollowupDecision, type FollowupItemSource, type FollowupPlan, type PlanNeed, type PlanPick, type RunPolicy } from '@kestrel/agent-contract/core';
 import { summarized, withRemoved } from './followup-list.ts';
 import { ANOTHER_TRACK, boxNameOf, changePlan, conflictText, PLAN_CHANGED, type ChangeContext, type PlanChange } from './followup-plan-changes.ts';
+import { actionText, choiceMark, needsDecision, storedChoice, storedDecision } from './followup-decisions.ts';
 import { boxesNowhere, boxesOf, conflictsOf, layoutOf, nowhereText, planItems } from './followup-plan.ts';
 import { NOT_SHOWN, samePolicy, withoutAuthority } from './followup-run-policy.ts';
-import { hasSubsteps, parseFollowupItems } from './followups.ts';
+import { followupNotes, hasSubsteps, parseFollowupItems } from './followups.ts';
 
 /** The most items one change may add as a track. */
 export const TRACK_ITEMS_MAX = 100;
@@ -18,7 +19,10 @@ export interface DeletedItem {
   text: string;
   depth?: number;
   context?: string;
+  notes?: string;
   source?: FollowupItemSource;
+  decision?: FollowupDecision;
+  choice?: FollowupChoice;
   after: string | null;
 }
 
@@ -97,7 +101,7 @@ const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<st
 function inOwnBox({ plan, list }: RunState, key: string, to: { track: string; before?: string }, ctx: ChangeContext): FollowupPlan {
   const placed = changePlan(plan, list, { do: 'move', item: key, to }, ctx);
   const box = placed.boxes[placed.places[key]!.box]!;
-  return { ...placed, boxes: { ...placed.boxes, [box.id]: { ...box, name: boxNameOf(list.items.find((i) => i.key === key)!.text) } } };
+  return { ...placed, boxes: { ...placed.boxes, [box.id]: { ...box, name: boxNameOf(actionText(list.items.find((i) => i.key === key)!)) } } };
 }
 
 /** The step new work is in, with the project and the name it was given. */
@@ -175,8 +179,8 @@ function deletionOf(plan: FollowupPlan, list: Followup, index: number): NonNulla
   const key = list.items[index]!.key!;
   return {
     rows: rowsWith(list, index).map((at): DeletedItem => {
-      const { key: own, text, depth, context, source } = list.items[at]!;
-      return { key: own!, text, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(source ? { source: { ...source } } : {}), after: list.items[at - 1]?.key ?? null };
+      const { key: own, text, depth, context, notes, source, decision, choice } = list.items[at]!;
+      return { key: own!, text, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(notes ? { notes } : {}), ...(source ? { source: { ...source } } : {}), ...(decision ? { decision } : {}), ...(choice ? { choice } : {}), after: list.items[at - 1]?.key ?? null };
     }),
     needs: (plan.needs[key] ?? []).map((n) => ({ ...n })), ...(plan.dates[key] ? { date: plan.dates[key] } : {}),
   };
@@ -186,7 +190,7 @@ function deletionOf(plan: FollowupPlan, list: Followup, index: number): NonNulla
 export function removalOf(plan: FollowupPlan, list: Followup, key: string, deletes = false): Restore | null {
   const index = list.items.findIndex((i) => i.key === key);
   const waited = Object.entries(plan.needs).flatMap(([item, needs]) => needs.filter((n) => n.key === key).map(({ key: _key, ...why }) => ({ item, ...why })));
-  const isLater = !plan.places[key] && plan.picks[key] === 'off';
+  const isLater = !plan.places[key] && (plan.picks[key] === 'off' || list.items[index]?.decision !== undefined || plan.chose?.[key] !== undefined);
   if (index < 0 || (isLater && !deletes)) return null;
   return {
     do: 'restore', item: key, ...(plan.places[key] ? { place: { ...plan.places[key] } } : {}), pick: plan.picks[key] ?? 'off', waited,
@@ -212,7 +216,7 @@ function removed({ plan, list }: RunState, key: string, ctx: ChangeContext): Run
   const item = planItems(layout).find((i) => i.key === key);
   const outside = layout.outside.find((i) => i.key === key);
   // Asked again because the answer was lost: it is out already.
-  if (outside?.why === 'later') return { plan, list };
+  if (outside?.why === 'later' || outside?.why === 'decision') return { plan, list };
   if (item?.checked || outside?.why === 'done') throw new Refused(`“${(item ?? outside)!.text}” is done, so it stays in the run.`);
   if (item?.own || outside) throw new Refused(`“${(item ?? outside)!.text}” is done by a session of its own, so it cannot be removed from the run.`);
   if (!item) throw new Refused(PLAN_CHANGED);
@@ -234,16 +238,26 @@ function removed({ plan, list }: RunState, key: string, ctx: ChangeContext): Run
   };
 }
 
+function notesAgain(notes: string | undefined): Pick<Item, 'notes'> {
+  try {
+    const said = followupNotes(notes);
+    return said ? { notes: said } : {};
+  } catch (error) {
+    throw new Refused((error as Error).message);
+  }
+}
+
 /** The list with deleted rows back where they were; a row whose neighbour is gone goes last. */
 function withRows(list: Followup, back: readonly DeletedItem[], mint: () => string): Followup {
   let items = [...list.items];
-  for (const { after, depth = 0, source, key, text, context } of back) {
+  for (const { after, depth = 0, source, key, text, context, notes, decision: asked, choice: chosen } of back) {
+    const [decision, choice] = [asked ? storedDecision(asked) : null, chosen ? storedChoice(chosen) : null];
     const before = after === null ? -1 : items.findIndex((i) => i.key === after);
     // Never in where it would take over what is under another heading.
     const isLost = (after !== null && before < 0) || (items[before + 1]?.depth ?? 0) > depth;
     const at = isLost ? items.length : before + 1;
     const fits = isLost || at === 0 ? 0 : Math.min(depth, (items[at - 1]!.depth ?? 0) + 1);
-    const row: Item = { ...itemOf(text, context), key, checked: false, ...(fits ? { depth: fits } : {}), ...(source ? { source } : {}), ...(list.runSessionId ? { launchKey: mint() } : {}) };
+    const row: Item = { ...itemOf(text, context), ...notesAgain(notes), key, checked: false, ...(fits ? { depth: fits } : {}), ...(source ? { source } : {}), ...(decision ? { decision, ...(choice ? { choice } : {}) } : {}), ...(list.runSessionId ? { launchKey: mint() } : {}) };
     items = [...items.slice(0, at), row, ...items.slice(at)];
   }
   const ids = new Set(back.flatMap((i) => (i.source ? [i.source.id] : [])));
@@ -293,7 +307,13 @@ function restored(state: RunState, asked: Restore, ctx: ChangeContext): RunState
 
 /** An item left for later put into the run again, where the user put it: selected, and started only once they confirm it. */
 function takenUp({ plan, list }: RunState, key: string, to: Extract<PlanChange, { do: 'move' }>['to'], ctx: ChangeContext): RunState {
-  const loose = { ...plan, picks: { ...plan.picks, [key]: 'on' as const } };
+  const item = list.items.find((i) => i.key === key)!;
+  if (needsDecision(item)) throw new Refused(`Choose an option for “${item.text}” first.`);
+  const mark = choiceMark(item);
+  // It goes in where the user puts it now, with the answer it has now: a place and a confirmation from an earlier answer say nothing of this one.
+  const { chose = {}, ...rest } = plan;
+  const marks = mark ? { ...chose, [key]: mark } : without(chose, key);
+  const loose = { ...rest, places: without(plan.places, key), picks: { ...plan.picks, [key]: 'on' as const }, ...(Object.keys(marks).length ? { chose: marks } : {}) };
   return { list, plan: 'box' in to ? changePlan(loose, list, { do: 'move', item: key, to }, ctx) : inOwnBox({ plan: loose, list }, key, to, ctx) };
 }
 
@@ -333,7 +353,7 @@ function changed(plan: FollowupPlan, list: Followup, asked: RunChange, ctx: Chan
     case 'restore': return restored(state, asked, ctx);
     case 'move': {
       const { item, to } = asked;
-      if (item !== undefined && layoutOf(plan, list, ctx).outside.some((i) => i.key === item && i.why === 'later')) return takenUp(state, item, to, ctx);
+      if (item !== undefined && layoutOf(plan, list, ctx).outside.some((i) => i.key === item && (i.why === 'later' || i.why === 'decision'))) return takenUp(state, item, to, ctx);
     }
   }
   return { list, plan: changePlan(plan, list, asked, ctx) };

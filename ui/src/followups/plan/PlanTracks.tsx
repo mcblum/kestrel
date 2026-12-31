@@ -4,7 +4,7 @@
 // row holds what the header would.
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowDown, ArrowUpRight, CalendarDays, ChevronRight, Factory, GripVertical, MessagesSquare, Plus, Settings2, Trash2, UserRound } from 'lucide-react';
-import { ANOTHER_TRACK, boxStand, canTroubleshoot, NEW_TRACK, dayOf, itemStand, itemsToStart, mainStarted, ownItem, startedByItem, startedBySession, startedByWork, trackName, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanStand, type StartedWork } from '@kestrel/factories';
+import { ANOTHER_TRACK, answeredWith, boxStand, canTroubleshoot, NEW_TRACK, dayOf, itemStand, itemsToStart, mainStarted, ownItem, startedByItem, startedBySession, startedByWork, trackName, trackStand, workStand, type BoxStand, type LaidBox, type LaidItem, type LaidTrack, type PlanFacts, type PlanStand, type StartedWork } from '@kestrel/factories';
 import { InboxPick } from '../../components/InboxList.tsx';
 import { Listing } from '../../components/Listing.tsx';
 import { ListingCheckbox, type RowSelection } from '../../components/ListingSelection.tsx';
@@ -127,9 +127,13 @@ function ItemDetail({ p, box, item }: { p: TracksProps; box: LaidBox; item: Laid
   const reply = useRunReplies().get(session ?? '');
   const result = item.checked ? p.view.needs.items[item.key]?.result ?? null : null;
   const replied = reply?.from === 'item' && p.view.facts.sessionOf(session!)?.status === 'working' ? reply : null;
+  const question = p.view.row.items.find((i) => i.key === item.key && i.decision);
+  const context = question ? answeredWith(question) : item.context;
   return <li className="plan-detail">
     {item.under && <small>Under “{item.under}”</small>}
-    {item.context ? <p>{item.context}</p> : !item.under && !waits.length && !said && !result && <small>No more details were saved with this item.</small>}
+    {context && <p>{context}</p>}
+    {item.notes && <p className="run-result-said"><strong>Your notes</strong>{item.notes}</p>}
+    {!context && !item.notes && !item.under && !waits.length && !said && !result && <small>No more details were saved with this item.</small>}
     {waits.map((w) => <small key={w.on.key}><span className="plan-todo">Waits for #{w.on.number} {w.on.text}</span>{w.why}</small>)}
     {result && <p className="run-result-said"><strong>Result</strong>{result}</p>}
     {said && <Said reply={said.said} session={said.session} />}

@@ -1,4 +1,4 @@
-import type { FollowupRow } from '@kestrel/factories';
+import { actionText, type FollowupRow } from '@kestrel/factories';
 import { dailyPeriod, type DailyFeature, type BearingsMomentRow, type BearingsView } from '@kestrel/bearings';
 
 export function briefHeadline(row: BearingsMomentRow) {
@@ -95,7 +95,7 @@ export function recapSteps(feature: DailyFeature, rows: readonly FollowupRow[]) 
   const pending = lists.flatMap(row => {
     const open = row.items.filter(item => !item.checked);
     const parents = open.filter(item => !item.depth);
-    return (parents.length ? parents : open).map(item => item.text);
+    return (parents.length ? parents : open).map(item => actionText(item));
   });
   const next = unchanged && feature.next ? feature.next : [...new Set(pending)].slice(0, 3).join(' · ');
   return { next, lists };

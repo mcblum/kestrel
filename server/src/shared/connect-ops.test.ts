@@ -297,6 +297,10 @@ describe('the operations', () => {
     ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: 'x', itemOrigins: [] }, /edit must be/],
     ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: {}, itemOrigins: ['0'] }, /itemOrigins must say/],
     ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: {} }, /itemOrigins must say/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1', choose: { key: 'k', option: 7, rev: 'r' } }, /option must be/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1', choose: { key: 'k', option: 'a' } }, /rev must be/],
+    ['session.followupItem', { sessionId: 's1', turn: 't1', choose: { key: 'k', option: 'a', rev: 'r', label: 'x' } }, /takes only key, option and rev/],
+    ['session.followupItem', { ...GOOD['session.followupItem']!, choose: { key: 'k', option: 'a', rev: 'r' } }, /on its own/],
     // Counted in bytes, as the window's own request is: three to a character here.
     ['session.followupItem', { sessionId: 's1', turn: 't1', original: {}, edit: { title: '\u4e00'.repeat(22_000) }, itemOrigins: [] }, /at most 64 KB/],
     ['session.followupItem', { ...GOOD['session.followupItem']!, turn: '../t1' }, /turn must be an id/],
@@ -313,6 +317,11 @@ describe('the operations', () => {
     const checked = checkRequest({ op, args });
     expect(checked.ok).toBe(false);
     if (!checked.ok) expect(checked.reason).toMatch(reason);
+  });
+
+  it.each(['expand', null])('takes a choice of a followup’s question (%s)', (option) => {
+    const args = { sessionId: 's1', turn: 't1', choose: { key: 'wf~memory', option, rev: 'r1' } };
+    expect(checkRequest({ op: 'session.followupItem', args })).toEqual({ ok: true, value: { op: 'session.followupItem', args } });
   });
 
   it('accepts a comment-only findings reply and rejects malformed comment text', () => {

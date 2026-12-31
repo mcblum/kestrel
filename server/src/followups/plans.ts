@@ -8,7 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { EMPTY_PLAN, Refused, RUN_AUTHORITIES, statusOf, type Followup, type FollowupPlan, type RunInstructions, type SessionView } from '@kestrel/agent-contract/core';
 import type { ToolResult } from '@kestrel/agent-contract';
-import { asPlanAsk, changeRun, DEFAULT_POLICY, isRunning, itemsToPlan, planFromProposal, planSessionOf, keptSettings, policyFromReview, proposedPolicy, settingsOf, reviewContext, runInstructions, dayOf, type FollowupRow, type PlanAsk, type PlanFacts, type PlanSession, type PlanSessionOf, type RunChange, type RunState } from '@kestrel/factories';
+import { asPlanAsk, changeRun, DEFAULT_POLICY, isRunning, itemsToPlan, planFromProposal, planSessionOf, keptSettings, policyFromReview, proposedPolicy, settingsOf, reviewContext, runInstructions, dayOf, type FollowupRow, type PlanAsk, type PlanFacts, type PlanSession, type PlanSessionOf, type RunChange, type RunState, actionText } from '@kestrel/factories';
+import { planSessions } from './plan-sessions.ts';
 import { usualRunInstructions, usualRunSettings } from './run-instructions.ts';
 import { Runner } from '../background/runner.ts';
 import type { SessionRuntime } from '../runtime.ts';
@@ -16,7 +17,7 @@ import type { Workspace } from '../workspace.ts';
 import { outlineFits } from '../shared/account-followups.ts';
 import { checkComputers, checkPlaces, checkSettings, checkWords, planComputers, planWorld, settingsHere } from './plan-places.ts';
 import type { FollowupRuns } from './runs.ts';
-import type { FollowupsService } from './service.ts';
+import { LIST_IS_FULL, type FollowupsService } from './service.ts';
 
 export const NOTHING_TO_RUN = 'There are no unchecked, unassigned items.';
 export const PLAN_NOT_ASKED = 'followup_plan is only for a session Kestrel started to review a followup’s list.';
@@ -26,7 +27,6 @@ export const PLAN_STARTS_ITS_OWN = 'Kestrel starts the work of this plan itself,
 export const REVIEW_NO_PLAN = 'The agent finished without proposing a plan. Open its session to see what it said.';
 export const REVIEW_DID_NOT_START = 'The review did not start. Try again.';
 
-export const LIST_IS_FULL = 'This list is as long as a followup can be. Finish or remove some items first.';
 
 const SETTLE_MS = 100;
 
@@ -42,18 +42,11 @@ function namesKey(words: string | undefined, key: string): boolean {
  */
 export function planHolds(row: Pick<FollowupRow, 'plan' | 'items'>, tasks: readonly { title?: string; brief?: string }[]): string | null {
   if (row.plan?.state !== 'ready' || !isRunning(row.plan)) return PLAN_STARTS_ITS_OWN;
+  // A question nobody answered is the user's, so it is no task of anybody's either.
   const open = row.items.filter((item) => !item.checked);
   const isItem = ({ title, brief }: { title?: string; brief?: string }): boolean =>
-    open.some((item) => [title, brief].some((words) => (item.key !== undefined && namesKey(words, item.key)) || words?.trim() === item.text.trim()));
+    open.some((item) => [title, brief].some((words) => (item.key !== undefined && namesKey(words, item.key)) || [item.text, actionText(item, true)].some((said) => words?.trim() === said.trim())));
   return tasks.some(isItem) ? PLAN_STARTS_ITS_OWN : null;
-}
-
-/** Every session of the account as a plan reads it, archived ones too. */
-export async function planSessions(workspace: Pick<Workspace, 'view'>): Promise<PlanSessionOf> {
-  const view = await workspace.view();
-  const seen = (sessions: readonly SessionView[], archived: boolean): [string, PlanSession][] => sessions.map((s) => [s.id, planSessionOf(s, archived)]);
-  const known = new Map([...seen(view.archived.sessions, true), ...seen(view.sessions, false)]);
-  return (id) => known.get(id) ?? null;
 }
 
 export class FollowupPlans {

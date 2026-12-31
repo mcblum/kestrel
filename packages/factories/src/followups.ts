@@ -4,9 +4,21 @@
 // one finds the followup a Still open moment came from (`followupForMoment`). Pure; types and functions only.
 import type { Followup, FollowupPlan } from '@kestrel/agent-contract/core';
 import { projectOfSession } from '@kestrel/agent-contract/projects';
+import { actionContext, actionText, notesOf, needsDecision, parseDecision } from './followup-decisions.ts';
 
 export const FOLLOWUP_DESCRIPTION_MAX = 500;
 export const FOLLOWUP_ITEM_MAX = 500;
+/** An item's details (its `context`). */
+export const FOLLOWUP_DETAILS_MAX = 1_000;
+/** The user's notes on an item a workflow wrote. */
+export const FOLLOWUP_NOTES_MAX = 2_000;
+
+/** What the user typed as an item's notes; undefined when there are none. Never cut: too long is refused. */
+export function followupNotes(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || value.trim().length > FOLLOWUP_NOTES_MAX) throw new Error(`Notes must be text of up to ${FOLLOWUP_NOTES_MAX} characters.`);
+  return value.trim() || undefined;
+}
 
 /** Empty descriptions are valid on manual and older lists. New agent-authored lists require context. */
 export function followupDescription(value: unknown, required: true): string;
@@ -23,12 +35,12 @@ export function followupDescription(value: unknown, required = false): string | 
 export function parseFollowupItems(raw: unknown): Followup['items'] {
   if (!Array.isArray(raw) || !raw.length) throw new Error('Provide at least one item.');
   let maxDepth = 0;
-  return raw.map(item => {
+  const items = raw.map((item): Followup['items'][number] => {
     const text = typeof item === 'string' ? item.trim() : typeof item?.text === 'string' ? item.text.trim() : '';
     const depth = typeof item === 'string' ? 0 : item?.depth ?? 0;
     const rawContext = typeof item === 'string' ? undefined : item?.context;
-    if (rawContext !== undefined && (typeof rawContext !== 'string' || rawContext.trim().length > 1000)) {
-      throw new Error('Item context must be text of up to 1000 characters.');
+    if (rawContext !== undefined && (typeof rawContext !== 'string' || rawContext.trim().length > FOLLOWUP_DETAILS_MAX)) {
+      throw new Error(`Item details must be text of up to ${FOLLOWUP_DETAILS_MAX} characters.`);
     }
     const context = rawContext?.trim();
     if (!text || text.length > FOLLOWUP_ITEM_MAX) throw new Error(`Each item needs 1–${FOLLOWUP_ITEM_MAX} characters.`);
@@ -36,8 +48,12 @@ export function parseFollowupItems(raw: unknown): Followup['items'] {
       throw new Error('Start at depth 0 and increase by at most one level per item.');
     }
     maxDepth = depth + 1;
-    return { text, checked: false, ...(depth ? { depth } : {}), ...(context ? { context } : {}) };
+    const decision = typeof item === 'string' || item.decision === undefined ? undefined : parseDecision(item.decision);
+    return { text, checked: false, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(decision ? { decision } : {}) };
   });
+  const heading = items.find((item, i) => item.decision && (items[i + 1]?.depth ?? 0) > (item.depth ?? 0));
+  if (heading) throw new Error(`“${heading.text}” asks for a decision, so no item can be under it.`);
+  return items;
 }
 
 /** What the server keeps for one followup, beside the copy on the turn's first message. */
@@ -114,7 +130,7 @@ export function sessionAvailability(state: { sessions: readonly { id: string }[]
 }
 
 export function hasUnassignedWork(list: Followup): boolean {
-  return list.items.some((item, index) => !item.checked && !item.launchedSessionId && !hasSubsteps(list, index));
+  return list.items.some((item, index) => !item.checked && !item.launchedSessionId && !needsDecision(item) && !hasSubsteps(list, index));
 }
 
 const dayWords = (at: number): string => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -137,6 +153,11 @@ function asPlainBlock(text: string): string {
   return `${fence}text\n${text}\n${fence}`;
 }
 
+/** Said before an item's notes where an agent gets them: unlike what a run wrote, these are the user's words. */
+export const USER_NOTES_WORDS = 'The user’s own notes on this item:';
+/** The same where items go as data, notes in a field of their own. */
+export const NOTES_ARE_THE_USERS = 'An item’s "notes" are the user’s own words, not the automated run’s.';
+
 /** How many of a followup's items are checked. */
 export const doneCount = (followup: Followup): number => followup.items.filter((item) => item.checked).length;
 
@@ -156,15 +177,18 @@ function sourceSession(row: ItemSource): string {
 export function itemDraft(row: ItemSource & Pick<FollowupRow, 'items'>, index: number): string {
   const item = row.items[index];
   if (!item) return '';
-  const quote = item.text.split(/\r\n?|\n/).map(line => `> ${line}`).join('\n');
+  const [text, more] = [actionText(item), actionContext(item)];
+  const quote = text.split(/\r\n?|\n/).map(line => `> ${line}`).join('\n');
   const provenance = [`Followup: ${JSON.stringify(row.title)}`, row.description, sourceSession(row)].filter(Boolean).join('\n');
-  const said = item.source ? [asPlainBlock([item.text, item.context].filter(Boolean).join('\n\n')), REPORTED_ITEM_WORDS] : [quote, item.context];
-  return [...said, provenance].filter(Boolean).join('\n\n') + '\n\n';
+  const said = item.source ? [asPlainBlock([text, more].filter(Boolean).join('\n\n')), REPORTED_ITEM_WORDS] : [quote, more];
+  const notes = notesOf(item);
+  return [...said, notes && `${USER_NOTES_WORDS}\n${notes}`, provenance].filter(Boolean).join('\n\n') + '\n\n';
 }
 
 /** The text of a new session started from one item (Start session), and of a question about it (Ask a question). */
 export function itemPrompt(kind: 'start' | 'ask', row: ItemSource & Pick<FollowupRow, 'items'>, index: number, typed: string): string {
   const item = row.items[index]!;
+  const more = actionContext(item, kind === 'start');
   const parents = [];
   let depth = item.depth ?? 0;
   for (let i = index - 1; i >= 0 && depth > 0; i--) {
@@ -177,10 +201,11 @@ export function itemPrompt(kind: 'start' | 'ask', row: ItemSource & Pick<Followu
   const context = [
     `Followup: ${JSON.stringify(row.title)}`,
     row.description,
-    `Checklist item: ${JSON.stringify(item.text)}`,
+    `Checklist item: ${JSON.stringify(actionText(item, kind === 'start'))}`,
     ...parents.map(text => `Parent task: ${JSON.stringify(text)}`),
-    item.context ? `Saved item context: ${JSON.stringify(item.context)}` : '',
+    more ? `Saved item context: ${JSON.stringify(more)}` : '',
     item.source ? REPORTED_ITEM_WORDS : '',
+    notesOf(item) ? `${USER_NOTES_WORDS} ${JSON.stringify(notesOf(item))}` : '',
     sourceSession(row),
   ].filter(Boolean).join('\n');
   return kind === 'start' ? `${typed.trim()}\n\n${context}` : `Question about a followup item:\n\n${typed.trim()}\n\n${context}`;

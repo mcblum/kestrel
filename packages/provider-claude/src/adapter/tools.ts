@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { SELECTABLE_AGENTS, type Agent } from '@kestrel/agent-contract/core';
 import { REVIEW_IS_LAST } from '@kestrel/agent-contract/reviews';
 import { VERIFY_CLAIM_MAX, VERIFY_CLAIMS_MAX, VERIFY_NOTE_MAX, VERIFY_RESULTS, VERIFY_SHOTS_PER_CLAIM, VERIFY_SUMMARY_MAX } from '@kestrel/agent-contract/reviews';
-import { FOLLOWUP_DESCRIPTION_MAX } from '@kestrel/factories';
+import { DECISION_OPTIONS_MAX, DECISION_OPTIONS_MIN, DECISION_TOPIC_MAX, FOLLOWUP_DESCRIPTION_MAX, OPTION_DETAIL_MAX, OPTION_ID_MAX, OPTION_LABEL_MAX } from '@kestrel/factories';
 import { NOTE_MAX } from '@kestrel/agent-contract/sessions';
 import { designBriefingText } from '@kestrel/factories';
 import { DESIGN_REPLY_MAX } from '@kestrel/agent-contract/reviews';
@@ -32,6 +32,11 @@ import { KESTREL_SERVER } from './map.ts';
 import { ARTIFACT_DESCRIPTION_MAX, ARTIFACT_FOLDERS_MAX, ARTIFACT_LIST_PAGE, ARTIFACT_VERSION_MAX_BYTES, ARTIFACT_WORDS_MAX, artifactSize } from '@kestrel/agent-contract/artifacts';
 import { FACTORIES_OFF, isFactoryTool } from '@kestrel/factories';
 
+/** A question for the user as an item of `suggest_followup`; what makes one valid is @kestrel/factories `parseDecision`. */
+const DECISION = z.strictObject({
+  topic: z.string().trim().min(1).max(DECISION_TOPIC_MAX).optional().describe('What it is about in a few words, such as "memory pressure".'),
+  options: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]+$/).max(OPTION_ID_MAX), label: z.string().trim().min(1).max(OPTION_LABEL_MAX).describe('The action, as it is handed to whoever does it.'), detail: z.string().trim().max(OPTION_DETAIL_MAX).optional().describe('Its consequence.') })).min(DECISION_OPTIONS_MIN).max(DECISION_OPTIONS_MAX),
+});
 const roleField = z.string().max(ROLE_NAME_MAX).optional().describe(`Choose a listed role (design only for visual decisions). Omit \`agent\` when using a role. ${designBriefingText()}`);
 const agentField = z.enum(SELECTABLE_AGENTS as [Agent, ...Agent[]]).optional().describe("Which agent runs it. Defaults to yours.");
 /** What the user asked a session to run on: the same two fields, in the same words, for delegate, spawn and handoff. */
@@ -323,8 +328,8 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'suggest_followup',
-        'Offer an ordered checklist of concrete next actions as a suggested followup. Call once per turn when there is work to return to. Each item may include context with known conditions or file references for the next agent. The user can create the followup or dismiss the suggestion. Continue your work without repeating the list in prose.',
-        { title: z.string().trim().min(1).max(100), description: z.string().trim().min(1).max(FOLLOWUP_DESCRIPTION_MAX).describe('One or two sentences explaining what this checklist relates to and why the work remains.'), items: z.array(z.union([z.string().trim().min(1).max(500), z.object({ text: z.string().trim().min(1).max(500), depth: z.number().int().min(0).max(19).optional(), context: z.string().trim().max(1000).optional() })])).min(1).max(20) },
+        'Offer an ordered checklist of concrete next actions as a suggested followup. Call once per turn when there is work to return to. Give each item a short title the user can scan (a few words, at most about 60 characters) and put everything else in its context: known conditions, evidence, file references and how to tell it is done. The user opens the context under the title, and whoever does the work gets both. When the user must choose between alternatives before the work can start, give the item a decision with 2 to 6 options: text is then the question, context its evidence, and each option an action with its consequence as detail. Only the user chooses; never say which one you would take. An item with items under it cannot be a decision. The user can create the followup or dismiss the suggestion. Continue your work without repeating the list in prose.',
+        { title: z.string().trim().min(1).max(100), description: z.string().trim().min(1).max(FOLLOWUP_DESCRIPTION_MAX).describe('One or two sentences explaining what this checklist relates to and why the work remains.'), items: z.array(z.union([z.string().trim().min(1).max(500), z.object({ text: z.string().trim().min(1).max(500), depth: z.number().int().min(0).max(19).optional(), context: z.string().trim().max(1000).optional(), decision: DECISION.optional() })])).min(1).max(20) },
         (args) => guarded(() => host.suggest({ kind: 'followup', ...args })),
       ),
       tool(

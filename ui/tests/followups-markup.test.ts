@@ -52,7 +52,7 @@ test('a followup is added from the sidebar: + in its bar, and New followup under
 
 test('an item is added from the sidebar without the editor, above the foot, except to an archived followup', () => {
   assert.match(source('followups/PinnedFollowup.tsx'), /<\/section>\s*\{!row\.followupArchived && <AddItem [^\n]*\s*<footer className="fu-origin">/);
-  assert.match(source('followups/AddItem.tsx'), /await addItem\(row, item\)/);
+  assert.match(source('followups/AddItem.tsx'), /await addItem\(row, item, said\)/);
 });
 
 test('the project is chosen in the foot, for a new followup and an existing one alike', () => {
@@ -73,14 +73,14 @@ test('Edit is a split button with Archive in its menu, and an archived followup 
   assert.doesNotMatch(card, /Ellipsis/);
 });
 
-test('shared checklist rows show current linked session status and navigate outside the checkbox label', () => {
+test('shared checklist rows show current linked session status and navigate outside the title', () => {
   const card = source('followups/FollowupCard.tsx');
   // Only a session still in sight: an archived one cannot be opened, and its item may be started again.
   assert.match(card, /useApp\(s => s\.sessionsById\.get\(id\)\)/);
   assert.doesNotMatch(card, /archived\.sessions/);
   assert.match(card, /statusOf\(session\)/);
   assert.match(card, /actionClick\(newTab => openSession\(id, newTab\)\)/);
-  assert.match(card, /<\/Label>[\s\S]+<ItemSession id=\{entry\.launchedSessionId\}/);
+  assert.match(card, /<ItemTitle [\s\S]+<ItemSession id=\{entry\.launchedSessionId\}/);
 });
 
 test('opening the orchestrator navigates directly while the worker check is a separate action', () => {

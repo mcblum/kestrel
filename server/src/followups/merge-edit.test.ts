@@ -12,7 +12,7 @@ function save(current: Followup, original: Followup, lines: (string | [string | 
     const [key, change] = typeof line === 'string' ? [line, {}] : line;
     const origin = key === null ? null : original.items.findIndex((i) => i.key === key);
     const from = origin === null ? { text: '', checked: false, depth: 0 } : original.items[origin]!;
-    return { origin, item: { text: change.text ?? from.text, checked: change.checked ?? from.checked, depth: change.depth ?? from.depth ?? 0 } };
+    return { origin, item: { text: change.text ?? from.text, checked: change.checked ?? from.checked, depth: change.depth ?? from.depth ?? 0, ...('context' in change ? { context: change.context } : {}), ...('notes' in change ? { notes: change.notes } : {}) } };
   });
   return changeChecklist(current, { original: { title: original.title, description: original.description, items: original.items }, edit: { title: head.title ?? original.title, description: head.description ?? original.description ?? '', items: rows.map((r) => r.item) }, itemOrigins: rows.map((r) => r.origin) });
 }
@@ -76,5 +76,39 @@ describe('an edit saved after the list changed', () => {
     const checked = list(item('a', { checked: true }), item('b'), item('c'));
     expect(texts(changeChecklist(checked, { original: bare, edit, itemOrigins: [0, 1, 2] }))).toBe('A* B C');
     expect(() => changeChecklist(list(item('b'), item('a'), item('c')), { original: bare, edit, itemOrigins: [0, 1, 2] })).toThrow(/Reopen/);
+  });
+});
+
+describe('the details and notes of an edited item', () => {
+  const source = { id: 'i', state: 'open' as const, at: 1 };
+  const before = list(item('a', { context: 'By hand' }), item('w', { context: 'Evidence', notes: 'Mine', source }));
+
+  it('are what the user wrote, cleared when emptied, and left as they are by an editor that says nothing of them', () => {
+    const next = save(before, before, [['a', { context: ' Two\nlines ' }], ['w', { notes: 'Mine, longer' }], [null, { text: 'New', context: 'Why' }]]);
+    expect(next.items).toMatchObject([{ context: 'Two\nlines' }, { context: 'Evidence', notes: 'Mine, longer', source }, { text: 'New', context: 'Why' }]);
+    const emptied = save(before, before, [['a', { context: '' }], ['w', { notes: '' }]]);
+    expect(emptied.items.map((i) => ['context' in i, 'notes' in i])).toEqual([[false, false], [true, false]]);
+    // A window from before notes sends neither field, nor what it had of them.
+    const old = { ...before, items: before.items.map(({ context: _c, notes: _n, ...rest }) => rest) };
+    expect(save(before, old, [['a', { text: 'Reworded' }], 'w']).items).toMatchObject([{ text: 'Reworded', context: 'By hand' }, { context: 'Evidence', notes: 'Mine' }]);
+  });
+
+  it('keep a run’s newer evidence under the user’s notes, which an edit cannot replace', () => {
+    const current = list(before.items[0]!, { ...before.items[1]!, context: 'Newer evidence' });
+    expect(save(current, before, ['a', ['w', { notes: 'Now', context: 'Not evidence' }]]).items[1]).toMatchObject({ context: 'Newer evidence', notes: 'Now' });
+    expect(texts(save(current, before, ['a']))).toBe('A');
+  });
+
+  it('are refused by name where both sides changed them, or one took the item out', () => {
+    const there = list({ ...before.items[0]!, context: 'There' }, { ...before.items[1]!, notes: 'There' });
+    expect(() => save(there, before, [['a', { context: 'Here' }], 'w'])).toThrow(/details of “A”/);
+    expect(() => save(there, before, ['a', ['w', { notes: 'Here' }]])).toThrow(/Your notes on “W”/);
+    expect(() => save(there, before, ['a'])).toThrow(/“W”, which you removed/);
+    expect(() => save(list(before.items[0]!), before, ['a', ['w', { notes: 'Here' }]])).toThrow(/“W”.*taken out/);
+  });
+
+  it('are refused, never cut, when they are too long', () => {
+    expect(() => save(before, before, [['a', { context: 'x'.repeat(1_001) }], 'w'])).toThrow(/up to 1000/);
+    expect(() => save(before, before, ['a', ['w', { notes: 'x'.repeat(2_001) }]])).toThrow(/up to 2000/);
   });
 });

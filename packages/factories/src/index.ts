@@ -6,6 +6,7 @@ export * from './design-work.ts';
 export * from './factories-switch.ts';
 export * from './followups.ts';
 export * from './followup-list.ts';
+export * from './followup-decisions.ts';
 export * from './followup-plan.ts';
 export * from './followup-plan-changes.ts';
 export * from './followup-plan-asks.ts';

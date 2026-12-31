@@ -23,7 +23,7 @@
 .kestrel .fu-items .fu-check input { margin-block: 0; }
 /* In the side column and on the Followups page a todo takes two lines at most; its menu shows it whole. */
 .kestrel :is(.fu-pinned, .fu-wall-card) .fu-item-text:not([data-whole]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.kestrel .fu-items .fu-check:has(input:checked) + span { text-decoration: line-through; color: var(--s-muted); }
+.kestrel .fu-items .fu-check:has(input:checked) + :is(span, .fu-title) { text-decoration: line-through; color: var(--s-muted); }
 .kestrel .fu-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
 .kestrel .fu-source { display: inline-flex; align-items: center; gap: 3px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--s-muted); cursor: pointer; }
 .kestrel .fu-source:hover { color: var(--s-ink); text-decoration: underline; }
@@ -63,6 +63,7 @@
 .kestrel .fu-wall-card > .fu-foot { margin-top: 4px; padding-top: 12px; }
 .kestrel .fu-wall-card .fu-item-row { padding-block: 5px; }
 .kestrel .fu-wall-card .fu-progress-heading { flex-wrap: wrap; margin-bottom: 8px; }
+.kestrel .fu-pinned .fu-progress-heading { flex-wrap: wrap; }
 .kestrel .fu-wall-card .fu-run-actions { min-width: 0; }
 .kestrel :is(.fu-wall-card, .fu-pinned) .fu-progress { height: 2px; margin: 0 0 12px; background: var(--fu-divider); }
 .kestrel .fu-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-inline-start: auto; }
@@ -95,7 +96,7 @@
 .kestrel .fu-editor { display: block; border: 0; margin: 0; padding: 0; min-width: 0; }
 .kestrel .fu-editor textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; field-sizing: content; resize: none; overflow: hidden; }
 .kestrel .fu-description-editor textarea { margin-top: 4px; color: var(--s-ink); font-size: 14px; }
-.kestrel .fu-item-label .fu-check:has(input:checked) + textarea { color: var(--s-muted); text-decoration: line-through; }
+.kestrel .fu-item-label .fu-check:has(input:checked) + label textarea { color: var(--s-muted); text-decoration: line-through; }
 
 .kestrel .fu-foot, .kestrel .fu-origin { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kestrel .fu-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
@@ -114,7 +115,7 @@
 .kestrel .fu-origin-project { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--s-ink); }
 .kestrel .fu-edit-footer .fu-origin-project { margin-inline-end: auto; }
 /* At the bottom of the window, the line that adds an item, its Edit button and menu stay clear of a toast (app.css), so several can be archived in a row. */
-.kestrel .fu-pinned:not(:has(> .fu-split-lower)) > :is(.fu-add, .fu-origin:not(.fu-add + *)) { anchor-name: --followup-foot; }
+.kestrel .fu-pinned:not(:has(> .fu-split-lower)) > :is(.fu-quick, .fu-origin:not(.fu-quick + *)) { anchor-name: --followup-foot; }
 .kestrel .fu-edit-footer { display: block; }
 .kestrel .fu-edit-footer > div { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 
@@ -252,3 +253,55 @@
 /* A name never wraps: it shrinks a little as the column narrows (20px at full width, 15px at its narrowest), then
    ends in an ellipsis (Matt, 2026-12-06). The column is the size the type is measured against. */
 .kestrel .fu-pinned { container-type: inline-size; }
+
+/* A question in a list (Decision.tsx; design/followup-decisions): the workflow form's own choice field, in an item's place. */
+.kestrel .fu-decisions { line-height: 1.4; }
+.kestrel .fu-decision-scope { margin: 0 0 10px; }
+.kestrel .fu-decision { margin-block: 10px 14px; }
+.kestrel .fu-decision .wa-field { margin: 0; overflow-wrap: anywhere; }
+.kestrel .fu-decision .wa-option > span { min-width: 0; }
+.kestrel .fu-decision-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 20px; }
+.kestrel .fu-decision .finding-aside { text-align: start; }
+.kestrel .fu-decision .finding-aside[aria-pressed=true] { color: var(--s-muted); }
+.kestrel .fu-decision-clear { margin-inline-start: auto; }
+.kestrel .fu-decision-settled { margin-block: 6px; }
+.kestrel .fu-decision-settled > .link-button { margin-inline-start: calc(var(--fu-check-size) + var(--fu-check-gap)); }
+
+/* What an item says under its title (ItemDetails.tsx; design/followup-details). The title is a control of its own beside the
+   checkbox, whose column stays where it is when the title wraps or the item's menu appears. */
+.kestrel .fu-item-row { align-items: start; }
+.kestrel .fu-items .fu-item-label { cursor: default; }
+.kestrel .fu-item-label .fu-check input:enabled { cursor: pointer; }
+.kestrel .fu-items li { scroll-margin-block: 8px; }
+.kestrel .fu-title { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; margin: -3px -5px; padding: 3px 5px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.kestrel :is(.fu-title, .fu-details-toggle, .fu-details-foot .fu-source):hover { background: var(--s-side); }
+.kestrel .fu-title svg { flex: none; height: 1lh; margin-left: auto; color: var(--s-muted); }
+.kestrel .fu-title .fu-item-text { min-width: 0; }
+.kestrel .fu-title[aria-expanded=true] .fu-item-text { font-weight: 600; white-space: pre-wrap; }
+.kestrel :is(.fu-details, .fu-editor .fu-details-fields) { display: grid; gap: 10px; min-width: 0; margin: 2px 0 12px calc(var(--fu-check-size) + var(--fu-check-gap)); overflow-wrap: anywhere; cursor: auto; }
+.kestrel .fu-question-notes { margin: 8px 0; }
+.kestrel :is(.fu-details, .fu-details-source) b { font-size: 12px; font-weight: 600; color: var(--s-muted); }
+.kestrel :is(.fu-details, .fu-details-source) p { margin: 1px 0 0; white-space: pre-wrap; }
+.kestrel .fu-details-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.kestrel :is(.fu-details-foot, .fu-quick, .fu-items) .fu-source:hover { text-decoration: none; }
+.kestrel .fu-details-foot .fu-source { gap: 5px; margin-inline-start: -5px; padding-inline: 5px; border-radius: 5px; color: var(--s-ink); font-weight: 550; }
+.kestrel .fu-details-toggle { flex: none; margin-right: -5px; padding: 3px 5px; border-radius: 5px; }
+/* Writing them, in the editor and at the column's foot: with its details open, a title is a labelled field like theirs. */
+.kestrel .fu-title-line { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+.kestrel .fu-item-label:not(:has(.fu-check)) .fu-title-line { margin-inline-start: calc(var(--fu-check-size) + var(--fu-check-gap)); color: var(--s-muted); }
+.kestrel .fu-title-field.wa-field { flex: 1; min-width: 0; margin: 0; }
+.kestrel .fu-title-field b { font-size: 13px; font-weight: 625; }
+.kestrel .fu-title-field.wa-field textarea.wa-entry { min-height: 0; max-height: 7lh; padding: 6px 9px; border: 1px solid var(--s-line); background: var(--s-paper); margin-top: 5px; font-size: 13px; field-sizing: content; resize: none; overflow-y: auto; }
+.kestrel :is(.fu-title-field, .fu-details-fields) textarea.wa-entry:focus-visible { outline: 1px solid var(--s-muted); outline-offset: 0; }
+.kestrel :is(.fu-item-row, .fu-add):has(.fu-title-field) { position: relative; }
+.kestrel .fu-item-row:has(.fu-title-field) { margin-top: 6px; }
+.kestrel .fu-item-row:has(.fu-title-field) .fu-check { margin-top: calc(1lh + 12px); }
+.kestrel .fu-item-row:has(.fu-title-field) .fu-details-toggle { position: absolute; top: 0; right: 0; }
+.kestrel .fu-add:has(.fu-title-field) .fu-details-toggle { position: absolute; top: 6px; right: 16px; }
+.kestrel .fu-details-fields { justify-self: stretch; min-width: 0; }
+.kestrel .fu-editor .fu-details-fields { gap: 12px; margin-top: 6px; }
+.kestrel .fu-details-fields .wa-field { margin: 0; }
+.kestrel .fu-details-fields .wa-field textarea.wa-entry { min-height: 4.5lh; max-height: 10lh; padding: 6px 9px; border: 1px solid var(--s-line); background: var(--s-paper); margin-top: 5px; font-size: 13px; field-sizing: content; resize: none; overflow-y: auto; }
+.kestrel .fu-quick { flex: none; max-height: 50%; overflow: auto; border-top: 1px solid var(--s-line); }
+.kestrel .fu-quick .fu-add { border-top: 0; }
+.kestrel .fu-add-details { display: grid; justify-items: end; gap: 8px; padding: 0 16px 12px; }

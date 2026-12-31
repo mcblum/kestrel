@@ -60,7 +60,26 @@ export interface AsideOf {
    * (`AccountReplica`). Absent on one made before sidebars carried it.
    */
   order?: number;
+  /** Of a saved followup's own (`followupOwner`): what it is about may not leave this computer, so neither does it. */
+  stays?: true;
 }
+
+const FOLLOWUP_OWNER = 'followup:';
+const OWNER_MAX = 200;
+
+/**
+ * What stands as the parent of a sidebar about a question in a saved followup with no conversation to start from (a
+ * workflow or the user made the list, or its session is archived or gone): the followup itself. It is no session's id.
+ */
+export function followupOwner(followup: string): string {
+  return `${FOLLOWUP_OWNER}${followup}`.slice(0, OWNER_MAX);
+}
+
+/** Whether a sidebar belongs to a saved followup rather than to a session's conversation. */
+export const ownedByFollowup = (of: Pick<AsideOf, 'sessionId'>): boolean => of.sessionId.startsWith(FOLLOWUP_OWNER);
+
+/** Whether it is about a followup saved on one of this session's replies: it goes when the session is deleted, as the followup does. */
+export const aboutReplyOf = (of: Pick<AsideOf, 'sessionId'>, sessionId: string): boolean => of.sessionId.startsWith(`${FOLLOWUP_OWNER}${JSON.stringify([sessionId]).slice(0, -1)},`);
 
 export function sanitizeAside(value: unknown): AsideOf | null {
   const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
@@ -73,6 +92,7 @@ export function sanitizeAside(value: unknown): AsideOf | null {
     summary: typeof v.summary === 'string' ? v.summary : '',
     ...(v.whole === true ? { whole: true as const } : {}),
     ...(typeof v.order === 'number' && Number.isSafeInteger(v.order) && v.order > 0 ? { order: v.order } : {}),
+    ...(v.stays === true ? { stays: true as const } : {}),
   };
 }
 
@@ -121,6 +141,11 @@ export function checkSubject(value: unknown): { subject: AsideSubject | null } |
 
 /** What the agent is told with the sidebar's first turn: where it is, what it may do, and what it is about. */
 export function asideBrief(of: AsideOf, about: string): string {
+  if (ownedByFollowup(of)) return [
+    `[Kestrel] This is a ${ASIDE_WORD}: a side conversation the user started about ${asideAbout(of)}, a question in a checklist they saved. There is no conversation before it. What follows is all it was given.`,
+    'Answer what the user asks: what it means, what each option would take and risk, how to check. Read the code to check when there is some here, and say what you are unsure of. You cannot change any file, run commands, start or message other sessions, choose an option or start any work: the user does that in the checklist.',
+    about,
+  ].join('\n\n');
   return [
     `[Kestrel] This is a ${ASIDE_WORD}: a side conversation the user started from a point of the conversation above, about ${asideAbout(of)}. The main conversation carries on without it, and nothing said here reaches it unless the user takes it there.`,
     'Answer what the user asks: what it means, whether it is right, what doing something about it would take, what the alternatives are. Read the code to check, and say what you are unsure of. You cannot change any file, run commands, or start or message other sessions. When you reach a conclusion, end with it in a few sentences the user can take back to the main conversation.',

@@ -630,6 +630,28 @@ export interface AgentCompletion {
   undone?: boolean;
 }
 
+/** One answer of a decision. `label`: the action; `detail`: its consequence. */
+export interface FollowupOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+/** An item that is a question for the user, answered by choosing one option. `topic`: a few words for its sidebar's name. */
+export interface FollowupDecision {
+  topic?: string;
+  options: FollowupOption[];
+}
+
+/**
+ * The option the user chose, as it read then. It counts only while `rev` is still the item's own (@kestrel/factories
+ * `decisionRev`), or once its work has started or is done.
+ */
+export interface FollowupChoice extends Omit<FollowupOption, 'id'> {
+  option: string;
+  rev: string;
+}
+
 export interface Followup {
   /** Set on a followup a workflow keeps up to date. */
   source?: FollowupSource;
@@ -637,8 +659,12 @@ export interface Followup {
   followupArchived?: boolean;
   title: string;
   runSessionId?: string;
-  /** `key`: the item's own name in the account's followups (shared/account-followups.ts), kept through edits and moves. */
-  items: { text: string; checked: boolean; depth?: number; context?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: AgentCompletion; source?: FollowupItemSource }[];
+  /**
+   * `key`: the item's own name in the account's followups (shared/account-followups.ts), kept through edits and moves.
+   * `text` is the item's title, `context` its details: evidence where a workflow wrote it (`source`), else the user's or an agent's
+   * words. `notes`: what the user adds to a workflow's item, which no run writes.
+   */
+  items: { text: string; checked: boolean; depth?: number; context?: string; notes?: string; key?: string; launchKey?: string; launchedSessionId?: string; agentCompletion?: AgentCompletion; source?: FollowupItemSource; decision?: FollowupDecision; choice?: FollowupChoice }[];
 }
 
 export interface ChatMessage {

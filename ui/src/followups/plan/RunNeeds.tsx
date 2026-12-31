@@ -7,7 +7,7 @@ import { requestLabel, type ChatMessage } from '@kestrel/agent-contract/core';
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import type { LastReply } from '@kestrel/agent-contract/sessions';
 import { questionReplies } from '@kestrel/conversation';
-import { canTroubleshoot, RUN_CHANGE_KIND, startedByWork, type LaidBox, type RunNeed } from '@kestrel/factories';
+import { canTroubleshoot, itemWords, RUN_CHANGE_KIND, startedByWork, type LaidBox, type RunNeed } from '@kestrel/factories';
 import { useCardMinimized } from '../../cardMinimized.ts';
 import { NextStepBox } from '../../components/Cards.tsx';
 import { InputCardView } from '../../components/Decisions.tsx';
@@ -92,7 +92,7 @@ function Ask({ need, view, place, id, sent }: { need: Asked; view: PlanView; pla
   const isSent = submission !== undefined;
   useEffect(() => { if (isSent) sent(); }, [isSent]);
   const [folded, setFolded] = useCardMinimized(isShownKey(askKey(session, ask)));
-  const title = titleOf(message, ask, (key) => view.row.items.find((i) => i.key === key)?.text);
+  const title = titleOf(message, ask, (key) => itemWords(view.row, key));
   const bodyId = `${id}-choices`;
   return <section className="plan-panel run-need" id={id} tabIndex={-1} aria-label={`${place}: ${title}`} data-stand="needs">
     <i className="status-dot amber" aria-hidden />

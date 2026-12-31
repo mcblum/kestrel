@@ -15,6 +15,12 @@
 //   f|<id>|i|<key>|lk             the item's launch key (a run's or Start session's)
 //   f|<id>|i|<key>|ls             the session started from it
 //   f|<id>|i|<key>|done           an agent's completion of it ({ token, title, undone? })
+//   f|<id>|i|<key>|ask            { topic?, options }: the item is a question the user answers by choosing one of them
+//   f|<id>|i|<key>|pick           { option, rev, label, detail? }: the option the user chose, for that revision of the question.
+//                                 Both apart from the outline, so a Kestrel from before decisions that rewrites it loses neither.
+//                                 There the item is an ordinary one, so its context in the outline begins with `ASKS_THE_USER`
+//   f|<id>|notes:<key>            the user's notes on an item a workflow wrote. Apart from the outline, which every run of the workflow
+//                                 writes anew: neither a run nor a Kestrel from before notes that rewrites it takes them
 //   f|<id>|plan, f|<id>|p:…       the plan of its run, a field for each part (shared/followup-plan-fields.ts)
 //   fr|<id>                       who runs it ({ session, machine }): the account's one record of it, so it goes whenever the
 //                                 followup may travel, even when its checklist is too large or trimmed from the record
@@ -32,9 +38,9 @@
 // hand); `<key>` is the item's own key, made once and kept through edits, so a check never lands on another item.
 // The book is where every computer keeps its followups, account or not; with an account each computer holds one sealed
 // record of it in the list `followups` and merges every computer's (connect/link/followups-sync.ts).
-import type { Followup, FollowupItemSource, FollowupSource } from '@kestrel/agent-contract/core';
+import type { Followup, FollowupDecision, FollowupItemSource, FollowupSource } from '@kestrel/agent-contract/core';
 import { BEFORE_THE_ACCOUNT, boundFields, fieldFits, MAX_FIELDS, stampSet, type FieldValue, type Fields, type Stamped } from '@kestrel/agent-contract/sidebar';
-import { followupId, type FollowupEntry } from '@kestrel/factories';
+import { followupId, storedChoice, storedDecision, UNREADABLE, type FollowupEntry } from '@kestrel/factories';
 import { holdsKey } from '@kestrel/agent-contract/projects';
 import { planProjects, planProjectsRenamed } from './followup-plan-fields.ts';
 
@@ -54,9 +60,14 @@ export const letGoField = (id: string): string => `${LET_GO}${id}`;
 const RUNNER = 'fr|';
 export const runnerField = (id: string): string => `${RUNNER}${id}`;
 const part = (id: string, name: 'list' | 'description' | 'archived' | 'run'): string => `f|${id}|${name}`;
-const itemPart = (id: string, key: string, name: 'checked' | 'lk' | 'ls' | 'done'): string => `f|${id}|i|${key}|${name}`;
+const itemPart = (id: string, key: string, name: 'checked' | 'lk' | 'ls' | 'done' | 'ask' | 'pick'): string => `f|${id}|i|${key}|${name}`;
+/** Named so that a Kestrel from before notes finds the followup it belongs to as well (`followupOfField`), and keeps it home or lets it go with the rest. */
+const notesPart = (id: string, key: string): string => `f|${id}|notes:${key}`;
 /** Every field of one followup but its head starts with this. */
 const partsOf = (id: string): string => `f|${id}|`;
+
+/** What an older Kestrel, which knows no decisions, shows and hands to an agent with a question. Taken off again where it is read. */
+export const ASKS_THE_USER = 'This is a question for the user, not work to do. Ask them which option they choose, and do not choose for them.\n';
 
 const KEPT = 'wf~';
 /**
@@ -117,6 +128,24 @@ export function followupIds(book: Fields): string[] {
   return Object.keys(book).filter((key) => key.startsWith(HEAD) && book[key]![1] !== null).map((key) => key.slice(HEAD.length));
 }
 
+/**
+ * Whether an item is checked off. A Kestrel from before questions, which this one hears of only by what it wrote, can
+ * check one the user has not answered. Such a check does not count, here or once an answer is given: only one made with
+ * or after the answer does (`bookWithChange` sees to that whatever the clocks say), and a workflow's own end of it.
+ */
+function isChecked(book: Fields, id: string, key: string, asks: { answered: boolean } | null, from: FollowupItemSource | null): boolean {
+  const checked = book[itemPart(id, key, 'checked')];
+  if (checked?.[1] !== true) return false;
+  if (!asks || from?.state === 'done' || from?.state === 'gone') return true;
+  return asks.answered && checked[0] >= book[itemPart(id, key, 'pick')]![0];
+}
+
+/** Whether an item that is gone was a question when it was deleted, by the clears its deletion left. One that had become ordinary work was not. */
+export function wasDeletedAsQuestion(book: Fields, id: string, key: string): boolean {
+  const [ask, launch] = [book[itemPart(id, key, 'ask')], book[itemPart(id, key, 'lk')]];
+  return ask !== undefined && (ask[1] !== null || launch === undefined || ask[0] >= launch[0]);
+}
+
 /** One followup as its fields say it; null when the book has none by that id, or it was deleted. */
 export function followupOf(book: Fields, id: string): BookFollowup | null {
   const head = asHead(book[headField(id)]?.[1]);
@@ -128,13 +157,19 @@ export function followupOf(book: Fields, id: string): BookFollowup | null {
     if (!item || typeof item.key !== 'string' || typeof item.text !== 'string') return [];
     const key = item.key;
     const depth = typeof item.depth === 'number' && item.depth > 0 ? item.depth : undefined;
-    const context = text(item.context);
+    const said = text(item.context);
+    const ask = value(itemPart(id, key, 'ask'));
+    // Without its options (they have not arrived, or a newer Kestrel wrote them) it is still a question, never ordinary work.
+    const decision = storedDecision(ask) ?? (ask !== undefined || said?.startsWith(ASKS_THE_USER) ? UNREADABLE : null);
+    const choice = decision && storedChoice(value(itemPart(id, key, 'pick')));
+    const context = decision && said?.startsWith(ASKS_THE_USER) ? said.slice(ASKS_THE_USER.length) : said;
     const launchKey = text(value(itemPart(id, key, 'lk')));
     const launchedSessionId = text(value(itemPart(id, key, 'ls')));
     const done = object(value(itemPart(id, key, 'done')));
     const agentCompletion = done && typeof done.token === 'string' && typeof done.title === 'string' ? { token: done.token, title: done.title, ...(typeof done.result === 'string' ? { result: done.result } : {}), ...(done.undone === true ? { undone: true } : {}) } : null;
     const from = asItemSource(item.source);
-    return [{ text: item.text, checked: value(itemPart(id, key, 'checked')) === true, key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}), ...(from ? { source: from } : {}) }];
+    const notes = text(value(notesPart(id, key)));
+    return [{ text: item.text, checked: isChecked(book, id, key, decision ? { answered: Boolean(choice) } : null, from), key, ...(depth ? { depth } : {}), ...(context ? { context } : {}), ...(notes ? { notes } : {}), ...(launchKey ? { launchKey } : {}), ...(launchedSessionId ? { launchedSessionId } : {}), ...(agentCompletion ? { agentCompletion } : {}), ...(from ? { source: from } : {}), ...(decision ? { decision } : {}), ...(choice ? { choice } : {}) }];
   });
   const description = text(value(part(id, 'description')));
   const run = text(value(part(id, 'run')));
@@ -202,9 +237,11 @@ export const placeKey = (index: number): string => `n${index}`;
 
 const listValue = (followup: Followup): FieldValue => ({
   title: followup.title,
-  items: followup.items.map((item) => ({ key: item.key!, text: item.text, ...(item.depth ? { depth: item.depth } : {}), ...(item.context ? { context: item.context } : {}), ...(item.source ? { source: { ...item.source } } : {}) })),
+  items: followup.items.map((item) => ({ key: item.key!, text: item.text, ...(item.depth ? { depth: item.depth } : {}), ...(item.decision ? { context: `${ASKS_THE_USER}${item.context ?? ''}` } : item.context ? { context: item.context } : {}), ...(item.source ? { source: { ...item.source } } : {}) })),
   ...(followup.source ? { source: { title: followup.source.title, ...(followup.source.removed?.length ? { removed: followup.source.removed.map((r) => ({ ...r })) } : {}) } } : {}),
 });
+
+const askValue = ({ topic, options }: FollowupDecision): FieldValue => ({ ...(topic ? { topic } : {}), options: options.map((o) => ({ ...o })) });
 
 /** Whether a checklist's outline fits a record, so it can reach the account's other computers. */
 export const outlineFits = (id: string, followup: Followup): boolean => fieldFits(part(id, 'list'), [0, listValue(followup)]);
@@ -226,6 +263,9 @@ export function fieldsOfFollowup(id: string, followup: Followup): Record<string,
     if (item.launchKey) out[itemPart(id, item.key!, 'lk')] = item.launchKey;
     if (item.launchedSessionId) out[itemPart(id, item.key!, 'ls')] = item.launchedSessionId;
     if (item.agentCompletion) out[itemPart(id, item.key!, 'done')] = { ...item.agentCompletion };
+    if (item.notes) out[notesPart(id, item.key!)] = item.notes;
+    if (item.decision) out[itemPart(id, item.key!, 'ask')] = askValue(item.decision);
+    if (item.decision && item.choice) out[itemPart(id, item.key!, 'pick')] = { ...item.choice };
   }
   return out;
 }
@@ -247,7 +287,14 @@ function changed(before: Readonly<Record<string, FieldValue>>, after: Readonly<R
 /** The book with one followup changed from `before` to `after`, only the fields that differ stamped `now`. */
 export function bookWithChange(book: Fields, id: string, before: Followup, after: Followup, now: number): Fields {
   const values = changed(fieldsOfFollowup(id, before), fieldsOfFollowup(id, after));
-  return Object.keys(values).length ? stampSet(book, values, now) : book;
+  // A check of an answered question is never older than its answer, also where another computer's clock is ahead (`isChecked`).
+  const answers = after.items.flatMap((item) => (item.choice && values[itemPart(id, item.key!, 'checked')] === true ? [book[itemPart(id, item.key!, 'pick')]?.[0] ?? 0] : []));
+  // And an answer is always newer than a check that did not count before it.
+  const strays = after.items.flatMap((item) => {
+    const stray = book[itemPart(id, item.key!, 'checked')];
+    return !item.checked && stray?.[1] === true && values[itemPart(id, item.key!, 'pick')] ? [stray[0] + 1] : [];
+  });
+  return Object.keys(values).length ? stampSet(book, values, Math.max(now, ...answers, ...strays)) : book;
 }
 
 /** The book with a new followup, every field stamped `at` (past what the book had); the item keys must be set. */
@@ -360,7 +407,7 @@ export function followupOfField(key: string): string | null {
   // `f|<id>|list`, `f|<id>|i|<key>|…`: the id is up to the last `|list`, `|archived`, `|run` or `|i|`.
   const rest = key.slice(2);
   const item = rest.lastIndexOf('|i|');
-  if (item >= 0 && /\|(checked|lk|ls|done)$/.test(rest)) return rest.slice(0, item);
+  if (item >= 0 && /\|(checked|lk|ls|done|ask|pick)$/.test(rest)) return rest.slice(0, item);
   const end = rest.lastIndexOf('|');
   return end >= 0 ? rest.slice(0, end) : null;
 }
@@ -369,7 +416,7 @@ export function followupOfField(key: string): string | null {
 export const pinnedOf = (book: Fields): string | null => text(book[PIN_FIELD]?.[1]);
 
 /** The text a followup carries: what is looked through for a key shape before it is sent. */
-const textsOf = (followup: Followup): string[] => [followup.title, followup.description ?? '', ...followup.items.flatMap((item) => [item.text, item.context ?? ''])];
+const textsOf = (followup: Followup): string[] => [followup.title, followup.description ?? '', ...followup.items.flatMap((item) => [item.text, item.context ?? '', item.notes ?? '', item.decision?.topic ?? '', ...(item.decision?.options ?? []).flatMap((o) => [o.id, o.label, o.detail ?? '']), item.choice?.label ?? '', item.choice?.detail ?? ''])];
 
 /** Whether a followup's text holds something with a key shape: such a followup stays on this computer. */
 export const holdsAKey = (followup: Followup): boolean => textsOf(followup).some((t) => t && holdsKey(t));
@@ -415,7 +462,7 @@ function letGoMarks(book: Fields, ids: ReadonlySet<string>): Record<string, Fiel
  * Whether one followup stays on this computer for privacy: a session that stays here, a project kept off (its plan's too), a key shape.
  * One let go of is judged by what its mark kept; one this computer cannot tell about stays.
  */
-function staysPrivate(book: Fields, id: string, names: FollowupNames, planned: ReadonlyMap<string, ReadonlySet<string>> = planProjects(book)): boolean {
+export function staysPrivate(book: Fields, id: string, names: FollowupNames, planned: ReadonlyMap<string, ReadonlySet<string>> = planProjects(book)): boolean {
   // Its plan does work in a project that is kept off: the plan names it, so the followup stays with it.
   if ([...(planned.get(id) ?? [])].some((project) => names.project(project) === null)) return true;
   const found = followupOf(book, id);

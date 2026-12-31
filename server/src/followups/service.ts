@@ -5,13 +5,14 @@
 // A checklist a reply offers is first saved on its turn (runtime `updateFollowup`) and taken into the book from there.
 import { randomUUID } from 'node:crypto';
 import { HELD_BY_HAND } from './words.ts';
-import { changeChecklist, readChecklist } from './edit.ts';
+import { changeChecklist, CHOOSE_FIRST, readChecklist } from './edit.ts';
+import { planSessionsIn } from './plan-sessions.ts';
 import type { FollowupBook } from './book.ts';
 import type { WorkspaceState } from '@kestrel/agent-contract/core';
 import { stampSet, type Fields } from '@kestrel/agent-contract/sidebar';
-import { type FollowupRunner, type LetGo, factoryOfFollowup, letGoOf, bookWithChange, bookWithHead, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, PIN_FIELD, pinnedOf, withKeys } from '../shared/account-followups.ts';
+import { type FollowupRunner, type LetGo, factoryOfFollowup, letGoOf, bookWithChange, bookWithHead, bookWithNew, bookWithRunner, runnerOf, followupOf, followupsOf, outlineFits, PIN_FIELD, pinnedOf, withKeys, wasDeletedAsQuestion } from '../shared/account-followups.ts';
 import { bookWithByHand, bookWithPlan, byHandsOf, planOf, plansOf } from '../shared/followup-plan-fields.ts';
-import { byHandStands, heldBy, keptSettings, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView } from '@kestrel/factories';
+import { byHandStands, heldBy, keptSettings, sessionAvailability, followupsView, type FollowupEntry, type FollowupRow, type FollowupsView, layoutOf, needsDecision, planItems } from '@kestrel/factories';
 import { EMPTY_PLAN, type ByHand, type Followup, type FollowupPlan, type RunInstructions } from '@kestrel/agent-contract/core';
 import type { FollowupRuns } from './runs.ts';
 import { Refused } from '@kestrel/agent-contract/core';
@@ -38,10 +39,39 @@ export const HAS_SESSION = 'This item already has a session. Archive that sessio
 
 type Availability = ReturnType<typeof sessionAvailability>;
 
+export const CHOICE_IN_PLAN = 'The run plan has this choice. Remove it from the plan to change it.';
+
+/** Throws where an answer would change under a plan that has it: what the user confirms there stays what they saw. */
+function checkChoiceFree(book: Fields, id: string, followup: Followup, body: Record<string, unknown>, state: Pick<WorkspaceState, 'sessions' | 'archived'>, now: number): void {
+  if (body.choose === undefined) return;
+  const key = (body.choose as { key?: unknown } | null)?.key;
+  const item = followup.items.find((entry) => entry.key === key);
+  const plan = planOf(book, id);
+  if (!item || !plan) return;
+  checkPlanLetsGo(book, id, item, sessionAvailability(state));
+  if (byHandsOf(book, id, item.key!).some((hold) => stands(hold, sessionAvailability(state), now))) throw new Refused(HELD_BY_HAND);
+  if (planItems(layoutOf(plan, followup, { sessionOf: planSessionsIn(state), now })).some((entry) => entry.key === key)) throw new Refused(CHOICE_IN_PLAN);
+}
+
 /** Throws while the plan has an item: a try of it is starting, a factory is asked for it, or its session is not known to be archived. */
 function checkPlanLetsGo(book: Fields, id: string, item: Followup['items'][number], availability: Availability, session?: unknown): void {
   const held = item.checked ? [] : Object.values(planOf(book, id)?.work ?? {}).flatMap((work) => heldBy(work, item.key!) ?? []);
   if (held.some((w) => w.id !== session && (w.state === 'starting' || (w.state === 'started' && (w.kind === 'request' || availability(w.id) !== 'archived'))))) throw new Refused(PLAN_HAS_ITEM);
+}
+
+/** Too large for one record, a list would leave the account's other computers. */
+export const LIST_IS_FULL = 'This list is as long as a followup can be. Shorten some details or remove some items first.';
+
+function checkFits(id: string, before: Followup | null, after: Followup): void {
+  if ((!before || outlineFits(id, before)) && !outlineFits(id, after)) throw new Refused(LIST_IS_FULL);
+}
+
+export const WAS_A_QUESTION = 'This item was a question with options, which this window is too old to put back. Reload the window or update Kestrel, then add the question again.';
+
+/** Throws where an item comes back without the question it was deleted with: Undo in a window from before questions, which would make it ordinary work. */
+function checkQuestionsKept(book: Fields, id: string, before: Followup, after: Followup): void {
+  const had = new Set(before.items.map((item) => item.key));
+  if (after.items.some((item) => !had.has(item.key) && !item.decision && wasDeletedAsQuestion(book, id, item.key!))) throw new Refused(WAS_A_QUESTION);
 }
 
 export const RUN_KEEPS_PROJECT = 'This followup already has a run, and its work goes to the project it started with. The project can’t be changed.';
@@ -159,8 +189,10 @@ export class FollowupsService {
       await this.deps.book.change((book, now) => {
         const current = followupOf(book, id);
         if (!current || current.head.session !== null) throw new Refused('That followup is no longer listed.');
+        checkChoiceFree(book, id, current.followup, body, state, now);
         const linked = bookLinkedByHand(book, id, current.followup.items, body, availability, now);
         const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
+        checkFits(id, current.followup, next);
         const changed = bookWithChange(linked, id, current.followup, next, now);
         const saved = next.followupArchived && !current.followup.followupArchived ? bookPinPassedOn(changed, id, state, now) : changed;
         // The editor names the project only when it was changed there, so an edit never puts back one chosen elsewhere.
@@ -175,6 +207,7 @@ export class FollowupsService {
     const projectId = body.projectId == null ? null : projectNamed(await this.deps.workspace.view(), body.projectId);
     const checklist = withKeys(readChecklist(body), mint);
     const key = randomUUID();
+    checkFits(key, null, checklist);
     await this.deps.book.change((book, now) => ({
       book: stampSet(bookWithNew(book, key, { session: null, turn: key, project: projectId, replyId: null, at: now }, checklist, now), { [PIN_FIELD]: key }, now),
       answer: undefined,
@@ -194,7 +227,9 @@ export class FollowupsService {
       const current = followupOf(book, row.id);
       if (!current) throw new Refused('The source followup is unavailable.');
       allowed?.({ ...current.followup, sessionId: current.head.session });
+      checkChoiceFree(book, row.id, current.followup, body, state, now);
       const next = withKeys(changeChecklist(current.followup, body, internal, availability), mint);
+      checkFits(row.id, current.followup, next);
       const written = bookWithChange(bookLinkedByHand(book, row.id, current.followup.items, body, availability, now), row.id, current.followup, next, now);
       const saved = next.followupArchived && !current.followup.followupArchived ? bookPinPassedOn(written, row.id, state, now) : written;
       // A run begins with the review of its list, in the very write that names its session: never a run with no plan.
@@ -220,6 +255,7 @@ export class FollowupsService {
       if (!current || current.followupArchived) throw new Refused('Restore this followup before starting its items.');
       const entry = current.items.find((i) => i.key === item);
       if (!entry) throw new Refused('That item was removed.');
+      if (needsDecision(entry)) throw new Refused(CHOOSE_FIRST);
       checkPlanLetsGo(book, id, entry, availability);
       // The computer that asks may not have heard of this session, so its own check of the item is not enough.
       if (entry.launchedSessionId && availability(entry.launchedSessionId) !== 'archived') throw new Refused(HAS_SESSION);
@@ -261,6 +297,7 @@ export class FollowupsService {
       if (!current || current.followup.followupArchived) throw new Refused('Restore this followup before running it.');
       const before = planOf(book, id);
       const after = change(before, current.followup);
+      checkQuestionsKept(book, id, current.followup, after.list);
       const listed = after.list === current.followup ? book : bookWithChange(book, id, current.followup, after.list, now);
       return { book: bookWithPlan(listed, id, before, after.plan, now), answer: after.plan };
     });

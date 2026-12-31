@@ -1,5 +1,5 @@
 // Which followup items a session was started from (ItemDialog links each launch by the item's launchedSessionId). Pure.
-import type { FollowupRow } from '@kestrel/factories';
+import { actionText, type FollowupRow } from '@kestrel/factories';
 
 export interface Pending {
   row: FollowupRow;
@@ -21,5 +21,5 @@ export function indexNow(row: FollowupRow, item: Pick<Pending, 'launchedSessionI
 export function itemsStartedFrom(rows: readonly FollowupRow[], sessionIds: readonly string[]): Pending[] {
   const ids = new Set(sessionIds);
   return rows.filter((row) => !row.followupArchived).flatMap((row) => row.items.flatMap((entry, index) =>
-    !entry.checked && entry.launchedSessionId && ids.has(entry.launchedSessionId) ? [{ row, index, text: entry.text, launchedSessionId: entry.launchedSessionId, ...(entry.launchKey ? { launchKey: entry.launchKey } : {}) }] : []));
+    !entry.checked && entry.launchedSessionId && ids.has(entry.launchedSessionId) ? [{ row, index, text: actionText(entry, true), launchedSessionId: entry.launchedSessionId, ...(entry.launchKey ? { launchKey: entry.launchKey } : {}) }] : []));
 }

@@ -165,7 +165,9 @@ export function stepDeps(deps: StepHostDeps): StepDeps {
     },
     followup: async (run, factory, { key, title, collection }) => {
       const items = reportedItems(collection, await deps.ws.factoryStore.list(factory, collection, { limit: FOLLOWUP_STEP_ITEMS_MAX + 1 }));
-      return deps.ws.followups.change((book, now) => bookWithKept(book, { factory, key, title, project: run.project, workflow: run.def.name, items, ...(deps.projectKeptOff ? { staysHere: deps.projectKeptOff } : {}) }, now));
+      // The account's view: a session archived on another computer frees its item as one here does.
+      const archived = new Set((await deps.ws.view()).archived.sessions.map((s) => s.id));
+      return deps.ws.followups.change((book, now) => bookWithKept(book, { factory, key, title, project: run.project, workflow: run.def.name, items, isArchived: (id) => archived.has(id), ...(deps.projectKeptOff ? { staysHere: deps.projectKeptOff } : {}) }, now));
     },
   };
 }

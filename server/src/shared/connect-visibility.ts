@@ -21,7 +21,7 @@ export function parentsIn(state: { sessions: readonly Session[]; archived: { ses
  */
 export function shownOverConnect(session: Session, projectKeptOff?: (project: string | null) => boolean, parentOf?: ParentOf): boolean {
   const judged = (session.aside && parentOf?.(session.aside.sessionId)) || session;
-  return !session.jobRun?.private && !judged.jobRun?.private && !(projectKeptOff?.(projectOfSession(judged)) ?? false);
+  return !session.aside?.stays && !session.jobRun?.private && !judged.jobRun?.private && !(projectKeptOff?.(projectOfSession(judged)) ?? false);
 }
 
 /** Why a completion asked over Kestrel Connect may not touch `session`, or null: a sidebar, or one kept off. */

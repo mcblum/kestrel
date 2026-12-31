@@ -2,6 +2,7 @@
 // into one pull request, in which order, what stays out, where a combination stands, and what its session is told. What
 // each branch holds is read by the server (followups/branch-state.ts). Pure.
 import { Refused, type CombineAside, type Followup, type FollowupPlan, type PlanCombine } from '@kestrel/agent-contract/core';
+import { itemWords } from './followup-decisions.ts';
 import { isCheckingIn } from './followup-run-checks.ts';
 import type { RequestStage, SessionRequest } from './followup-plan-needs.ts';
 import { ARRIVING_MS, boxesOf, heldBy, layoutOf, workStand, type LaidBox, type LaidItem, type PlanFacts } from './followup-plan.ts';
@@ -90,7 +91,7 @@ export function workToCombine(plan: FollowupPlan, list: Followup, facts: PlanFac
   }
   if (asked && found.size < asked.size) throw new Refused('Some of those items are not work of that project in this run. Look at the plan again.');
   if (loose.length) throw new Refused(`“${loose[0]!.text}” is not done yet, so there is nothing of it to bring together.`);
-  const named = (key: string): string => `“${list.items.find((i) => i.key === key)?.text ?? key}” (${key})`;
+  const named = (key: string): string => `“${itemWords(list, key)}” (${key})`;
   const wanted = [...sessions].filter(([, s]) => !asked || [...s.done, ...s.open].some((k) => asked.has(k)));
   const [done, unfinished, left]: [DoneWork[], CombineAside[], CombineAside[]] = [[], [], []];
   for (const [session, s] of wanted) {

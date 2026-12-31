@@ -36,6 +36,16 @@ describe('a session’s own followups', () => {
     expect(text).toContain('[ ] X (key: kx)  ← this session was started from this item');
     expect(followupsText([], 'me')).toMatch(/has no followups/);
   });
+
+  it('read with the details and the notes of what is open, and who wrote which', () => {
+    const text = followupsText([row({ sessionId: 'me', items: [
+      { key: 'w', text: 'Media', checked: false, context: 'It filled up.', notes: 'List\nonly.', source: { id: 'w', state: 'open', at: 1 } },
+      { key: 'h', text: 'Plan', checked: false, context: 'Ask first.' }, { key: 'd', text: 'Done', checked: true, notes: 'Old words' }] })], 'me');
+    expect(text).toContain('From the workflow: It filled up.');
+    expect(text).toContain('The user’s own notes on this item: List only.');
+    expect(text).toContain('Details: Ask first.');
+    expect(text).not.toContain('Old words');
+  });
 });
 
 describe('what a session says it did', () => {

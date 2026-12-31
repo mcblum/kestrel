@@ -4,7 +4,8 @@ import { Refused, type Agent, type FollowupItemSource, type PlanDoer, type RunPo
 import { runInstructionsText } from './followup-run-instructions.ts';
 import type { BoxSettings, PlanPair, PolicyChange } from './followup-plan-changes.ts';
 import { policyProblem } from './followup-run-policy.ts';
-import type { AddedWork, NewItem, RunChange } from './followup-run-changes.ts';
+import { storedChoice, storedDecision } from './followup-decisions.ts';
+import type { AddedWork, DeletedItem, NewItem, RunChange } from './followup-run-changes.ts';
 
 /** Everything a window may ask of a plan: a change to it, another review, stopping the review, or taking the run up again. */
 export type PlanAsk = RunChange | { do: 'review'; /** How the run is to go; null: the user's default again. Absent: as before. */ instructions?: string | null } | { do: 'cancel' } | { do: 'resume' } | CombineAsk | HoldAsk;
@@ -82,11 +83,19 @@ function itemSourceOf(value: unknown): FollowupItemSource {
   return { id: name(s.id), state: s.state as FollowupItemSource['state'], at: place(s.at), ...(s.edited === true ? { edited: true } : {}), ...(s.again !== undefined ? { again: words(s.again) } : {}) };
 }
 
+/** What a deleted decision was, by the rules every decision has; a refusal rather than an error, for a window sends it. */
+function decisionOf(raw: Record<string, unknown>): Pick<DeletedItem, 'decision' | 'choice'> {
+  if (raw.decision === undefined) return {};
+  const [decision, choice] = [storedDecision(raw.decision), raw.choice === undefined ? null : storedChoice(raw.choice)];
+  if (!decision || (raw.choice !== undefined && !choice)) throw new Refused(NOT_A_PLAN_CHANGE);
+  return { decision, ...(choice ? { choice } : {}) };
+}
+
 function deletedOf(value: unknown): NonNullable<Extract<RunChange, { do: 'restore' }>['deleted']> {
   const d = object(value);
   const rows = several(d.rows, (i) => ({
-    key: name(i.key), text: words(i.text), ...(i.depth !== undefined ? { depth: place(i.depth) } : {}), ...(i.context !== undefined ? { context: words(i.context) } : {}),
-    ...(i.source !== undefined ? { source: itemSourceOf(i.source) } : {}), after: textOrNull(i.after),
+    key: name(i.key), text: words(i.text), ...(i.depth !== undefined ? { depth: place(i.depth) } : {}), ...(i.context !== undefined ? { context: words(i.context) } : {}), ...(i.notes !== undefined ? { notes: words(i.notes) } : {}),
+    ...(i.source !== undefined ? { source: itemSourceOf(i.source) } : {}), ...decisionOf(i), after: textOrNull(i.after),
   }));
   if (!rows.length) throw new Refused(NOT_A_PLAN_CHANGE);
   return { rows, needs: several(d.needs, (x) => ({ key: name(x.key), why: words(x.why), ...waived(x) })), ...(d.date !== undefined ? { date: name(d.date) } : {}) };

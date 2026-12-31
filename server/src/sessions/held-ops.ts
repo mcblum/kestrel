@@ -12,7 +12,7 @@ import { isAbsolute } from 'node:path';
 import { asCardPayload, CARD_KEPT_OFF, CARD_KIND } from '@kestrel/agent-contract/factories';
 import { DESIGN_KIND, sanitizeDesignResult } from '@kestrel/agent-contract/reviews';
 import { holdsKey } from '@kestrel/agent-contract/projects';
-import { pageRefusal, transcriptPage } from '@kestrel/agent-contract/sessions';
+import { ownedByFollowup, pageRefusal, transcriptPage } from '@kestrel/agent-contract/sessions';
 import { servedType } from '../attachments/api.ts';
 import { NOT_THERE, readCardFile } from '../connect/card-files.ts';
 import { scopeAction } from '../scope-of-work/routes.ts';
@@ -196,7 +196,8 @@ export function registerSessionOps(held: HeldFunnel, deps: SessionOpsDeps): void
     .handle('session.aside', async ({ sessionId, at, key, subject, agent }) => {
       await sessionHere(deps.workspace, sessionId);
       const which = key || `point:${at}`;
-      const before = (await deps.workspace.state()).sessions.find((s) => s.aside?.sessionId === sessionId && s.aside.key === which)?.id;
+      // A followup's own sidebar, made again with another agent, is asked for by its own id.
+      const before = (await deps.workspace.state()).sessions.find((s) => s.aside && ((s.aside.sessionId === sessionId && s.aside.key === which) || (s.id === sessionId && ownedByFollowup(s.aside))))?.id;
       const session = await deps.runtime.asides.open(sessionId, { at, ...(key !== undefined ? { key } : {}), subject: subject ?? null, ...(agent ? { agent } : {}) });
       return { session, ...(before && before !== session.id ? { replaced: before } : {}) };
     })

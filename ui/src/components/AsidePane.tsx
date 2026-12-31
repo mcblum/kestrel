@@ -7,7 +7,7 @@
 // control opens it again.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, MessagesSquare, X } from 'lucide-react';
-import { ASIDE_NAME, ASIDE_WORD, asideConclusion, asidePlaceholder, asideTitle } from '@kestrel/agent-contract/sessions';
+import { ASIDE_NAME, ASIDE_WORD, asideConclusion, asidePlaceholder, asideTitle, ownedByFollowup } from '@kestrel/agent-contract/sessions';
 import type { Agent, ChatMessage, Session, SessionSettings } from '@kestrel/agent-contract/core';
 import type { Controls } from '@kestrel/agent-contract/sidebar';
 import { openAside, paneAside } from '../asides.ts';
@@ -41,7 +41,8 @@ interface AsidePaneProps {
   /** The sidebar chosen for the pane, and its key when known (`PaneState.asideKey`). */
   asideId: string | null;
   asideKey: string | null;
-  onUse: (text: string) => void;
+  /** Puts text in the message box of the conversation beside it; absent where there is none, and then it is not offered. */
+  onUse?: (text: string) => void;
   /** Shows another sidebar of the same session, with its key. */
   onShow: (id: string, key?: string | null) => void;
   /** Closes the pane; the sidebar is kept. */
@@ -61,7 +62,9 @@ export function AsidePane({ sessionId, asideId: chosen, asideKey, onUse, onShow,
   useEffect(() => {
     if (asideId && (asideId !== chosen || (shownKey && shownKey !== asideKey))) onShow(asideId, shownKey ?? asideKey);
   }, [asideId, chosen, shownKey, asideKey, onShow]);
-  const siblings = useMemo(() => (parentId ? all.filter((x) => x.aside?.sessionId === parentId).sort((a, b) => b.createdAt - a.createdAt) : NO_SESSIONS), [all, parentId]);
+  // One that stays on this computer is not switched to one that does not.
+  const stays = aside?.aside?.stays;
+  const siblings = useMemo(() => (parentId ? all.filter((x) => x.aside?.sessionId === parentId && x.aside.stays === stays).sort((a, b) => b.createdAt - a.createdAt) : NO_SESSIONS), [all, parentId, stays]);
   const stored = useApp((s) => (asideId ? s.details.get(asideId) : undefined));
   const live = useApp((s) => (asideId ? s.live.get(asideId) : undefined));
   useEffect(() => {
@@ -104,7 +107,7 @@ export function AsidePane({ sessionId, asideId: chosen, asideKey, onUse, onShow,
     // Another agent: the sidebar is made again with it (the same point and subject), and the message goes there.
     const switching = agent && aside && agent !== aside.agent ? agent : null;
     // Only an untouched sidebar can be made again with another agent; one asked meanwhile keeps its own.
-    const made = switching && fresh ? await openAside(of.sessionId, { at: of.at, key: of.key, agent: switching }) : null;
+    const made = switching && fresh ? await openAside(ownedByFollowup(of) ? aside!.id : of.sessionId, { at: of.at, key: of.key, agent: switching }) : null;
     if (switching && fresh && !made) return false;
     // Still with its own agent (a message reached it first): the picks were for another, so nothing goes.
     const refused = switching && aside ? switchRefusal(made?.agent ?? aside.agent, switching) : null;
@@ -153,7 +156,8 @@ export function AsidePane({ sessionId, asideId: chosen, asideKey, onUse, onShow,
                 <p className="aside-placeholder-ask">{asidePlaceholder(of)}</p>
                 {of.summary && <p className="aside-placeholder-finding">{of.summary}</p>}
                 <p className="aside-placeholder-note">
-                  The conversation carries on without it. This {ASIDE_WORD} knows the conversation up to that point, reads the code, and changes nothing.
+                  {ownedByFollowup(of) ? `This ${ASIDE_WORD} knows the question and its options, and changes nothing: you choose in the list.`
+                    : `The conversation carries on without it. This ${ASIDE_WORD} knows the conversation up to that point, reads the code, and changes nothing.`}
                   {of.whole ? ' Its copy runs to where the conversation was when it started, because Kestrel has no record of where that turn ended.' : ''}
                 </p>
               </div>
@@ -167,7 +171,7 @@ export function AsidePane({ sessionId, asideId: chosen, asideKey, onUse, onShow,
               </div>
             )}
           </div>
-          {answer && !running && (
+          {onUse && answer && !running && (
             <div className="aside-pane-use">
               <button type="button" className="secondary-button small" onClick={() => onUse(asideConclusion(of, answer))}>
                 <CornerDownLeft aria-hidden />
