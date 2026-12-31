@@ -14,6 +14,7 @@ export * from './workflow-format.ts';
 export * from './workflow-ways.ts';
 export * from './workflow-after.ts';
 export * from './workflow-chain.ts';
+export * from './workflow-chained.ts';
 export * from './workflow-command-input.ts';
 export * from './stage-ran.ts';
 export * from './run-lead.ts';

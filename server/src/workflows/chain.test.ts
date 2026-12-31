@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Background } from '../background/registry.ts';
 import { memoryPersistence } from '../persistence/memory.ts';
 import { BUILT_IN_ROLES } from '@kestrel/agent-contract/core';
-import { parseWorkflow, workflowText, type KnownWorkflow } from '@kestrel/agent-contract/workflows';
+import { chainedInVisit, parseWorkflow, workflowStep, workflowText, type KnownWorkflow, type Run, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { CHAIN_DEPTH_MAX, chainTooDeep, OUTSIDE_GATE } from '@kestrel/agent-contract/workflows';
 import type { AccountFactory } from '@kestrel/agent-contract/factories';
 import { WorkflowsBook } from './book.ts';
+import { ChainActions } from './chain.ts';
 import { WorkflowRunner } from './runner.ts';
 import { FakeHost } from './test-host.ts';
 import { WorkflowsService } from './service.ts';
@@ -95,7 +96,7 @@ describe('a workflow stage, as it runs', () => {
     expect(child).toMatchObject({ lead: 'lead', workflow: { name: 'Fix' }, input: { kind: 'session', session: 'lead', chain: { run: 'r1', stage: 'hand', depth: 1, workflowName: 'Triage' } } });
     expect(child.input.text).toContain('Fix what triage found.');
     expect(child.input.text).toContain('The login page is blank.');
-    expect(await run('r1')).toMatchObject({ state: 'waiting', at: 'hand', data: { chained: { 'hand:1': 'r2' } } });
+    expect(await run('r1')).toMatchObject({ state: 'waiting', at: 'hand', data: { chained: { 'hand:1:1': 'r2' } } });
     await runner.control('r2', { type: 'answer', stage: 'ok', to: 'end' });
     await settle();
     const parent = await run('r1');
@@ -114,6 +115,101 @@ describe('a workflow stage, as it runs', () => {
     await runner.control('r2', { type: 'stop', reason: 'Not now.' });
     await settle();
     expect(await run('r1')).toMatchObject({ state: 'stopped', reason: expect.stringContaining('The run "Fix" (r2) stopped: Not now.') });
+  });
+
+  it('starts a new run each time the stage is entered again, waiting or handing over', async () => {
+    await service.save(null, fix(), FACTORY);
+    for (const waits of [true, false]) {
+      ids = waits ? 0 : 10;
+      const name = waits ? 'Loop' : 'Loop on';
+      await service.save(null, { name, start: 'hand', stages: {
+        hand: { does: { workflow: 'Fix', waits }, prompt: 'Fix it.', to: [{ stage: 'look' }] },
+        look: { does: { gate: true }, prompt: 'Again?', to: [{ stage: 'hand', when: 'Again' }, { stage: 'end', when: 'Enough' }] },
+      } }, FACTORY);
+      const [parent, first, second] = waits ? ['r1', 'r2', 'r3'] : ['r11', 'r12', 'r13'];
+      await runner.start(name, 'lead', 'Twice.');
+      await settle();
+      if (waits) await runner.control(first!, { type: 'answer', stage: 'ok', to: 'end' });
+      await settle();
+      expect(await run(parent!)).toMatchObject({ state: 'waiting', at: 'look' });
+      await runner.control(parent!, { type: 'answer', stage: 'look', to: 'hand' });
+      await settle();
+      expect(await run(second!)).toMatchObject({ state: 'waiting', workflow: { name: 'Fix' } });
+      expect(await run(parent!)).toMatchObject({ state: 'waiting', at: waits ? 'hand' : 'look', data: { chained: { 'hand:1:1': first, 'hand:2:1': second } } });
+    }
+  });
+
+  it('Retry stage starts a new run after one that stopped, and takes over one still under way', async () => {
+    await startTriage({});
+    await runner.control('r2', { type: 'stop', reason: 'Not now.' });
+    await settle();
+    await runner.control('r1', { type: 'retry' });
+    await settle();
+    expect(await run('r1')).toMatchObject({ state: 'waiting', at: 'hand', wait: { on: { run: 'r3' } } });
+    await runner.control('r1', { type: 'stop', reason: 'By mistake.' });
+    await settle();
+    expect((await run('r3')).state).toBe('waiting');
+    await runner.control('r1', { type: 'retry' });
+    await settle();
+    expect(await run('r1')).toMatchObject({ state: 'waiting', wait: { on: { run: 'r3' } } });
+    expect(await service.runs.list()).toHaveLength(3);
+  });
+
+  /** A run at its workflow stage, taken through the engine by `ChainActions` alone, with each child it starts. */
+  const alone = async () => {
+    await startTriage({});
+    let parent = await run('r1');
+    const children = new Map([['r2', await run('r2')]]);
+    const apply = (event: RunEvent) => { parent = workflowStep(parent, event, host.t).run; };
+    const start = { hold: async () => {} };
+    const actions = new ChainActions({
+      startChained: async () => { await start.hold(); const child = { ...children.get('r2')!, id: `c${children.size}`, state: 'waiting' as const }; children.set(child.id, child); return child; },
+      runOf: async (id) => children.get(id) ?? null,
+      sendRequest: async () => ({ arrival: 'a', factoryName: 'B' }),
+    });
+    const pass = () => actions.pass([parent], async (_id, event) => { apply(event); return parent; });
+    return { apply, pass, start, children, parent: () => parent, set: (change: Partial<Run>) => { parent = { ...parent, ...change }; } };
+  };
+
+  it('Retry stage while the run is starting takes that run over and starts no other', async () => {
+    const p = await alone();
+    p.children.set('r2', { ...p.children.get('r2')!, state: 'stopped' });
+    p.apply({ type: 'stop', reason: 'Again.' });
+    p.apply({ type: 'retry' });
+    let release = () => {};
+    p.start.hold = () => new Promise<void>((resolve) => { release = resolve; });
+    const starting = p.pass();
+    await new Promise((resolve) => setImmediate(resolve));
+    p.apply({ type: 'retry' });
+    release();
+    await starting;
+    expect(p.parent()).toMatchObject({ state: 'running', wait: null });
+    await p.pass();
+    expect(p.parent()).toMatchObject({ state: 'waiting', wait: { on: { run: 'c1' } } });
+    expect([...p.children.keys()]).toEqual(['r2', 'c1']);
+  });
+
+  it.each<[string, RunEvent['type'][], number]>([
+    ['Retry stage', [], 1], ['Stop and Retry stage', ['stop'], 1], ['Retry stage in a later visit', [], 2],
+    ['Stop and Retry stage in a later visit', ['stop'], 2], ['Pause, Stop and Retry stage in a later visit', ['pause', 'stop'], 2],
+    ['Pause, Resume and Retry stage in a later visit', ['pause', 'resume'], 2],
+  ])('%s takes over the run an older version started and kept by its try alone', async (_name, before, visit) => {
+    const p = await alone();
+    const { stages } = p.parent();
+    p.set({ data: { chained: { 'hand:1': 'r2' } }, stages: { ...stages, hand: { ...stages.hand!, runs: visit } } });
+    for (const type of before) p.apply((type === 'stop' ? { type, reason: 'By mistake.' } : { type }) as RunEvent);
+    p.apply({ type: 'retry' });
+    await p.pass();
+    expect(p.parent()).toMatchObject({ state: 'waiting', wait: { on: { run: 'r2' } } });
+    expect(p.children.size).toBe(1);
+  });
+
+  it('reads the key of an older version on the first visit only, where a run was already stopped', async () => {
+    const p = await alone();
+    p.apply({ type: 'stop', reason: 'By mistake.' });
+    const { stages } = p.parent();
+    const at = (runs: number): Run => ({ ...p.parent(), data: { chained: { 'hand:1': 'r2' } }, stages: { ...stages, hand: { ...stages.hand!, runs } } });
+    expect([chainedInVisit(at(1), 'hand')?.id, chainedInVisit(at(2), 'hand')]).toEqual(['r2', null]);
   });
 
   it('asks for a required option the stage leaves out on the other run\'s options card', async () => {

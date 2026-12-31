@@ -49,6 +49,7 @@ import { stageRequestLine } from '../factories/factory-requests.ts';
 import { NEST_ID } from '../factories/factory-ids.ts';
 import { holds, leftOutWords } from './workflow-conditions.ts';
 import { attemptOf, visitOf } from './workflow-attempt.ts';
+import { chainedOf, type Chained } from './workflow-chained.ts';
 import { beginClosing, closingRefusal, cutClosing, isStopping, lateStep, nextStep, openVisit, readClosing, settleLate, settleStep, stepLinesOf, stepUnderWay, stopClosing, visitOpen, withAnswered, type AfterResult, type Closing, type StepLine, type VisitEnd } from './workflow-closing.ts';
 import { RUN_TOLD_MAX, RUN_TOLD_TEXT_MAX, withTold, type RunTold } from './workflow-told.ts';
 import { AFTER_STEP_MINUTES, afterFields } from './workflow-after.ts';
@@ -297,9 +298,11 @@ export type ActionResult =
    * so a write that landed is counted against its limit even when the user tried the stage again meanwhile. `landed`:
    * what a step did outside the run in this visit of its stage (a message sent, a store record written), by `visitOf`,
    * kept under `data.landed` whatever try carried it out, so a later try of the same visit does not do it again.
+   * `chained`: the run a workflow stage's try started, kept the same way under `data.chained`, so a try that replaced it
+   * meanwhile finds that run instead of starting another.
    */
-  | { outcome: 'done'; data?: RunData; summary?: string; answers?: Answers; told?: string; added?: Readonly<Record<string, number>>; landed?: Landed }
-  | { outcome: 'waiting'; wait: ActionWait; data?: RunData }
+  | { outcome: 'done'; data?: RunData; summary?: string; answers?: Answers; told?: string; added?: Readonly<Record<string, number>>; landed?: Landed; chained?: Chained }
+  | { outcome: 'waiting'; wait: ActionWait; data?: RunData; chained?: Chained }
   | { outcome: 'stop'; reason: string; data?: RunData }
   /** `final`: no try again (the user said no on a card): the fail way at once, or the run stops. */
   | { outcome: 'failed'; reason: string; data?: RunData; final?: boolean; landed?: Landed };
@@ -600,6 +603,19 @@ function seedWait(run: Run, visit: string, until: number): Run {
   if (typeof waits[visit] === 'number') return run;
   return { ...run, data: { ...run.data, waits: { ...waits, [visit]: until } } };
 }
+
+/** The run a workflow stage's try started, laid into `data.chained` by that try, whatever try the run is at now. */
+const withChained = (run: Run, chained: Chained | undefined): Run => (chained ? { ...run, data: { ...run.data, chained: { ...chainedOf(run), ...chained } } } : run);
+
+/**
+ * The run a workflow stage waits on, kept under this try before Stop or Try again clears the wait, one paused meanwhile
+ * included. An older Kestrel kept
+ * it under the stage and its try alone, which does not say the visit.
+ */
+const withChildKept = (run: Run): Run => {
+  const child = run.at && stageKind(stageOf(run, run.at).does) === 'workflow' ? run.wait?.on?.run : undefined;
+  return child ? withChained(run, { [attemptOf(run, run.at!)]: child }) : run;
+};
 
 /** What the run's steps did outside it, by visit (`visitOf`). */
 export function landedOf(run: Pick<Run, 'data'>): Landed {
@@ -1055,7 +1071,8 @@ function onExit(run: Run, event: Extract<RunEvent, { type: 'exit' }>, now: numbe
   return failed(noted, stage, now, misfit !== null ? `The command of "${s.name}" ran, but what it handed over does not fit: ${misfit}` : `The command of "${s.name}" failed (exit ${code}).`);
 }
 
-function onUser(run: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'resume' | 'retry' | 'skip' }>, now: number): StepResult {
+function onUser(given: Run, event: Extract<RunEvent, { type: 'stop' | 'pause' | 'resume' | 'retry' | 'skip' }>, now: number): StepResult {
+  const run = event.type === 'stop' || event.type === 'retry' ? withChildKept(given) : given;
   const tell = (words: string): StepResult => ({ run, act: { type: 'tell', words } });
   const over = run.state === 'ended' || (run.state === 'stopped' && run.at === null);
   switch (event.type) {
@@ -1127,7 +1144,7 @@ function onAction(given: Run, stage: string, result: ActionResult, now: number, 
   const def = given.def.stages[stage];
   if (!def || !isCarriedOut(stageKind(def.does))) return { run: given, act: NONE };
   // What it wrote outside the run is counted first, whatever comes of the result: the write happened.
-  const run = withWaitDecided(withLanded(withAdded(given, result), result), stage, result, attempt);
+  const run = withChained(withWaitDecided(withLanded(withAdded(given, result), result), stage, result, attempt), 'chained' in result ? result.chained : undefined);
   // A try the run has left (the user tried again while it was still carrying out): its outcome, a card it raised
   // included, is not this try's. Dropped but for its counted writes; the runner takes its card down (`closeStaleStepCards`).
   if (isSuperseded(run, { type: 'action', stage, result, attempt })) return { run, act: NONE };
