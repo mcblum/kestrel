@@ -6,7 +6,6 @@ import { FollowupCount } from '../followups/FollowupCount.tsx';
 import { opener } from '../route.ts';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { tabForKey } from '@kestrel/navigation';
-import { DiscussionPane } from '../followups/DiscussionPane.tsx';
 import { FollowupsWall } from '../followups/FollowupsWall.tsx';
 import { Compass, Ellipsis, Plus } from 'lucide-react';
 import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
@@ -99,7 +98,6 @@ function LivePage({ open }: { open?: 'followups' }) {
     )
   );
   return (
-    <DiscussionPane shown={tab === 'followups'}>
     <BearingsFrame
       title="Bearings"
       actions={<><button className="primary-button small" title={shortcut ? `New Followup (${shortcut})` : undefined} onClick={openNewFollowup}><Plus aria-hidden />New Followup</button>
@@ -112,7 +110,6 @@ function LivePage({ open }: { open?: 'followups' }) {
         {tab === 'followups' ? <FollowupsWall focus={focus} onFocused={focused} /> : moments}
       </div>
     </BearingsFrame>
-    </DiscussionPane>
   );
 }
 

@@ -7,7 +7,7 @@ const ids = (o: OpenPanes, width = 2400) => paneLayout(o, width).columns.map((c)
 
 describe('which columns show', () => {
   it('shows nothing beside the main content when nothing is open', () => {
-    expect(paneLayout(NO_PANES, 1440)).toEqual({ columns: [], stack: [], contextFloats: false, mainMin: MAIN_MIN_WIDTH, needed: MAIN_MIN_WIDTH, overflows: false });
+    expect(paneLayout(NO_PANES, 1440)).toEqual({ columns: [], stack: [], contextFloats: false, mainMin: MAIN_MIN_WIDTH, needed: MAIN_MIN_WIDTH, overflows: false, scrollsWhole: false });
   });
 
   it('gives each pane its own place, in a fixed order whatever was opened first', () => {
@@ -95,6 +95,16 @@ describe('widths', () => {
     expect(layout.mainMin).toBe(MAIN_SQUEEZED_WIDTH);
     expect(layout.needed).toBe(MAIN_SQUEEZED_WIDTH + 2 * PANE_WIDTH.min + SIM_WIDTH.min);
     expect(layout.overflows).toBe(true);
+  });
+
+  it('scrolls the page with its columns once not even the narrowest fits beside the main content', () => {
+    // A session beside a followup question's sidebar in the narrowest window has just the main content's least.
+    expect(paneLayout(open('terminal'), MAIN_SQUEEZED_WIDTH).scrollsWhole).toBe(true);
+    expect(paneLayout(open('terminal'), MAIN_SQUEEZED_WIDTH + PANE_WIDTH.min - 1).scrollsWhole).toBe(true);
+    expect(paneLayout(open('terminal'), MAIN_SQUEEZED_WIDTH + PANE_WIDTH.min).scrollsWhole).toBe(false);
+    // With room for one of several, the columns scroll in their own area as before.
+    expect(paneLayout(open('changes', 'terminal', 'simulator'), 852)).toMatchObject({ overflows: true, scrollsWhole: false });
+    expect(paneLayout(NO_PANES, MAIN_SQUEEZED_WIDTH).scrollsWhole).toBe(false);
   });
 
   it('keeps the main content at its minimum while the columns fit beside it', () => {

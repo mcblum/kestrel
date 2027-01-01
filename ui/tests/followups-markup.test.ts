@@ -29,7 +29,10 @@ test('every followup card reads the one row in the store and checks through the 
 
 test('the pinned followup is a column of the window grid beside every page, closed by ×, with a keyboard menu per item', () => {
   const app = source('App.tsx');
-  assert.match(app, /pinned \|\| sideColumn \? ` \$\{followupWidth\}px` : ''/);
+  assert.match(app, /const hasColumn = pinned !== null \|\| sideColumn;/);
+  // As wide as the user made it, unless a question's sidebar beside it needs the room (useRightColumnWidth).
+  assert.match(app, /const columnDrawn = useRightColumnWidth\(followupWidth, sidebarDrawn\);/);
+  assert.match(app, /hasColumn \? ` \$\{columnDrawn\}px` : ''/);
   // The Scope of Work and the PR workflow column sit under the pinned followup, or take the same column alone (PRWorkflowCard.tsx, scope/ScopeColumn.tsx).
   assert.match(app, /<PinnedFollowup key=\{pinned\.id\} row=\{pinned\} width=\{followupWidth\}>\s*\{scopeShown && activeId && <ScopeColumn sessionId=\{activeId\} \/>\}\s*\{workflowSidebar && <WorkflowSidebar activeId=\{activeId\} \/>\}/);
   assert.match(app, /: sideColumn && <aside className="fu-pinned"/);

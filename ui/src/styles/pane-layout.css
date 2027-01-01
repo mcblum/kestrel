@@ -13,6 +13,10 @@
    window's edge is seen to be there and can be reached without a trackpad. */
 .kestrel .pane-layout.overflows > .pane-columns { scrollbar-width: auto; }
 .kestrel .pane-layout.overflows > .pane-columns::-webkit-scrollbar { display: block; }
+/* No room for even one column beside the main content: they scroll together, so every column can be reached. */
+.kestrel .pane-layout.scrolls-whole { overflow-x: auto; overflow-y: hidden; }
+.kestrel .pane-layout.scrolls-whole > .pane-main { flex: none; width: 0; }
+.kestrel .pane-layout.scrolls-whole > .pane-columns { flex: none; overflow: visible; }
 .kestrel .pane-columns > .inspection { flex: none; box-sizing: border-box; }
 .kestrel .pane-main > .conversation { flex: 1; min-height: 0; border-right: 0; }
 .kestrel .pane-columns > .parked { position: absolute; top: 0; right: 0; bottom: 0; z-index: -1; visibility: hidden; pointer-events: none; border-left: 0; }
@@ -48,8 +52,6 @@
 .kestrel .scope-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .kestrel .scope-page .pane-main { overflow-y: auto; container-type: inline-size; }
 .kestrel .project-scope-page > .pane-layout > .pane-main { scrollbar-gutter: stable; }
-/* A page with a pane beside it and no top line of its own (Bearings, with a question's sidebar). */
-.kestrel .tab-body > .pane-layout > .pane-main { overflow-y: auto; scrollbar-gutter: stable; }
 /* Beside open panes the page can be narrow: the session table drops its Project column first. */
 @container (max-width: 640px) {
   .kestrel .stable.with-project .thead, .kestrel .stable.with-project .trow { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, var(--request-column-max)) 56px; }

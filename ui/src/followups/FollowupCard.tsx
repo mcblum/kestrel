@@ -23,14 +23,17 @@ export function FollowupProgress({ followup, row, masonry = false }: { followup:
   const done = doneCount(followup);
   const total = followup.items.length;
   return <>
-    {followup.description && (masonry ? <CardDescription text={followup.description} />
-      : <p className="fu-description">{followup.description}</p>)}
-    <div className="fu-progress-heading">
-      <div>
-        <small className="fu-count" aria-live="polite">{done} of {total} complete</small>
-        <DecisionsLeft followup={followup} row={row} />
+    <div className="fu-summary">
+      {followup.description && (masonry ? <CardDescription text={followup.description} />
+        : <p className="fu-description">{followup.description}</p>)}
+      <div className="fu-progress-heading">
+        <div className="fu-counts">
+          {/* The column shows the short one where it is narrow. */}
+          <small className="fu-count" aria-live="polite"><span className="fu-count-whole">{done} of {total} complete</span><span className="fu-count-short">{done}/{total} done</span></small>
+          <DecisionsLeft followup={followup} row={row} />
+        </div>
+        {row && <div className="fu-run-actions"><RunFollowup row={row} /></div>}
       </div>
-      {row && <div className="fu-run-actions"><RunFollowup row={row} /></div>}
     </div>
     {row && <DecisionScope row={row} />}
     <div className="fu-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Followup progress">
@@ -130,7 +133,7 @@ export function FollowupItems({ followup, where, visible, trailing, menu, editin
   };
   const whole = (entry: Followup['items'][number], item: number) => <>{row(entry, item)}{details(entry, item)}</>;
   return <FollowupList items={followup.items} visible={visible} className={className} renderItem={(entry, item) => <>
-      {entry.decision && !editing ? <DecisionItem list={followup} where={where} item={entry} settled={() => whole(entry, item)} /> : whole(entry, item)}
+      {entry.decision && !editing ? <DecisionItem list={followup} where={where} listId={listId ?? where?.id ?? null} host={host} item={entry} settled={() => whole(entry, item)} /> : whole(entry, item)}
       {!editing && itemNote(entry) && <small className="fu-count fu-item-note">{itemNote(entry)}</small>}
       {!editing && entry.launchedSessionId && <ItemSession id={entry.launchedSessionId} />}
     </>} />;

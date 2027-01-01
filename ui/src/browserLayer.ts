@@ -81,18 +81,32 @@ function onScreen(entry: Entry): boolean {
   return r.width >= 1 && r.height >= 1;
 }
 
-/** Lay the box over its slot, clipped to the columns' scrolling area; or hide it. */
+/** Everything that can scroll a slot out of sight: its columns, and every page around it, as a page may stand in another's. */
+const SCROLLERS = '.pane-columns, .pane-layout';
+
+/** How far the slot is cut on each side by the scrollers around it; the layer is outside them, so their own clipping does not reach it. */
+function cutOf(el: HTMLElement, r: DOMRect): string {
+  const cut = { top: 0, right: 0, bottom: 0, left: 0 };
+  for (let around = el.closest(SCROLLERS); around; around = around.parentElement?.closest(SCROLLERS) ?? null) {
+    const clip = around.getBoundingClientRect();
+    cut.top = Math.max(cut.top, clip.top - r.top);
+    cut.right = Math.max(cut.right, r.right - clip.right);
+    cut.bottom = Math.max(cut.bottom, r.bottom - clip.bottom);
+    cut.left = Math.max(cut.left, clip.left - r.left);
+  }
+  return `inset(${cut.top}px ${cut.right}px ${cut.bottom}px ${cut.left}px)`;
+}
+
+/** Lay the box over its slot, clipped to what scrolls it; or hide it. */
 function place(entry: Entry): void {
   const style = entry.box.style;
   const slot = shownSlot(entry);
   if (slot && onScreen(entry)) {
     const r = slot.el.getBoundingClientRect();
-    const clip = (slot.el.closest('.pane-columns') ?? slot.el).getBoundingClientRect();
     entry.size = { width: r.width, height: r.height };
     entry.lastUsed = tick();
     Object.assign(style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, visibility: 'visible', opacity: '', pointerEvents: 'auto' });
-    const inset = [clip.top - r.top, r.right - clip.right, r.bottom - clip.bottom, clip.left - r.left].map((v) => `${Math.max(0, v)}px`);
-    style.clipPath = `inset(${inset.join(' ')})`;
+    style.clipPath = cutOf(slot.el, r);
     return;
   }
   const size = entry.size ?? UNSEEN_SIZE;

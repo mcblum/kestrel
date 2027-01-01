@@ -18,6 +18,7 @@ import { useApp, useCardSubmission } from '../store.ts';
 import { suggestionActions } from '../suggestionsApi.ts';
 import { useRunTitle } from '../factories/runTitles.ts';
 import { useRemembered } from '../factories/remembered.ts';
+import { ChoiceOption } from './ChoiceOption.tsx';
 import { InteractionCard } from './InteractionCard.tsx';
 import { SummaryCard } from './InlineCard.tsx';
 import { answersOf, askDraftId, firstDraft, type Draft } from './gateDraft.ts';
@@ -43,8 +44,14 @@ function Required({ empty }: { empty: boolean }) {
   return <small className={empty ? 'wa-required wa-error' : 'wa-required'}>Required</small>;
 }
 
-/** One field as drawn: its label (and Required), its help, and its control. */
-export function AskField({ field, value, busy, onChange }: { field: Field; value: Draft[string] | undefined; busy: boolean; onChange: (value: Draft[string]) => void }) {
+/** Which options of a choice are open to their full words; the others are cut to two lines (ChoiceOption.tsx). */
+export interface FoldedOptions {
+  open: ReadonlySet<string>;
+  toggle: (option: string) => void;
+}
+
+/** One field as drawn: its label (and Required), its help, and its control. `folds`: a choice's long options are cut until opened. */
+export function AskField({ field, value, busy, onChange, folds }: { field: Field; value: Draft[string] | undefined; busy: boolean; onChange: (value: Draft[string]) => void; folds?: FoldedOptions }) {
   const empty = !!field.required && (value === undefined || value === '' || (Array.isArray(value) && value.length === 0));
   const id = `wa-${field.id}`;
   const text = typeof value === 'string' ? value : '';
@@ -53,10 +60,11 @@ export function AskField({ field, value, busy, onChange }: { field: Field; value
     <legend>{field.label}{field.required && <Required empty={empty} />}</legend>
     {field.help && <small className="wa-hint">{field.help}</small>}
     {field.kind === 'choice' ? <div className="wa-choices" role="radiogroup" aria-label={field.label}>
-      {field.values?.map((v) => <label key={v.id} className="wa-option">
-        <input type="radio" name={id} checked={value === v.id} disabled={busy} onChange={() => onChange(v.id)} />
-        <span><b>{v.label}</b>{v.help && <small>{v.help}</small>}</span>
-      </label>)}
+      {field.values?.map((v) => {
+        const input = <input type="radio" name={id} checked={value === v.id} disabled={busy} onChange={() => onChange(v.id)} />;
+        return folds ? <ChoiceOption key={v.id} input={input} label={v.label} help={v.help} open={folds.open.has(v.id)} onToggle={() => folds.toggle(v.id)} />
+          : <label key={v.id} className="wa-option">{input}<span><b>{v.label}</b>{v.help && <small>{v.help}</small>}</span></label>;
+      })}
     </div>
     : field.kind === 'choices' ? <div className="wa-checks">{field.values?.map((v) => {
       const picked = Array.isArray(value) ? value : [];

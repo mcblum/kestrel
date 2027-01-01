@@ -418,7 +418,7 @@ for (const theme of ['light', 'dark']) test(`an item is added to the sidebar's f
       assert.equal(await input.inputValue(), '');
     }
     assert.equal(await items.last().innerText(), 'Added 12');
-    assert.equal(await column.locator('.fu-count').first().innerText(), '0 of 15 complete');
+    assert.equal(await column.locator('.fu-count').first().innerText(), '0/15 done');
     assert.equal(await top(), resting);
     const last = await items.last().boundingBox();
     assert.ok(last.y + last.height <= resting, 'the new item is scrolled into view');

@@ -65,9 +65,6 @@
 .kestrel .overview-link svg { flex: none; width: 12px; height: 12px; }
 .kestrel h2 > .overview-link { font: inherit; }
 .kestrel h2 > .overview-link svg { color: var(--s-muted); }
-.kestrel .overview-pager { flex: none; display: flex; align-items: center; color: var(--s-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.kestrel .overview-pager > span { margin-inline-end: 6px; }
-.kestrel .overview-pager [aria-disabled='true'] { opacity: .36; background: none; cursor: default; }
 /* A page with fewer rows keeps the room of the first; a taller one scrolls in it. */
 .kestrel .overview-slice { min-width: 0; overflow-y: auto; }
 .kestrel .overview-section:has(.overview-pager):is([data-section='needs-you'], [data-section='working']) > .overview-slice { min-height: 300px; }

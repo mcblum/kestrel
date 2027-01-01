@@ -255,6 +255,30 @@
 .kestrel .fu-pinned { container-type: inline-size; }
 
 /* A question in a list (Decision.tsx; design/followup-decisions): the workflow form's own choice field, in an item's place. */
+/* What is done and what waits for an answer, on one line. The pinned column has Run list beside the date and that line, and where
+   it is narrow a shorter count, then the line across it under Run list. */
+.kestrel .fu-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.kestrel .fu-counts > * { margin: 0; white-space: nowrap; }
+.kestrel .fu-count-short { display: none; }
+.kestrel .fu-pinned .fu-summary { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(62%); align-items: center; gap: 4px 8px; margin: 8px 0; }
+.kestrel .fu-pinned .fu-summary > .fu-description { margin: 0; }
+.kestrel .fu-pinned .fu-summary > .fu-progress-heading { display: contents; }
+.kestrel .fu-pinned .fu-counts { grid-column: 1; }
+.kestrel .fu-pinned .fu-run-actions { grid-column: 2; grid-row: 1 / span 2; }
+@container (max-width: 380px) {
+  .kestrel .fu-pinned .fu-count-whole { display: none; }
+  .kestrel .fu-pinned .fu-count-short { display: inline; }
+}
+@container (max-width: 331px) {
+  .kestrel .fu-pinned .fu-counts { grid-column: 1 / -1; }
+  .kestrel .fu-pinned .fu-run-actions { grid-row: 1; }
+}
+/* The questions one at a time (DecisionPages.tsx). */
+.kestrel .fu-decision-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; min-height: 28px; }
+.kestrel .fu-decision-pages > .overview-pager { margin-inline-start: auto; }
+.kestrel .fu-decision-pages + .fu-items { margin-top: 4px; }
+.kestrel .fu-decision-pages + .fu-items > li:first-child > .fu-decision { margin-top: 0; }
+@container (max-width: 265px) { .kestrel .fu-decision-word { display: none; } }
 .kestrel .fu-decisions { line-height: 1.4; }
 .kestrel .fu-decision-scope { margin: 0 0 10px; }
 .kestrel .fu-decision { margin-block: 10px 14px; }

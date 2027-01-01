@@ -11,7 +11,9 @@
 // first: Changes, then the tools column, then the Simulator, each down to its minimum; then the
 // main content gives way, down to MAIN_SQUEEZED_WIDTH (2026-11-19: a 900px window with the tools
 // column and the Simulator open drew the Simulator past the window's edge); only then does the
-// pane area scroll sideways inside itself, with a scroll bar that shows. The widths the user dragged to are not
+// pane area scroll sideways inside itself, with a scroll bar that shows. A page too narrow even for one
+// column beside its main content (another pane stands beside the whole page, or the workspace is split)
+// scrolls whole instead, so its columns are never left with no width to be seen or scrolled in. The widths the user dragged to are not
 // changed by this, so they apply again once there is room. No single column is ever wider than
 // the room beside the main content, so one column alone never runs past the window.
 import type { ScopeKind } from '../core/scope.ts';
@@ -70,6 +72,8 @@ export interface PaneLayout {
   needed: number;
   /** The columns do not fit beside the main content: the pane area scrolls sideways. */
   overflows: boolean;
+  /** Not even the narrowest column fits beside the main content: the page scrolls sideways with its columns. */
+  scrollsWhole: boolean;
 }
 
 const clamp = (px: number, min: number, max: number) => Math.round(Math.min(max, Math.max(min, px)));
@@ -103,7 +107,8 @@ export function paneLayout(open: OpenPanes, available: number, widths: ColumnWid
   const columns = fits ? withContext : giveWay(wanted, besideMain);
   const mainMin = squeezedMain(available, totalWidth(columns));
   const needed = mainMin + totalWidth(columns);
-  return { columns, stack, contextFloats, mainMin, needed, overflows: needed > available };
+  const scrollsWhole = columns.length > 0 && available - mainMin < Math.min(...columns.map((c) => c.width));
+  return { columns, stack, contextFloats, mainMin, needed, overflows: needed > available, scrollsWhole };
 }
 
 /**

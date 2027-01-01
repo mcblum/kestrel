@@ -29,6 +29,17 @@
 .kestrel .wa-option b { font-weight: 600 }
 .kestrel .wa-option small { display: block; font-size: 12px; color: var(--s-muted) }
 .kestrel .wa-option:has(:checked) { background: var(--s-side) }
+/* An option whose words are cut to two lines each until it is opened (ChoiceOption.tsx): the label takes the padding, so all of it chooses. */
+.kestrel .wa-option-folds { display: block; padding: 0; cursor: auto }
+.kestrel .wa-option-folds > label { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; cursor: pointer }
+.kestrel .wa-option-folds > label > input { flex: none }
+.kestrel .wa-option-folds > label > span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.kestrel .wa-option-folds b { display: block }
+.kestrel .wa-option-folds span:not([data-whole]) > :is(b, small) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.kestrel .wa-option-folds:not(:has(:checked)):has(> label:hover) { background: var(--s-soft) }
+.kestrel .wa-option-folds:has(> .wa-option-more) > label { padding-bottom: 0 }
+.kestrel .wa-option-folds > .wa-option-more { display: inline-flex; align-items: center; gap: 3px; margin: 1px 8px 5px 30px; padding: 3px 5px; border-radius: 4px; line-height: 15px }
+.kestrel .wa-option-folds > .wa-option-more:hover { background: var(--s-soft) }
 .kestrel .wa-checks, .kestrel .wa-check, .kestrel .wa-checks label { display: flex; align-items: center; gap: 5px }
 .kestrel .wa-checks { gap: 16px; flex-wrap: wrap; margin-top: 4px }
 .kestrel .wa-check { margin-top: 4px; width: fit-content }

@@ -4,7 +4,7 @@
 // tabsStore. The toggle button, ⌘B and the menu all go through `toggleSidebarOrFloat`.
 import { useSyncExternalStore } from 'react';
 import { SIDEBAR_WIDTH } from '@kestrel/agent-contract/sidebar';
-import { MAIN_AREA_MIN, panesMinWidth, sidebarMode, type SidebarMode } from '@kestrel/navigation';
+import { MAIN_AREA_MIN, panesMinWidth, rightColumnWidth, sidebarMode, type SidebarMode } from '@kestrel/navigation';
 import type { OpenPanes } from '@kestrel/agent-contract/sidebar';
 import { tabActions, tabsView, useTabs } from './tabsStore.ts';
 
@@ -12,15 +12,20 @@ interface RailState {
   windowWidth: number;
   /** The least room each mounted page's open side panes take, by scope. */
   panes: ReadonlyMap<string, number>;
+  /** The right column's width, as the user made it, while a pane of the whole workspace stands beside it: the pane needs room of its own there. */
+  column: number;
   /** The full sidebar is open over the content (rail mode only). */
   floating: boolean;
 }
 
-let state: RailState = { windowWidth: typeof window === 'undefined' ? Infinity : window.innerWidth, panes: new Map(), floating: false };
+let state: RailState = { windowWidth: typeof window === 'undefined' ? Infinity : window.innerWidth, panes: new Map(), column: 0, floating: false };
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));
 
-const panesWidth = (s: RailState) => Math.max(0, ...s.panes.values());
+/** The panes beside the whole workspace (a followup question's sidebar): they add to a page's own. */
+export const WINDOW_PANES = 'followup-questions';
+const panesWidth = (s: RailState) => Math.max(0, ...[...s.panes].flatMap(([scope, width]) => (scope === WINDOW_PANES ? [] : [width])));
+const windowPanesWidth = (s: RailState) => (s.panes.get(WINDOW_PANES) ?? 0) + s.column;
 
 // The two equal workspaces must each fit the wider set of open panels.
 const requiredWidth = (panels: number, split: boolean) => split ? MAIN_AREA_MIN + 2 * panels + 1 : panels;
@@ -28,7 +33,7 @@ const requiredWidth = (panels: number, split: boolean) => split ? MAIN_AREA_MIN 
 /** The mode for the state given and the sidebar prefs as they are now. */
 function modeOf(s: RailState): SidebarMode {
   const { width, hidden } = tabsView().sidebar;
-  return sidebarMode({ windowWidth: s.windowWidth, sidebarWidth: width ?? SIDEBAR_WIDTH.initial, hidden: hidden === true, panesWidth: requiredWidth(panesWidth(s), !!tabsView().state.split) });
+  return sidebarMode({ windowWidth: s.windowWidth, sidebarWidth: width ?? SIDEBAR_WIDTH.initial, hidden: hidden === true, panesWidth: requiredWidth(panesWidth(s), !!tabsView().state.split) + windowPanesWidth(s) });
 }
 
 function set(patch: Partial<RailState>) {
@@ -50,6 +55,11 @@ export function reportPanes(scopeKey: string, open: OpenPanes | null): void {
   set({ panes });
 }
 
+/** The right column beside an open pane of the whole workspace; 0 when there is none. */
+export function reportColumn(width: number): void {
+  if (state.column !== width) set({ column: width });
+}
+
 /** Full, rail or hidden, for the window as it is now. */
 export function useSidebarMode(): SidebarMode {
   const width = useTabs((v) => v.sidebar.width ?? SIDEBAR_WIDTH.initial);
@@ -57,8 +67,13 @@ export function useSidebarMode(): SidebarMode {
   const hidden = useTabs((v) => v.sidebar.hidden === true);
   const windowWidth = useSyncExternalStore(subscribe, () => state.windowWidth);
   const panes = useSyncExternalStore(subscribe, () => panesWidth(state));
-  return sidebarMode({ windowWidth, sidebarWidth: width, hidden, panesWidth: requiredWidth(panes, split) });
+  const beside = useSyncExternalStore(subscribe, () => windowPanesWidth(state));
+  return sidebarMode({ windowWidth, sidebarWidth: width, hidden, panesWidth: requiredWidth(panes, split) + beside });
 }
+
+/** The width to draw the right column at, given the one the user made it and what is drawn of the sidebar. */
+export const useRightColumnWidth = (kept: number, sidebarWidth: number): number =>
+  useSyncExternalStore(subscribe, () => rightColumnWidth({ kept, windowWidth: state.windowWidth, sidebarWidth, panesWidth: state.panes.get(WINDOW_PANES) ?? 0 }));
 
 /** Whether the full sidebar is floating open over the content. */
 export const useSidebarFloating = (): boolean => useSyncExternalStore(subscribe, () => state.floating);

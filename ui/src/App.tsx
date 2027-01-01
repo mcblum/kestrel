@@ -36,7 +36,7 @@ import { AccountSetupWizard } from './onboarding/AccountSetupWizard.tsx';
 import { openView, tabRoute } from './route.ts';
 import { useCrashReporting } from './components/CrashReportsSetting.tsx';
 import { RAIL_WIDTH } from '@kestrel/navigation';
-import { setSidebarFloating, useSidebarFloating, useSidebarMode } from './sidebarRail.ts';
+import { setSidebarFloating, useRightColumnWidth, useSidebarFloating, useSidebarMode } from './sidebarRail.ts';
 import { actions, useApp } from './store.ts';
 import { prefetchCapabilities } from './components/controls/useCapabilities.ts';
 import { useAgentStatus } from './components/useAgents.ts';
@@ -44,6 +44,7 @@ import { workspaceViews, activeTab, tabActions, useTabs } from './tabsStore.ts';
 import { WorkflowSidebar } from './components/PRWorkflowCard.tsx';
 import { ScopeColumn, useScopeColumnShown } from './scope/ScopeColumn.tsx';
 import { ResizeEdge } from './components/ResizeEdge.tsx';
+import { DiscussionArea, DiscussionProvider } from './followups/DiscussionPane.tsx';
 import { PinnedFollowup, usePinnedFollowup } from './followups/PinnedFollowup.tsx';
 import './followups/followups.css';
 // Opens What's new after an update, once the restored tabs are known (whatsNew.ts).
@@ -78,6 +79,10 @@ export function App() {
   // The Scope of Work of the session in front, in the same right-hand column (scope/ScopeColumn.tsx).
   const scopeShown = useScopeColumnShown(activeId);
   const sideColumn = workflowSidebar || scopeShown;
+  const hasColumn = pinned !== null || sideColumn;
+  const sidebarDrawn = sidebarMode === 'full' ? sidebarWidth : sidebarMode === 'rail' ? RAIL_WIDTH : 0;
+  // Narrower than the user made it only while a question's sidebar would not fit beside it.
+  const columnDrawn = useRightColumnWidth(followupWidth, sidebarDrawn);
   const connect = useConnect();
   const account = connect?.account.state === 'signed-in' ? connect.account : null;
   const accountKey = account && (connect?.accounts?.find(({ active }) => active)?.id ?? account.email);
@@ -173,12 +178,15 @@ export function App() {
 
   return (
     <div onContextMenu={event => { if (!event.defaultPrevented) openDestinationMenu(event); }} className={`kestrel${route ? '' : ' session-open'}${window.kestrelShell?.platform === 'darwin' ? ' mac-chrome' : ''}${fullScreen ? ' full-screen' : ''}${sidebarHidden ? ' sidebar-hidden' : ''}${sidebarMode === 'rail' ? ' sidebar-rail' : ''}`} style={{ '--rail-width': `${RAIL_WIDTH}px` } as CSSProperties}>
-      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarMode === 'rail' ? RAIL_WIDTH : sidebarWidth}px `}minmax(0, 1fr)${pinned || sideColumn ? ` ${followupWidth}px` : ''}` }}>
+      <div className="studio-shell" style={{ gridTemplateColumns: `${sidebarHidden ? '' : `${sidebarDrawn}px `}minmax(0, 1fr)${hasColumn ? ` ${columnDrawn}px` : ''}` }}>
         {sidebarMode === 'full' && <Sidebar route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
         {sidebarMode === 'rail' && <SidebarRail route={route} activeId={activeId} onSwitch={() => setSwitcher(true)} />}
+        {/* A question of a followup, on the Followups tab or pinned, opens its sidebar at the workspace's right edge. */}
+        <DiscussionProvider>
         <main className="studio-main">
           <ValueRequestCards />
           <JoinRequestOverlay route={route} />
+          <DiscussionArea column={hasColumn ? followupWidth : 0}>
           <div className="workspace-panes" data-split={!!state.split}>
             {((state.split ? ['left', 'right'] : ['left']) as WorkspaceSide[]).map(side => {
               const group = paneTabs(state, side);
@@ -201,6 +209,7 @@ export function App() {
               </WorkspaceSideContext.Provider>;
             })}
           </div>
+          </DiscussionArea>
         </main>
         {/* The pinned followup: a column of its own beside every page and session, until × closes it (followups/). */}
         {pinned ? <PinnedFollowup key={pinned.id} row={pinned} width={followupWidth}>
@@ -211,6 +220,7 @@ export function App() {
           {scopeShown && activeId && <ScopeColumn sessionId={activeId} />}
           {workflowSidebar && <WorkflowSidebar activeId={activeId} />}
         </aside>}
+        </DiscussionProvider>
       </div>
       {floatOpen && (
         <SidebarFloat width={sidebarWidth}>

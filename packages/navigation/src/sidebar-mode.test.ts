@@ -1,7 +1,7 @@
 // When the sidebar turns into the icon rail, and which sessions the rail lists.
 import { describe, expect, it } from 'vitest';
-import { NO_PANES, PANE_WIDTH, SIM_WIDTH } from '@kestrel/agent-contract/sidebar';
-import { MAIN_AREA_MIN, RAIL_MAX_SESSIONS, panesMinWidth, railSessions, sidebarMode, type RailSession } from './sidebar-mode.ts';
+import { FOLLOWUP_WIDTH, MAIN_SQUEEZED_WIDTH, NO_PANES, PANE_WIDTH, paneLayout, SIM_WIDTH } from '@kestrel/agent-contract/sidebar';
+import { MAIN_AREA_MIN, RAIL_MAX_SESSIONS, RAIL_WIDTH, panesMinWidth, railSessions, rightColumnWidth, sidebarMode, type RailSession } from './sidebar-mode.ts';
 
 describe('sidebarMode', () => {
   const sidebarWidth = 252;
@@ -45,6 +45,29 @@ describe('panesMinWidth', () => {
   });
   it('adds Changes and the Simulator at their minimums', () => {
     expect(panesMinWidth({ ...NO_PANES, changes: true, terminal: true, simulator: true })).toBe(PANE_WIDTH.min * 2 + SIM_WIDTH.min);
+  });
+});
+
+describe('rightColumnWidth', () => {
+  const aside = { ...NO_PANES, aside: true };
+  const at = (windowWidth: number, kept: number, panesWidth = panesMinWidth(aside)) => rightColumnWidth({ kept, windowWidth, sidebarWidth: RAIL_WIDTH, panesWidth });
+
+  it('is what the user made it with no pane beside the workspace, however narrow the window', () => {
+    for (const kept of [FOLLOWUP_WIDTH.min, 300, FOLLOWUP_WIDTH.max]) expect(at(900, kept, 0)).toBe(kept);
+  });
+  it('gives way from the pixel where the three no longer fit, and no sooner', () => {
+    const fits = RAIL_WIDTH + MAIN_SQUEEZED_WIDTH + PANE_WIDTH.min + 300;
+    expect([fits + 1, fits, fits - 1].map((w) => at(w, 300))).toEqual([300, 300, 299]);
+  });
+  it('leaves the pane its room at every window the app allows, at every width of the column', () => {
+    for (let windowWidth = 900; windowWidth <= 1300; windowWidth += 7) for (let kept: number = FOLLOWUP_WIDTH.min; kept <= FOLLOWUP_WIDTH.max; kept += 4) {
+      const drawn = at(windowWidth, kept);
+      expect(drawn).toBeGreaterThanOrEqual(FOLLOWUP_WIDTH.min);
+      expect(paneLayout(aside, windowWidth - RAIL_WIDTH - drawn).overflows).toBe(false);
+    }
+  });
+  it('never goes below its minimum', () => {
+    expect(at(600, 520)).toBe(FOLLOWUP_WIDTH.min);
   });
 });
 

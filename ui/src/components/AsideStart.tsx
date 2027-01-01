@@ -67,9 +67,9 @@ export function AsideStart({ sessionId, at, asideKey, subject, label, button = f
 }
 
 /** The control drawn as a link, for a caller that opens its sidebar in its own way. `about`: what it is about, for a page that has several. */
-export function AsideLink({ label, about, disabled, shown, onClick }: { label: string; about?: string; disabled: boolean; shown: boolean; onClick: () => void }) {
+export function AsideLink({ label, about, disabled, shown, onClick }: { label: string; about?: string; disabled: boolean; shown: boolean; onClick: (link: HTMLElement) => void }) {
   return (
-    <button type="button" className="link-button finding-aside" aria-label={about ? `${label}: ${about}` : undefined} disabled={disabled || shown} aria-pressed={shown} onClick={onClick}>
+    <button type="button" className="link-button finding-aside" aria-label={about ? `${label}: ${about}` : undefined} disabled={disabled || shown} aria-pressed={shown} onClick={(event) => onClick(event.currentTarget)}>
       <MessagesSquare aria-hidden />
       {label}
     </button>

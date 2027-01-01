@@ -4,7 +4,7 @@
 // Browser, Terminal stacked), the Simulator. Every pane belongs to the
 // page's scope. The main content keeps its minimum width, and gives way to its squeezed minimum
 // when the columns at theirs do not fit beside it; past that they scroll sideways inside their own
-// area, with a scroll bar that shows. A column or stacked pane that was on stays mounted,
+// area, with a scroll bar that shows; with no room for even one column, the page scrolls with them. A column or stacked pane that was on stays mounted,
 // out of sight, after it is turned off, so nothing in it is lost.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CONTEXT_WIDTH_LIMITS, contextCardWidth, PANE_WIDTH, paneLayout, SIM_WIDTH, type LayoutColumn, type PaneId, type StackPane } from '@kestrel/agent-contract/sidebar';
@@ -137,7 +137,7 @@ export function PaneArea({ scopeKey, state: given, main, mainLabel, changes, con
   const cardWidth = contextCardWidth(widths.contextWidth);
   return (
     <PaneCloser.Provider value={onClosePane}>
-    <div className={`pane-layout${layout.overflows ? ' overflows' : ''}`} ref={setRoot}>
+    <div className={`pane-layout${layout.overflows ? ' overflows' : ''}${layout.scrollsWhole ? ' scrolls-whole' : ''}`} ref={setRoot}>
       <section className="pane-main" aria-label={mainLabel} style={{ minWidth: `min(${layout.mainMin}px, 100%)` }}>
         {main}
         {layout.contextFloats && context && (

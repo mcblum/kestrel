@@ -1,0 +1,4 @@
+/* Previous and Next with the place between them (Pager.tsx). */
+.kestrel .overview-pager { flex: none; display: flex; align-items: center; color: var(--s-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.kestrel .overview-pager > span { margin-inline-end: 6px; }
+.kestrel .overview-pager button[aria-disabled='true'] { opacity: .36; background: none; cursor: default; }

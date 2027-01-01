@@ -5,13 +5,15 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import type { Followup } from '@kestrel/agent-contract/core';
 import { accountStorageKey } from '../account-storage.ts';
-import { AskField } from '../components/WorkflowAskCard.tsx';
+import { decisionRev } from '@kestrel/factories';
+import { AskField, type FoldedOptions } from '../components/WorkflowAskCard.tsx';
 import { useApp } from '../store.ts';
 
 type Item = Followup['items'][number];
 type Said = Pick<Item, 'context' | 'notes' | 'source'>;
 
 const OPEN = 'kestrel.followups.open.';
+const OPTIONS = 'kestrel.followups.options.';
 /** Where a list is drawn: each keeps which of its items are open. */
 export type ItemsHost = 'column' | 'card' | 'reply';
 
@@ -25,9 +27,9 @@ function readOpen(key: string | null): ReadonlySet<string> {
   }
 }
 
-/** The items of a list that are open, remembered by account, list and place; for a list not saved yet, while it is shown. */
-export function useOpenItems(list: string | null, host: ItemsHost, items: Followup['items']): [ReadonlySet<string>, (key: string) => void] {
-  const place = list === null ? null : accountStorageKey(`${OPEN}${host}.${list}`);
+/** What is open under `name`, remembered by account; with no name, while it is shown. Only `known` keys are kept. */
+function useOpen(name: string | null, known: () => readonly string[]): [ReadonlySet<string>, (key: string) => void] {
+  const place = name === null ? null : accountStorageKey(name);
   const [held, setHeld] = useState(() => ({ place, open: readOpen(place) }));
   const open = held.place === place ? held.open : readOpen(place);
   const toggle = (key: string) => {
@@ -35,13 +37,26 @@ export function useOpenItems(list: string | null, host: ItemsHost, items: Follow
     if (!next.delete(key)) next.add(key);
     setHeld({ place, open: next });
     if (!place) return;
-    const listed = items.flatMap((item) => (item.key && next.has(item.key) ? [item.key] : []));
+    const listed = known().filter((k) => next.has(k));
     try {
       if (listed.length) localStorage.setItem(place, JSON.stringify(listed));
       else localStorage.removeItem(place);
     } catch { /* Storage is unavailable. */ }
   };
   return [open, toggle];
+}
+
+/** The items of a list that are open, remembered by account, list and place; for a list not saved yet, while it is shown. */
+export const useOpenItems = (list: string | null, host: ItemsHost, items: Followup['items']): [ReadonlySet<string>, (key: string) => void] =>
+  useOpen(list === null ? null : `${OPEN}${host}.${list}`, () => items.flatMap((item) => item.key ?? []));
+
+/** The options of a question that are open to their full words, remembered likewise. A question asked anew starts closed. */
+export function useOpenOptions(list: string | null, host: ItemsHost, item: Item): FoldedOptions {
+  const rev = decisionRev(item);
+  const keyOf = (option: string) => `${rev}:${option}`;
+  const options = item.decision?.options ?? [];
+  const [open, toggle] = useOpen(list === null || !item.key ? null : `${OPTIONS}${host}.${list}.${item.key}`, () => options.map((o) => keyOf(o.id)));
+  return { open: new Set(options.flatMap((o) => (open.has(keyOf(o.id)) ? [o.id] : []))), toggle: (option) => toggle(keyOf(option)) };
 }
 
 /** Brings what was opened into view above the line that stays at the column's foot; one too tall for it, from its title. */

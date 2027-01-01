@@ -3,7 +3,7 @@
 // user dragged the sidebar to, nor whether they hid it (⌘B). Hidden wins; otherwise the full
 // sidebar is drawn whenever the window fits it beside the main content and the side panes open
 // on the page in front, each at its minimum, and the rail is drawn when it does not.
-import { MAIN_MIN_WIDTH, PANE_WIDTH, SIM_WIDTH, toolsOpen, type OpenPanes } from '@kestrel/agent-contract/sidebar';
+import { FOLLOWUP_WIDTH, MAIN_MIN_WIDTH, MAIN_SQUEEZED_WIDTH, PANE_WIDTH, SIM_WIDTH, toolsOpen, type OpenPanes } from '@kestrel/agent-contract/sidebar';
 
 export type SidebarMode = 'full' | 'rail' | 'hidden';
 
@@ -40,6 +40,16 @@ export function sidebarMode({ windowWidth, sidebarWidth, hidden, panesWidth = 0 
   if (hidden) return 'hidden';
   const needed = sidebarWidth + MAIN_AREA_MIN + Math.max(0, panesWidth);
   return windowWidth >= needed ? 'full' : 'rail';
+}
+
+/**
+ * How wide the right column (the pinned followup) is drawn: as wide as the user made it, unless a pane of the whole
+ * workspace stands beside it and the window cannot fit them with the main content at its least. The column then gives
+ * way, down to its minimum, as the side panes do. The width the user chose is kept, and applies again once there is room.
+ */
+export function rightColumnWidth({ kept, windowWidth, sidebarWidth, panesWidth }: { kept: number; windowWidth: number; /** What is drawn of the sidebar: full, the rail, or 0. */ sidebarWidth: number; /** The least room those panes take; 0 with none open. */ panesWidth: number }): number {
+  if (panesWidth <= 0) return kept;
+  return Math.min(kept, Math.max(FOLLOWUP_WIDTH.min, Math.floor(windowWidth - sidebarWidth - MAIN_SQUEEZED_WIDTH - panesWidth)));
 }
 
 export interface RailSession {

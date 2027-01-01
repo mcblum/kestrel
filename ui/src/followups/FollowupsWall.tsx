@@ -2,10 +2,12 @@
 // A link from the Daily brief's Still open (`focus`) scrolls its card into view and moves the focus to it.
 import { useEffect, useRef } from 'react';
 import { useApp } from '../store.ts';
+import { useShowsLists } from './discussion.ts';
 import { FollowupCard } from './FollowupCard.tsx';
 
 export function FollowupsWall({ focus, onFocused }: { focus: string | null; onFocused: () => void }) {
   const wall = useRef<HTMLDivElement>(null);
+  useShowsLists();
   const view = useApp((s) => s.followups);
   useEffect(() => {
     if (!focus || !view) return;

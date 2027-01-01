@@ -246,7 +246,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     if (await act({ do: 'move', item: item.key, to: { track } })) setChanging(true);
   };
   /** The list beside this page, at the question. */
-  const choose = (item: string) => void pinFollowup(row.id).then(() => focusDecision(item));
+  const choose = (item: string) => void pinFollowup(row.id).then(() => focusDecision(row.id, item));
   // A step this page was opened at: from the session that does it.
   useEffect(() => {
     const go = () => {
