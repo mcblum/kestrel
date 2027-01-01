@@ -160,6 +160,23 @@ describe('FollowupsService', () => {
     expect((await service.view()).rows[0]!.items.map(item => item.launchedSessionId)).toEqual(['s9', 's1']);
   });
 
+  it('checks or starts the item that was meant when two say the same and were put in another order', async () => {
+    const { service } = setup();
+    const twins = { title: 'Release', items: [{ text: 'Verify deployment', checked: false, context: 'Staging.' }, { text: 'Verify deployment', checked: false, context: 'Production.' }] };
+    await followupsRoute(['api', 'followups'], 'POST', async () => twins, service);
+    const row = (await service.view()).rows[0]!;
+    const seen = { item: 0, outline: row.items.map((entry) => [entry.text, entry.depth ?? 0]), expectKey: row.items[0]!.key };
+    await service.saveManual(row.id, { original: row, edit: { title: row.title, items: [row.items[1], row.items[0]] }, itemOrigins: [1, 0] });
+    const now = async () => (await service.view()).rows[0]!.items;
+    expect((await now()).map((i) => i.key)).toEqual([row.items[1]!.key, row.items[0]!.key]);
+
+    await expect(service.saveManual(row.id, { ...seen, checked: true })).rejects.toThrow('The checklist changed.');
+    await expect(service.saveManual(row.id, { ...seen, launchKey: 'k', expectSession: null })).rejects.toThrow('The checklist changed.');
+    expect((await now()).map((i) => [i.checked, i.launchKey])).toEqual([[false, undefined], [false, undefined]]);
+    await service.saveManual(row.id, { ...seen, item: 1, checked: true });
+    expect((await now()).map((i) => [i.context, i.checked])).toEqual([['Production.', false], ['Staging.', true]]);
+  });
+
   it('frees an item whose session was archived on another computer', async () => {
     const { service } = setup();
     await followupsRoute(['api', 'followups'], 'POST', async () => merge, service);

@@ -71,9 +71,11 @@ function itemMenu(text: string, own?: ItemMenuOf): ItemMenuOf {
 }
 
 /** The items as checkboxes; with `where`, a check is saved (else, a copy with no row yet, they are read only). */
-export function FollowupItems({ followup, where, visible, trailing, menu, editing, host = 'card', listId, className = 'fu-items' }: {
+export function FollowupItems({ followup, where, visible, lead, trailing, menu, editing, host = 'card', listId, className = 'fu-items' }: {
   followup: Followup & Pick<Partial<FollowupRow>, 'plan'>;
   visible?: ReadonlySet<number>;
+  /** Drawn above an item. */
+  lead?: (item: number) => ReactNode;
   /** What an item's menu offers besides Copy text (right-click, and the ··· that `trailing` draws). */
   menu?: (item: number, text: string) => ItemMenuOf;
   where: Pick<FollowupRow, 'id' | 'sessionId' | 'turn'> | null;
@@ -133,6 +135,7 @@ export function FollowupItems({ followup, where, visible, trailing, menu, editin
   };
   const whole = (entry: Followup['items'][number], item: number) => <>{row(entry, item)}{details(entry, item)}</>;
   return <FollowupList items={followup.items} visible={visible} className={className} renderItem={(entry, item) => <>
+      {lead?.(item)}
       {entry.decision && !editing ? <DecisionItem list={followup} where={where} listId={listId ?? where?.id ?? null} host={host} item={entry} settled={() => whole(entry, item)} /> : whole(entry, item)}
       {!editing && itemNote(entry) && <small className="fu-count fu-item-note">{itemNote(entry)}</small>}
       {!editing && entry.launchedSessionId && <ItemSession id={entry.launchedSessionId} />}

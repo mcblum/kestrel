@@ -10,7 +10,8 @@ import { settleReplies, useRunReplies } from './run-replies.ts';
 import { appStore, messageFor, reportRefusal, useApp } from '../../store.ts';
 import { toasts } from '../../toasts.ts';
 import { useMinuteNow } from '../../useNow.ts';
-import { askPlan } from '../actions.ts';
+import { askPlan, checkItem } from '../actions.ts';
+import { listArrived, trackChange } from './list-arrivals.ts';
 import { addStep, addTrack, type NewStep, type NewTrackWork } from './run-changes.ts';
 import { answeredStep, isSettled, withPending, type PendingChange, type Row, type Step } from './run-pending.ts';
 import { runSessions, withoutPutAway, withReply } from './run-words.ts';
@@ -47,6 +48,13 @@ export interface PlanView {
   addTrack: (track: NewTrackWork) => Promise<Added>;
   /** Takes an item that has not started out of the run, or off the list too, and offers Undo. */
   remove: (item: { key: string; number: number }, deletes: boolean) => void;
+  /** Marks an item done: shown at once, and back when it is refused. */
+  markDone: (key: string) => Promise<void>;
+  /**
+   * An item in the list as it is stored, once what was just added or deleted is in it: until then its place on the page
+   * is another item's place in the list. Null, and said, when it is no longer there.
+   */
+  storedItem: (key: string) => Promise<{ row: FollowupRow; index: number } | null>;
 }
 
 /** Each session a run names, as its plan reads it. Narrow: drawn again when one of them changes, not when any session does. */
@@ -80,6 +88,8 @@ export function usePlan(stored: FollowupRow): PlanView {
   // Checkboxes pressed and not answered yet, over the plan the server last said.
   const [pressed, setPressed] = useState<Readonly<Record<string, PlanPick>>>({});
   const [pending, setPending] = useState<readonly PendingChange[]>([]);
+  /** Items marked done whose check is not answered yet. */
+  const [finishing, setFinishing] = useState<ReadonlySet<string>>(new Set());
   const [waiting, setWaiting] = useState(0);
   const [undos, setUndos] = useState<readonly Undo[]>([]);
   const line = useRef<Promise<unknown>>(Promise.resolve());
@@ -94,9 +104,10 @@ export function usePlan(stored: FollowupRow): PlanView {
   }, [saved, pending]);
 
   const row = useMemo((): Row => {
-    const now = withPending(saved, pending, facts);
+    const laid = withPending(saved, pending, facts);
+    const now = finishing.size ? { ...laid, items: laid.items.map((i) => (i.key && finishing.has(i.key) ? { ...i, checked: true } : i)) } : laid;
     return Object.keys(pressed).length ? { ...now, plan: { ...now.plan, picks: { ...now.plan.picks, ...pressed } } } : now;
-  }, [saved, pending, pressed, facts]);
+  }, [saved, pending, pressed, finishing, facts]);
   const { plan } = row;
   const latest = useRef({ row, facts, rowNow });
   latest.current = { row, facts, rowNow };
@@ -127,7 +138,7 @@ export function usePlan(stored: FollowupRow): PlanView {
     let left: PendingChange = { id: crypto.randomUUID(), steps };
     const show = (next: PendingChange | null) => setPending((all) => all.flatMap((p) => (p.id !== left.id ? [p] : next ? [next] : [])));
     setPending((all) => [...all, left]);
-    return queued(async () => {
+    const answered = queued(async () => {
       while (left.steps.length) {
         const { facts: known, rowNow: held } = latest.current;
         const asked = left.steps[0]!(withPending(held(), [{ ...left, steps: [] }], known), known);
@@ -142,6 +153,8 @@ export function usePlan(stored: FollowupRow): PlanView {
       }
       return left.answered !== undefined;
     });
+    trackChange(stored.id, answered.then((taken) => (taken ? left : null)));
+    return answered;
   }, [stored.id, queued]);
 
   const act = useCallback(async (asked: PlanAsk): Promise<boolean> => {
@@ -177,6 +190,21 @@ export function usePlan(stored: FollowupRow): PlanView {
     void change([() => ({ do: 'remove', item: key, ...(deletes ? { delete: true as const } : {}) })]).then((taken) => { if (!taken) toasts.dismiss(said); });
   }, [change]);
 
+  const storedItem = useCallback(async (key: string) => {
+    await listArrived(stored.id);
+    const held = latest.current.rowNow();
+    const index = held.items.findIndex((i) => i.key === key);
+    if (index >= 0) return { row: held, index };
+    reportRefusal('That item is no longer on this list.');
+    return null;
+  }, [stored.id]);
+  const markDone = useCallback(async (key: string) => {
+    setFinishing((all) => new Set([...all, key]));
+    const at = await storedItem(key);
+    if (at) await checkItem(at.row, at.index, true, at.row.items);
+    setFinishing((all) => new Set([...all].filter((k) => k !== key)));
+  }, [storedItem]);
+
   const setPolicy = useCallback((set: PolicyChange) => void change([() => ({ do: 'policy', set })]), [change]);
 
   const [combining, setCombining] = useState<ReadonlySet<string>>(new Set());
@@ -204,7 +232,7 @@ export function usePlan(stored: FollowupRow): PlanView {
   } : null, [last, send]);
 
   return {
-    plan, row, layout, facts, needs, busy: waiting > 0, act, pick, undo, remove, setPolicy, combine, combining,
+    plan, row, layout, facts, needs, busy: waiting > 0, act, pick, undo, remove, markDone, storedItem, setPolicy, combine, combining,
     addStep: useCallback((step) => added(addStep(step), step.key), [added]),
     addTrack: useCallback((track) => added(addTrack(track), track.items[0]!.key), [added]),
   };

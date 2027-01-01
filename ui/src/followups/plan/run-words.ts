@@ -2,7 +2,7 @@
 // panel, the sidebar's row, a session's chip. Only what is known now is said. Pure.
 import type { FollowupPlan, SessionView } from '@kestrel/agent-contract/core';
 import { activityAt } from '@kestrel/agent-contract/sidebar';
-import { boxesOf, boxStand, planItems, trackName, type FollowupRow, type LaidBox, type LaidTrack, type PlanLayout, type PlanFacts, type PlanSession, type PlanStand, type RunNeed, type RunNeeds } from '@kestrel/factories';
+import { boxesOf, boxStand, ownItem, planItems, trackName, type FollowupRow, type LaidBox, type LaidTrack, type PlanLayout, type PlanFacts, type PlanSession, type PlanStand, type RunNeed, type RunNeeds } from '@kestrel/factories';
 import { laterItems } from './moves.ts';
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -20,11 +20,11 @@ export const needWords = (n: number): string => `${n} ${needVerb(n)}`;
 
 const standing = (layout: PlanLayout, stands: ReadonlyMap<string, PlanStand>, ...of: PlanStand[]): LaidBox[] => boxesOf(layout).filter((b) => of.includes(stands.get(b.id)!));
 
-/** The line under a run's title. `stands`: each step's; `needs`: how many things need the user. */
-export function runLine(layout: PlanLayout, stands: ReadonlyMap<string, PlanStand>, needs: number): string {
+/** The line under a run's title, before how many things need the user. `stands`: each step's. */
+export function runLine(layout: PlanLayout, stands: ReadonlyMap<string, PlanStand>): string {
   const { done, total } = progressOf(layout);
   const working = standing(layout, stands, 'working').length;
-  return [`${done} of ${count(total, 'item')} checked`, count(layout.tracks.length, 'track'), ...(working ? [`${working} working`] : []), ...(needs ? [needWords(needs)] : [])].join(' · ');
+  return [`${done} of ${count(total, 'item')} checked`, count(layout.tracks.length, 'track'), ...(working ? [`${working} working`] : [])].join(' · ');
 }
 
 /** What needs the user, then what goes on now and what comes next. With nothing for the user, what goes on leads. */
@@ -66,6 +66,14 @@ export const stepStands = (layout: PlanLayout, needs: RunNeeds, facts: PlanFacts
   const { stand } = boxStand(layout, box, facts);
   return [box.id, stand === 'done' && needs.steps[box.id]?.needs.some((n) => ASKS.includes(n.kind)) ? 'needs' : stand];
 }));
+
+/** Of what a step needs, the one its mark is about, which the step leads to: never the user's own items or a request. */
+export function needOfMark(box: LaidBox, needs: readonly RunNeed[], stand: PlanStand | undefined): RunNeed | undefined {
+  const asked = needs.filter((n) => n.kind !== 'yours' && n.kind !== 'request');
+  const session = box.open ? box.open.id : ownItem(box)?.own.session;
+  const alike = asked.filter((n) => (n.kind === 'stopped') === (stand === 'stopped'));
+  return alike.find((n) => n.session === session) ?? alike[0] ?? asked[0];
+}
 
 const numbered = (items: readonly { number: number; text: string }[]): string => (items.length === 1 ? `#${items[0]!.number} ${items[0]!.text}` : items.map((i) => `#${i.number}`).join(', '));
 

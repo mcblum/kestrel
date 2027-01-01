@@ -1,19 +1,20 @@
 // What a run needs from the user, above its tracks: each question and stopped step in a panel of its own, answered or
 // tried again where it stands. The cards are the sessions' own (Decisions.tsx, SuggestionCard.tsx), answered at the
-// session that holds them, wherever it runs. What is the user's own work is in its track.
+// session that holds them, wherever it runs. The user's own steps come first, each with the item they are on.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Check, Factory, GitPullRequest, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Check, ChevronRight, Factory, GitPullRequest, TriangleAlert } from 'lucide-react';
 import { requestLabel, type ChatMessage } from '@kestrel/agent-contract/core';
 import { DESIGN_KIND } from '@kestrel/agent-contract/reviews';
 import type { LastReply } from '@kestrel/agent-contract/sessions';
 import { questionReplies } from '@kestrel/conversation';
-import { canTroubleshoot, itemWords, RUN_CHANGE_KIND, startedByWork, type LaidBox, type RunNeed } from '@kestrel/factories';
+import { canTroubleshoot, itemsToStart, itemWords, RUN_CHANGE_KIND, startedByWork, trackName, type LaidBox, type LaidItem, type PlanStand, type RunNeed } from '@kestrel/factories';
 import { useCardMinimized } from '../../cardMinimized.ts';
 import { NextStepBox } from '../../components/Cards.tsx';
 import { InputCardView } from '../../components/Decisions.tsx';
 import { isDelegationRequest } from '../../components/DelegationRequest.tsx';
 import { DesignReview } from '../../components/DesignReview.tsx';
 import { PageCards } from '../../components/InlineCard.tsx';
+import { PageSection } from '../../components/PageSection.tsx';
 import { Markdown } from '../../components/Markdown.tsx';
 import { useSessionMessages } from '../../components/MirroredCards.tsx';
 import { KindCard } from '../../components/SuggestionCard.tsx';
@@ -21,13 +22,14 @@ import { actionClick, openSession, openView } from '../../route.ts';
 import { openPullRequest } from '../../sessionView.ts';
 import { actions, useApp, useCardSubmission } from '../../store.ts';
 import type { PlanView } from './usePlan.ts';
+import { contextOf, nextStepOf } from './item-words.ts';
 import { ReplyField, ReplySent } from './RunReply.tsx';
 import { proposalWords, runChangeOf } from './run-change-card.ts';
 import { StartedLinks, useStartedFrom } from './RunStarted.tsx';
 import { useRunReplies } from './run-replies.ts';
 import { useTermsOf } from './run-terms.ts';
 import { isWorkNeed, type WorkGroup } from './run-work.ts';
-import { needPlace, repliesTo, runSessions } from './run-words.ts';
+import { needOfMark, needPlace, repliesTo, runSessions } from './run-words.ts';
 
 type Asks = Extract<RunNeed, { kind: 'asks' }>;
 type CardAsk = Extract<Asks['ask'], { type: 'input' | 'card' | 'next' }>;
@@ -136,6 +138,43 @@ function Row({ id, stand, icon, title, children, actions: end }: { id: string; s
   </section>;
 }
 
+/** What the user does with an item of their own. */
+export interface OwnWork {
+  start: (item: LaidItem) => void;
+  done: (item: LaidItem) => Promise<void>;
+  /** Opens it in its track and goes to it. */
+  show: (item: string) => void;
+}
+
+export function OwnActions({ item, start, done }: { item: LaidItem } & Pick<OwnWork, 'start' | 'done'>) {
+  return <>
+    <button type="button" className="secondary-button small" aria-label={`Start session for #${item.number}`} onClick={() => start(item)}>Start session</button>
+    <button type="button" className="primary-button small" aria-label={`Mark as done: #${item.number}`} onClick={() => void done(item)}>Mark as done</button>
+  </>;
+}
+
+/** A step that is the user's own: the item they are on and what to do, and the way to the step's others. */
+function Yours({ box, track, view, id, own }: { box: LaidBox; track: string; view: PlanView; id: string; own: OwnWork }) {
+  const [isMore, setMore] = useState(false);
+  const [first, ...others] = itemsToStart(box);
+  if (!first) return null;
+  const next = nextStepOf(contextOf(view.row, first));
+  const show = (item: LaidItem) => <button type="button" className="link-button run-link" aria-label={`View #${item.number} in its track`} onClick={() => own.show(item.key)}><span>View in track</span><ArrowDown aria-hidden /></button>;
+  return <section className="plan-panel run-need run-own" id={id} tabIndex={-1} aria-label={`Yours to do: #${first.number} ${first.text}`} data-stand="needs">
+    <i className="status-dot amber" aria-hidden />
+    <div>
+      <div className="run-where"><strong className="run-own-mark">Yours to do</strong><span>{track}{others.length > 0 && ` · ${others.length + 1} open`}</span></div>
+      <p><strong>#{first.number} {first.text}</strong></p>
+      {next && <p className="run-own-next">{next}</p>}
+      <div className="run-own-links">{show(first)}
+        {others.length > 0 && <button type="button" className="link-button run-reveal" aria-expanded={isMore} onClick={() => setMore(!isMore)}>{isMore ? 'Hide other items' : `${others.length} more ${others.length === 1 ? 'item' : 'items'}`}<ChevronRight aria-hidden /></button>}
+      </div>
+    </div>
+    <div className="plan-panel-actions"><OwnActions item={first} start={own.start} done={own.done} /></div>
+    {isMore && others.length > 0 && <ul className="run-activity" aria-label="Other items of this step">{others.map((item) => <li key={item.key}><span>#{item.number} {item.text}</span>{show(item)}</li>)}</ul>}
+  </section>;
+}
+
 function RequestRow({ need, id, place, project, view }: { view: PlanView; need: Extract<RunNeed, { kind: 'request' }>; id: string; place: string; project: string | null }) {
   const { session, stage, number, title, line } = need.request;
   const terms = useTermsOf(view.needs.requests)(project, session, need.request.url);
@@ -163,7 +202,7 @@ function Need({ need, view, id, sent }: { need: RunNeed; view: PlanView; id: str
   const link = need.session !== null ? <SessionLink id={need.session} /> : box?.open?.kind === 'request' ? <StartedLinks started={startedByWork(box.open, box.factory, from)} /> : null;
   if (answered !== null && (need.kind === 'open' || need.kind === 'asks')) return <Prose need={need} session={answered} place={place} id={id} again={again} />;
   switch (need.kind) {
-    // The user's own work is in its track, and what bringing work together needs is with that work.
+    // The user's own has a panel of its own (Yours), and what bringing work together needs is with that work.
     case 'yours': case 'combine': return null;
     case 'request': return <RequestRow view={view} need={need} id={id} place={place} project={need.request.project} />;
     case 'stopped': return <Row id={id} stand="stopped" icon={<TriangleAlert className="run-stopped" aria-hidden />} title={[at.track ? `${at.track} stopped` : 'Stopped', at.items].filter(Boolean).join(' · ')} actions={<>{link}{isRetried && canTroubleshoot(box.open!, view.facts) && <TroubleshootButton view={view} box={box} />}{again}</>}><p>{need.why}</p></Row>;
@@ -184,30 +223,38 @@ function Need({ need, view, id, sent }: { need: RunNeed; view: PlanView; id: str
   }
 }
 
-const keyOf = (need: RunNeed, i: number): string => (isCard(need) ? askKey(need.session, need.ask) : need.kind === 'request' ? `request/${need.session}/${need.request.workflow ?? need.request.number}` : `${need.kind}/${need.step}/${need.session}/${i}`);
+const keyOf = (need: RunNeed, i: number): string => (isCard(need) ? askKey(need.session, need.ask) : need.kind === 'yours' ? `yours/${need.step}` : need.kind === 'request' ? `request/${need.session}/${need.request.workflow ?? need.request.number}` : `${need.kind}/${need.step}/${need.session}/${i}`);
 
-/** `groups`: the finished work under the needs, which shows its own. */
-export function RunNeeds({ view, groups }: { view: PlanView; groups: readonly WorkGroup[] }) {
+/** What is shown here, the user's own first. What needs the user of finished work is with that work (`groups`). */
+export function shownNeeds(view: Pick<PlanView, 'needs'>, groups: readonly WorkGroup[]): RunNeed[] {
   const needs = view.needs.needs.filter((n) => !isWorkNeed(n, groups));
+  return [...needs.filter((n) => n.kind === 'yours'), ...needs.filter((n) => n.kind !== 'yours')];
+}
+
+export function RunNeeds({ view, groups, stands, own }: { view: PlanView; groups: readonly WorkGroup[]; stands: ReadonlyMap<string, PlanStand>; own: OwnWork }) {
+  const needs = shownNeeds(view, groups);
   const [answered, setAnswered] = useState<readonly { key: string; session: string; ask: CardAsk }[]>([]);
   const open = new Set(needs.map(keyOf));
   const inRun = new Set(runSessions(view.row));
-  const first = new Set<string>();
-  const idOf = (need: RunNeed, key: string): string => {
-    if (need.step === null || first.has(need.step)) return `run-need-${key}`;
-    first.add(need.step);
-    return needsId(need.step);
-  };
+  // What each step's mark leads to, wherever it is in the order here.
+  const marked = new Map(view.layout.tracks.flatMap((t) => t.boxes).map((box) => [box.id, needOfMark(box, view.needs.steps[box.id]?.needs ?? [], stands.get(box.id))]));
+  const idOf = (need: RunNeed, key: string): string => (need.step !== null && marked.get(need.step) === need ? needsId(need.step) : `run-need-${key}`);
   const receipts = answered.filter((a) => !open.has(a.key));
   const replied = [...useRunReplies()].filter(([id, r]) => r.from === 'panel' && inRun.has(id) && view.facts.sessionOf(id)?.status === 'working');
-  if (!receipts.length && !replied.length && needs.every((n) => n.kind === 'yours')) return null;
-  return <div className="run-needs">
+  if (!receipts.length && !replied.length && !needs.length) return null;
+  const panels = <div className="run-needs">
     {receipts.map((a) => <Receipt key={a.key} session={a.session} ask={a.ask} />)}
     {replied.map(([id, reply]) => <ReplySent key={id} session={id} reply={reply} />)}
     {needs.map((need, i) => {
       const key = keyOf(need, i);
-      if (need.kind === 'yours') return null;
+      if (need.kind === 'yours') {
+        const track = view.layout.tracks.find((t) => t.id === need.track);
+        const box = track?.boxes.find((b) => b.id === need.step);
+        return track && box && <Yours key={key} box={box} track={trackName(track)} view={view} id={idOf(need, key)} own={own} />;
+      }
       return <Need key={key} need={need} view={view} id={idOf(need, key)} sent={() => { if (isCard(need)) setAnswered((all) => (all.some((a) => a.key === key) ? all : [...all, { key, session: need.session, ask: need.ask }])); }} />;
     })}
   </div>;
+  // What was just sent has its receipt here when nothing else is left.
+  return needs.length ? <PageSection title={<>Needs you <span className="chip-count">{needs.length}</span></>} className="run-works run-attention">{panels}</PageSection> : panels;
 }

@@ -39,6 +39,14 @@ const until = async (tab: any, holds: () => Promise<boolean>, what: string) => {
   }
   assert.fail(what);
 };
+/** The bar that names the questions stands right over the one on show, in one box, and everything else comes under the box. */
+const boxed = (pin: any): Promise<boolean> => pin.evaluate((root: HTMLElement) => {
+  const box = root.querySelector('.fu-decision-box')!;
+  const [bar, list] = [box.querySelector('.fu-decision-bar')!, box.querySelector('.fu-items')!].map((e) => e.getBoundingClientRect());
+  const others = root.querySelector('.fu-pin-items');
+  return Math.abs(list!.top - bar!.bottom) <= 1 && root.querySelectorAll('[data-decision]').length === box.querySelectorAll('[data-decision]').length
+    && (!others || others.getBoundingClientRect().top >= box.getBoundingClientRect().bottom);
+});
 const keys = (pin: any): Promise<string[]> => pin.locator('[data-decision]').evaluateAll((all: HTMLElement[]) => all.map((e) => e.dataset.decision));
 const within = (tab: any, selector: string): Promise<boolean> => tab.evaluate((s: string) => !!document.activeElement?.closest(s), selector);
 /** Nothing chosen, checked, planned or started: only a sidebar may have been asked for. */
@@ -50,6 +58,7 @@ test('one question at a time: Previous, Next, the arrows, Show all and back; ord
   const status = pin.locator('.overview-pager [role=status]');
   assert.deepEqual(await keys(pin), ['backup']);
   assert.equal(await status.innerText(), 'Decision 1 of 8');
+  assert.equal(await boxed(pin), true);
   assert.equal(await previous.getAttribute('aria-disabled'), 'true');
   await previous.press('Enter');
   assert.equal(await status.innerText(), 'Decision 1 of 8');
@@ -67,6 +76,8 @@ test('one question at a time: Previous, Next, the arrows, Show all and back; ord
   await pin.getByRole('button', { name: 'Show all' }).click();
   assert.equal((await keys(pin)).length, 8);
   assert.equal(await pin.locator('.overview-pager').count(), 0);
+  assert.equal(await boxed(pin), true);
+  await pin.locator('.fu-decision-bar').getByText('8 decisions', { exact: true }).waitFor();
   await reload();
   assert.equal((await keys(pin)).length, 8, 'and so is Show all');
   await pin.getByRole('button', { name: 'One at a time', exact: true }).click();
@@ -125,17 +136,31 @@ test('Show more opens one option without choosing it, by keyboard, and is rememb
   assert.deepEqual(changes(asked), []);
 }));
 
-test('a list of one question or none has no pages', { skip }, async () => {
+test('one question is first in its box without pages, wherever it is in the list; a list with none has no box', { skip }, async () => {
   await withPin(async ({ pin }) => {
     assert.deepEqual(await keys(pin), ['memory']);
-    assert.equal(await pin.locator('.fu-decision-pages').count(), 0);
+    assert.equal(await pin.locator('.overview-pager').count(), 0);
+    assert.equal(await boxed(pin), true);
+    await pin.locator('.fu-decision-bar').getByText('Decision', { exact: true }).waitFor();
   }, { query: '&show=details&pin=morning' });
   await withPin(async ({ pin }) => {
     assert.deepEqual(await keys(pin), []);
-    assert.equal(await pin.locator('.fu-decision-pages, .fu-decisions').count(), 0);
+    assert.equal(await pin.locator('.fu-decision-box, .fu-decisions').count(), 0);
     assert.equal(await pin.getByRole('checkbox').count(), 2);
   }, { query: '&show=many&pin=plain' });
 });
+
+test('questions under and after other steps come first, a nested one names its step; the other steps keep their places', { skip }, () => withPin(async ({ pin, shot }) => {
+  assert.deepEqual(await keys(pin), ['restore']);
+  assert.equal(await boxed(pin), true);
+  await pin.locator('.fu-decision-box').getByText('Part of: Prepare the restore test').waitFor();
+  assert.equal(await pin.locator('.fu-pin-items > li').count(), 2);
+  assert.equal(await pin.locator('.fu-pin-items > li > ul > li').count(), 1, 'the other step stays under its parent');
+  await shot('nested');
+  await pin.getByRole('button', { name: 'Next decision' }).click();
+  assert.deepEqual(await keys(pin), ['logs']);
+  assert.equal(await pin.getByText(/^Part of:/).count(), 0);
+}, { query: '&show=nested&pin=morning' }));
 
 test('Choose on a run’s plan shows the question though another page was on show', { skip }, () => withPin(async ({ tab, pin }) => {
   await tab.evaluate(() => { document.querySelector('.fu-pinned')!.id = 'same-column'; });
@@ -308,7 +333,7 @@ for (const theme of ['light', 'dark']) for (const column of [228, 300, 340, 520]
     const found: string[] = [];
     const body = root.querySelector('.fu-railbody')!;
     if (body.scrollWidth > body.clientWidth) found.push('scrolls sideways');
-    for (const e of body.querySelectorAll('.fu-decision-pages *, .fu-summary *, [data-decision] *')) if (e.getBoundingClientRect().right > edge.right - 15) found.push(`${e.className || e.tagName} reaches the edge`);
+    for (const e of body.querySelectorAll('.fu-decision-box *, .fu-summary *, [data-decision] *')) if (e.getBoundingClientRect().right > edge.right - 15) found.push(`${e.className || e.tagName} reaches the edge`);
     const [done, left] = [body.querySelector('.fu-count')!, body.querySelector('.fu-decisions')!].map((e) => e.getBoundingClientRect());
     if (Math.abs((done!.top + done!.bottom) / 2 - (left!.top + left!.bottom) / 2) > 2) found.push('counts on two lines');
     for (const radio of body.querySelectorAll('.wa-option input')) if (radio.getBoundingClientRect().left - radio.closest('.wa-option')!.getBoundingClientRect().left < 12) found.push('radio on the edge');

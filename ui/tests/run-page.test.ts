@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { FollowupPlan, PlanBox, SessionView } from '@kestrel/agent-contract/core';
 import { changeRun, layoutOf, needsOf, removalOf, type FollowupRow, type PlanSession } from '@kestrel/factories';
 import { addStep, addTrack, workOf } from '../src/followups/plan/run-changes.ts';
-import { answeredStep, isSettled, withPending, type PendingChange, type Row, type Step } from '../src/followups/plan/run-pending.ts';
+import { answeredStep, hasArrived, isSettled, withPending, type PendingChange, type Row, type Step } from '../src/followups/plan/run-pending.ts';
 import { needPlace, needWords, placeOfSession, repliesTo, runLedBy, runLine, runNow, runOfSession, stepStands, withReply, type RunReply } from '../src/followups/plan/run-words.ts';
 
 const box = (id: string, track: string, at: number): PlanBox => ({ id, track, at, name: `Box ${id}`, by: 'session', project: 'p1' });
@@ -24,7 +24,7 @@ test('a step whose items are all checked still needs the user while its worker a
   const needs = needsOf(plan, row, facts);
   const stands = stepStands(layout, needs, facts);
   assert.deepEqual([...stands.values()], ['needs', 'room', 'working']);
-  assert.equal(runLine(layout, stands, needs.needs.length), '1 of 3 items checked · 2 tracks · 1 working · 1 needs you');
+  assert.equal(runLine(layout, stands), '1 of 3 items checked · 2 tracks · 1 working');
   assert.deepEqual(needPlace(layout, needs.needs[0]!, 'lead'), { track: 'Track 1', items: '#1 Do a' });
   assert.deepEqual(needPlace(layout, { track: null, items: [], session: 'lead' }, 'lead'), { track: 'Orchestrator', items: '' });
   assert.equal(needWords(3), '3 need you');
@@ -127,9 +127,12 @@ test('added work shows before the answer, between the answer and the list, and o
   const between = { ...row, plan: server.plan };
   pending = { ...answeredStep(pending, change, between, facts), steps: [] };
   assert.equal(isSettled(pending, between), false);
+  // A checkbox pressed meanwhile makes a new list of the same items.
+  assert.equal(hasArrived(pending, { items: between.items.map((i) => ({ ...i, checked: true })) }), false);
   assert.equal(drawn(withPending(between, [pending], facts)), 'a b new-item-1 | c');
   const arrived = { ...between, items: server.list.items };
   assert.equal(isSettled(pending, arrived), true);
+  assert.equal(hasArrived(pending, arrived), true);
   assert.equal(drawn(withPending(arrived, [pending], facts)), 'a b new-item-1 | c');
 });
 

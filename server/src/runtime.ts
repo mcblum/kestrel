@@ -2985,7 +2985,7 @@ export class SessionRuntime implements McpSessions {
               for (const [index, item] of row.items.entries()) {
                 if (item.checked || !item.launchedSessionId || !completed.has(item.launchedSessionId)) continue;
                 try {
-                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]), expectSession: item.launchedSessionId });
+                  await this.followups.patch(row, { item: index, checked: true, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]), expectSession: item.launchedSessionId, expectKey: item.key });
                   if (item.launchKey) checkedFollowups.push({ id: row.id, launchKey: item.launchKey, launchedSessionId: item.launchedSessionId });
                 } catch (error) {
                   this.notice(id, error instanceof Error ? error.message : String(error), 'warning');

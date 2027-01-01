@@ -91,7 +91,7 @@ function checkLaunch(holder: string | undefined, expected: unknown, availability
   if (holder && availability(holder) !== 'archived') throw new Refused('That item already has an assigned session.');
 }
 
-function updateChecklist(current: Followup, { item: place, itemKey, checked, edit, original, outline, followupArchived, itemOrigins, addItem, choose, launchKey, launchedSessionId, expectSession, runSessionId, completion, undoCompletion, planLaunch, planDone }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
+function updateChecklist(current: Followup, { item: place, itemKey, checked, edit, original, outline, followupArchived, itemOrigins, addItem, choose, launchKey, launchedSessionId, expectSession, expectKey, runSessionId, completion, undoCompletion, planLaunch, planDone }: Record<string, unknown>, internal: boolean, availability: Availability): Followup {
   if (internal && typeof runSessionId === 'string') return { ...current, runSessionId,
     items: current.items.map(entry => ({ ...entry, launchKey: entry.launchKey ?? randomUUID() })) };
   // A box of the run's plan was given to a session: all its items are that session's now, over an earlier try's (`tries`),
@@ -154,6 +154,8 @@ function updateChecklist(current: Followup, { item: place, itemKey, checked, edi
     throw new Refused('The checklist changed. Try again on the updated item.');
   }
   if (!current.items[item]) throw new BadRequest('Followup item not found.');
+  // Two items may say the same, and the outline is the same with them the other way round: the key tells them apart.
+  if (expectKey !== undefined && current.items[item].key !== expectKey) throw new Refused('The checklist changed. Try again on the updated item.');
   if (launchKey !== undefined) {
     checkAnswered(current.items[item]);
     if (typeof launchKey !== 'string' || !launchKey || launchKey.length > 100 || outline === undefined) throw new BadRequest('Expected an item key and checklist outline.');

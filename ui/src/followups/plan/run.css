@@ -156,3 +156,19 @@
   .kestrel .run-summary { grid-template-columns: var(--listing-check) minmax(0, 1fr); }
   .kestrel .plan-panel > .run-reveal { grid-column: 2; justify-self: start; }
 }
+
+/* What is the user's own to do (design/followup-your-checks): under the title how many, at the top the item they are on, and the
+   same in its track. */
+.kestrel .run-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.kestrel .run-attention > .page-section-header h2 { display: flex; align-items: center; gap: 8px; }
+.kestrel .run-own-mark { font-size: 12px; font-weight: 600; line-height: 18px; color: var(--s-amber); }
+.kestrel .run-own .run-own-next { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.kestrel .run-own-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; }
+.kestrel .run-own .run-activity li { justify-content: space-between; }
+.kestrel .run-own-title { display: grid; gap: 2px; min-width: 0; }
+.kestrel .plan-item:has(.run-own-mark) .inbox-title, .kestrel .plan-item:has(+ .run-own-detail) .inbox-open[aria-expanded=true] .inbox-title { font-weight: 600; }
+.kestrel .plan-item:has(+ .run-own-detail) { border-bottom: 0; }
+.kestrel .plan-detail.run-own-detail { gap: 8px; padding-top: 0; }
+.kestrel .run-said-line { line-height: 18px; color: var(--s-muted); }
+.kestrel .run-said-line strong { margin-inline-end: 3px; font-weight: 600; color: var(--s-ink); }
+.kestrel .run-place { display: grid; justify-items: start; gap: 6px; color: var(--s-muted); overflow-wrap: anywhere; }

@@ -21,6 +21,8 @@ export function FollowupList({ items, renderItem, className, visible }: {
         {childDepth > depth && level(childDepth)}
       </li>);
     }
+    // A step whose own steps are all out of sight has no list under it.
+    if (depth > 0 && !rows.length) return null;
     return <ul className={depth === 0 ? className : undefined}>{rows}</ul>;
   }
   return level(0);

@@ -273,12 +273,18 @@
   .kestrel .fu-pinned .fu-counts { grid-column: 1 / -1; }
   .kestrel .fu-pinned .fu-run-actions { grid-row: 1; }
 }
-/* The questions one at a time (DecisionPages.tsx). */
-.kestrel .fu-decision-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; min-height: 28px; }
-.kestrel .fu-decision-pages > .overview-pager { margin-inline-start: auto; }
-.kestrel .fu-decision-pages + .fu-items { margin-top: 4px; }
-.kestrel .fu-decision-pages + .fu-items > li:first-child > .fu-decision { margin-top: 0; }
-@container (max-width: 265px) { .kestrel .fu-decision-word { display: none; } }
+/* The open questions of the pinned column, in a box under their own bar (DecisionPages.tsx). The options run edge to edge in it,
+   so that there is no box within the box. */
+.kestrel .fu-decision-box { --fu-box-inset: 11px; margin-top: 12px; border: 1px solid var(--s-line); border-radius: 8px; overflow: hidden; }
+.kestrel .fu-decision-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 32px; padding: 2px var(--fu-box-inset); background: var(--rc-bar); border-bottom: 1px solid var(--s-line); font-size: 12px; }
+.kestrel .fu-decision-bar > span, .kestrel .fu-decision-bar .overview-pager > span { color: var(--s-ink); font-size: 12px; font-weight: 600; }
+.kestrel .fu-decision-bar .overview-pager button { color: var(--s-ink); }
+.kestrel .fu-decision-box > .fu-items { display: flow-root; padding: 0 var(--fu-box-inset); }
+.kestrel .fu-decision-box .fu-items > li + li { margin-inline: calc(-1 * var(--fu-box-inset)); padding-inline: var(--fu-box-inset); border-top: 1px solid var(--s-line); }
+.kestrel .fu-decision-box .fu-decision { margin-block: 10px; }
+.kestrel .fu-decision-box .fu-decision-parent { display: block; margin: 10px 0 -6px; }
+.kestrel .fu-decision-box .wa-choices { margin: 8px calc(-1 * var(--fu-box-inset)); }
+.kestrel .fu-decision-box .wa-option { border-inline: 0; border-radius: 0; }
 .kestrel .fu-decisions { line-height: 1.4; }
 .kestrel .fu-decision-scope { margin: 0 0 10px; }
 .kestrel .fu-decision { margin-block: 10px 14px; }

@@ -138,7 +138,7 @@ test('work is chosen by item, range, step and all; a prerequisite left out is fl
   await tab.getByRole('button', { name: 'Add selected' }).waitFor();
 }));
 
-test('during a run the marks take the checkbox’s place without moving the text, and Needs you goes to the item', { skip }, async () => {
+test('during a run the marks take the checkbox’s place without moving the text, and Needs you opens the item with what there is to do', { skip }, async () => {
   const textAt = (tab: any, item: number) => tab.locator(`[data-plan-item="item-${item}"] .inbox-title`).evaluate((el: Element) => el.getBoundingClientRect().x);
   let planned = 0;
   await withPlan('ready', async (tab) => { planned = await textAt(tab, 4); });
@@ -149,13 +149,67 @@ test('during a run the marks take the checkbox’s place without moving the text
     assert.equal(await box('Test export capacity').locator('.working-pulse').count(), 2);
     assert.equal(await box('Fix receipt emails').locator('.working-pulse, .working-trace').count(), 0);
     assert.equal(await box('Fix receipt emails').locator('.plan-stand[data-stand=done] svg').count(), 4);
-    await box('Clear old reports').getByRole('button', { name: 'Try again' }).waitFor();
+    await box('Clear old reports').getByRole('button', { name: 'Stopped. Show why it stopped' }).waitFor();
     await box('Rotate credentials').getByRole('button', { name: /^Needs you/ }).click();
-    await tab.waitForFunction(() => (document.activeElement as HTMLElement).dataset.planDone === 'item-2');
-    await tab.keyboard.press('Enter');
-    await box('Rotate credentials').locator('.plan-item[data-done]').waitFor();
+    await tab.waitForFunction(() => { const at = document.activeElement as HTMLElement; return at.dataset.planItem === 'item-2' && at.getAttribute('aria-expanded') === 'true'; });
+    const step = box('Rotate credentials');
+    await step.getByText('Deliveries fail while neither token is valid.').waitFor();
+    // Pressed again it stays open.
+    await step.getByRole('button', { name: /^Needs you/ }).click();
+    assert.equal(await step.locator('.plan-detail').count(), 1);
+    await step.getByRole('button', { name: 'Start session for #2' }).click();
+    await tab.getByRole('dialog').getByRole('heading', { name: 'Start a session' }).waitFor();
+    await tab.keyboard.press('Escape');
+    await tab.getByRole('dialog').waitFor({ state: 'detached' });
   });
 });
+
+test('the user’s own step is first on the page and says so on its item; done in one place, both go on to the next', { skip }, () => withPlan('running', async (tab) => {
+  const panel = tab.getByRole('region', { name: /^Yours to do: #2 / });
+  const step = tab.getByRole('region', { name: 'Rotate credentials' });
+  await panel.getByText('Create the new token in the signing service.', { exact: true }).waitFor();
+  const order: string[] = await tab.locator('.run-attention, .run-summary, .plan-tracks').evaluateAll((all: HTMLElement[]) => all.map((e) => e.classList.item(e.classList.length - 1)));
+  assert.deepEqual(order, ['run-attention', 'run-summary', 'plan-tracks']);
+  assert.equal(await step.locator('.plan-item', { hasText: '#2' }).getByText('Yours to do').count(), 1);
+  assert.equal(await step.getByText('Yours to do').count(), 1, 'only the one the user is on');
+  await panel.getByRole('button', { name: '1 more item' }).click();
+  await panel.getByRole('button', { name: 'View #8 in its track' }).click();
+  await tab.waitForFunction(() => (document.activeElement as HTMLElement).dataset.planItem === 'item-8');
+  await step.getByRole('button', { name: 'Mark as done: #8' }).waitFor();
+  await step.getByRole('button', { name: 'Mark as done: #2' }).click();
+  await step.locator('.plan-item[data-done]').waitFor();
+  await tab.getByRole('region', { name: /^Yours to do: #8 / }).getByRole('button', { name: 'Mark as done: #8' }).click();
+  await tab.getByRole('region', { name: /^Yours to do: #[28] / }).waitFor({ state: 'detached' });
+  // The keyboard keeps a place.
+  await tab.waitForFunction(() => document.activeElement !== document.body);
+}));
+
+test('an item of the user’s own that was given to a session leads there, and is theirs to do no more', { skip }, () => withPlan('given&shell=240', async (tab) => {
+  const step = tab.getByRole('region', { name: 'Rotate credentials' });
+  await step.getByRole('button', { name: 'Open session: Replace the signing token' }).waitFor();
+  assert.equal(await step.getByText('Yours to do').count(), 0);
+  assert.equal(await tab.getByRole('region', { name: /^Yours to do: #2 / }).count(), 0);
+  await step.getByRole('button', { name: 'Working. Open its session' }).click();
+  await tab.locator('.studio-shell:not([data-page])').waitFor();
+}));
+
+test('the count under the title goes to what needs the user, from another view too', { skip }, () => withPlan('needs', async (tab) => {
+  await tab.getByRole('button', { name: /^Results/ }).click();
+  await tab.locator('.run-attention').waitFor({ state: 'detached' });
+  await tab.getByRole('button', { name: '6 need you' }).click();
+  await tab.waitForFunction(() => document.activeElement?.matches('.run-attention .run-need'));
+  assert.equal(await tab.locator('.run-attention .chip-count').innerText(), String(await tab.locator('.run-attention .run-need').count()));
+}));
+
+test('an item with a session has the way to it first when it is opened', { skip }, () => withPlan('running&shell=240', async (tab) => {
+  await tab.locator('[data-plan-item="item-6"]').click();
+  const link = tab.getByRole('button', { name: 'Open session: Test export capacity' });
+  assert.equal(await link.evaluate((e: HTMLElement) => e.closest('.plan-detail')!.firstElementChild!.contains(e)), true);
+  if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/run.png` });
+  await link.click();
+  // The page gave way to the session.
+  await tab.locator('.studio-shell:not([data-page])').waitFor();
+}));
 
 /** The items of one track as they are drawn, a step at a time. */
 const track = (tab: any, n: number): Promise<string> => drawn(tab).then((all) => all.split(' | ')[n - 1]!);
@@ -168,7 +222,7 @@ test('a question is answered above the tracks, its step leads to it, and a recei
   const ask = tab.getByRole('region', { name: /Should a receipt older than 30 days be sent again/ });
   await ask.getByRole('button', { name: 'Hide choices' }).click();
   assert.equal(await ask.getByRole('button', { name: 'Send it again' }).count(), 0);
-  await tab.getByRole('region', { name: 'Fix receipt emails' }).getByRole('button', { name: 'Answer' }).click();
+  await tab.getByRole('region', { name: 'Fix receipt emails', exact: true }).getByRole('button', { name: /^Needs you/ }).click();
   await ask.getByRole('button', { name: 'Send it again' }).click();
   await tab.getByText('Sent to Fix receipt emails · Send it again').waitFor();
   await ask.waitFor({ state: 'detached' });
@@ -235,6 +289,97 @@ test('a queued item leaves the run, or the list too, and Undo puts it back; star
   assert.equal(await tab.getByText('Replay a signed event').count(), 0);
   await tab.getByRole('button', { name: 'Undo' }).last().click();
   await untilTrack(tab, 2, '2,8 5,9,12 15,18');
+}));
+
+test('an item marked done or started while an earlier one is being deleted is still the one that was pressed', { skip }, async () => {
+  const deleting = (then: (tab: any, panel: any) => Promise<void>, how = 'wait=900') => withPlan(`running&${how}`, async (tab) => {
+    await tab.getByRole('button', { name: /^Remove #9 / }).click();
+    await tab.getByRole('button', { name: 'More ways to remove it' }).click();
+    await tab.getByRole('menuitem', { name: 'Remove from run and delete item…' }).click();
+    await tab.getByRole('button', { name: 'Remove and delete item' }).click();
+    // Numbered without it already, and not answered yet.
+    await then(tab, tab.getByRole('region', { name: 'Yours to do: #9 Publish the mail fix' }));
+  });
+  await deleting(async (tab, panel) => {
+    const checked = tab.waitForEvent('console', (m: any) => m.text().startsWith('fixture check|'));
+    await panel.getByRole('button', { name: 'Mark as done: #9' }).click();
+    await panel.waitFor({ state: 'detached', timeout: 500 });
+    assert.equal((await checked).text(), 'fixture check|Publish the mail fix|true');
+    await tab.waitForTimeout(150);
+    assert.equal(await panel.count(), 0);
+  });
+  await deleting(async (tab, panel) => {
+    await panel.getByRole('button', { name: 'Start session for #9' }).click();
+    const text = tab.getByRole('dialog').getByRole('textbox').first();
+    await text.waitFor();
+    assert.match(await text.evaluate((e: any) => e.value ?? e.textContent), /Publish the mail fix/);
+  });
+  // The page is left once the deletion was taken, and before the list without the item arrives.
+  await deleting(async (tab, panel) => {
+    await tab.waitForTimeout(200);
+    const checked = tab.waitForEvent('console', (m: any) => m.text().startsWith('fixture check|'));
+    await panel.getByRole('button', { name: 'Mark as done: #9' }).click();
+    await tab.getByRole('button', { name: 'Open its session, #1 Trace missing receipt emails' }).click();
+    await tab.locator('.plan-tracks').waitFor({ state: 'detached' });
+    assert.equal((await checked).text(), 'fixture check|Publish the mail fix|true');
+    await tab.locator('.run-line').getByRole('button', { name: /^View run/ }).click();
+    await tab.locator('.plan-tracks').waitFor();
+    await tab.locator('.plan-item[data-done]', { hasText: 'Publish the mail fix' }).waitFor();
+    assert.equal(await tab.getByText('The checklist changed.').count(), 0);
+  }, 'shell=240&late=2500');
+  // Another checkbox is pressed meanwhile: the list held here changes, and is not the one without the item yet.
+  await deleting(async (tab, panel) => {
+    const checked = tab.waitForEvent('console', (m: any) => m.text().startsWith('fixture check|'));
+    await panel.getByRole('button', { name: 'Mark as done: #9' }).click();
+    await tab.getByText('The checklist changed.').first().waitFor();
+    assert.equal((await checked).text(), 'fixture check|Publish the mail fix|true');
+    await tab.locator('.plan-item[data-done]', { hasText: 'Publish the mail fix' }).waitFor();
+  }, 'late=2500&touch=1200');
+  // Undone before the list without the item came, which then never comes: the check is not held for good.
+  await deleting(async (tab, panel) => {
+    await tab.clock.install();
+    const checks: string[] = [];
+    tab.on('console', (m: any) => { if (m.text().startsWith('fixture check|')) checks.push(m.text()); });
+    await panel.getByRole('button', { name: 'Mark as done: #9' }).click();
+    await tab.getByRole('button', { name: 'Undo' }).last().click();
+    await untilTrack(tab, 2, '2,8 5,9,12 15,18');
+    assert.deepEqual(checks, []);
+    await tab.clock.fastForward(11_000);
+    await tab.waitForEvent('console', { predicate: () => checks.length > 0, timeout: 3_000 }).catch(() => undefined);
+    assert.deepEqual(checks, ['fixture check|Publish the mail fix|true']);
+  }, 'wait=300&late=1500');
+  // The list without the item is late: it is read from the server before the check is asked.
+  await deleting(async (tab, panel) => {
+    await tab.clock.install();
+    const said: string[] = [];
+    tab.on('console', (m: any) => { if (/^fixture (check|list)/.test(m.text())) said.push(m.text()); });
+    await panel.getByRole('button', { name: 'Mark as done: #9' }).click();
+    // The deletion is answered, and the wait for its list begins.
+    await tab.waitForTimeout(900);
+    assert.deepEqual(said, []);
+    await tab.clock.fastForward(11_000);
+    await tab.waitForEvent('console', { predicate: () => said.length > 1, timeout: 3_000 }).catch(() => undefined);
+    assert.deepEqual(said, ['fixture list', 'fixture check|Publish the mail fix|true']);
+    assert.equal(await tab.getByText('The checklist changed.').count(), 0);
+    await tab.locator('.plan-item[data-done]', { hasText: 'Publish the mail fix' }).waitFor();
+  }, 'wait=600&late=15000');
+});
+
+test('a step’s Needs you goes to the question its session asks, not to the user’s other item there', { skip }, () => withPlan('asked&shell=240', async (tab) => {
+  await tab.getByRole('region', { name: 'Yours to do: #8 Rotate the webhook secret' }).waitFor();
+  const question = tab.getByRole('region', { name: /Should a receipt older than 30 days be sent again\?$/ });
+  await question.getByRole('button', { name: 'Hide choices' }).click();
+  await tab.getByRole('region', { name: 'Rotate credentials', exact: true }).getByRole('button', { name: 'Needs you. Show what it asks' }).click();
+  await question.getByRole('button', { name: 'Send it again' }).waitFor();
+  assert.equal(await question.evaluate((e: Element) => e.contains(document.activeElement)), true);
+}));
+
+test('the count goes to what finished work needs, also from Change plan', { skip }, () => withPlan('open&shell=240', async (tab) => {
+  await tab.getByRole('button', { name: /^(Change plan|Add deferred items)/ }).click();
+  await tab.getByRole('button', { name: 'Back to run' }).waitFor();
+  assert.equal(await tab.locator('.run-attention').count(), 0);
+  await tab.locator('.run-counts button').click();
+  await tab.waitForFunction(() => document.activeElement?.matches('.run-work[data-needs]'));
 }));
 
 test('the sidebar says how a run stands down to 200px, and a session’s header goes back to its step', { skip }, async () => {
@@ -352,7 +497,7 @@ test('work none of its computers could ever do is said before Start, and choosin
 
 test('a run says which computer each step is on, and one computer is no choice', { skip }, async () => {
   await withPlan('running', async (tab) => {
-    assert.match(await tab.getByRole('region', { name: 'Test export capacity' }).locator('.plan-doer').getAttribute('title'), /On Orion$/);
+    assert.match(await tab.getByRole('region', { name: 'Test export capacity' }).locator('.plan-item [data-started]').first().getAttribute('title'), /On Orion$/);
   });
   await withPlan('alone', async (tab) => {
     assert.equal(await tab.locator('.plan-uses').getByRole('button').count(), 0);
@@ -393,7 +538,11 @@ test('a question in prose is answered where it is read, in a session on another 
   // Its step leads to the field, and offers nothing that would start the work over before it.
   const step = tab.getByRole('region', { name: 'Test export capacity', exact: true });
   assert.equal(await step.getByRole('button', { name: 'Try again' }).count(), 0);
-  await step.getByRole('button', { name: 'Reply', exact: true }).click();
+  // The step is a label: no icon that looks like its items' links, and nothing its panel says too.
+  assert.equal(await step.locator('.plan-head .plan-doer').count(), 0);
+  assert.equal(await step.locator('.plan-note').count(), 0);
+  assert.equal(await step.getByRole('button', { name: 'Reply', exact: true }).count(), 0);
+  await step.getByRole('button', { name: 'Needs you. Show what it asks' }).click();
   assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Reply to Test export capacity');
   assert.equal(await prose(tab).getByRole('button', { name: 'Send reply' }).isDisabled(), true);
   await prose(tab).getByText('Starts this work over in a new session.').waitFor();
@@ -441,7 +590,7 @@ test('a step the orchestrator checks in on says so and asks nothing of the user'
     await step.getByText('The orchestrator is checking in.', { exact: false }).waitFor();
     assert.equal(await step.count(), 1);
     assert.equal(await step.getByRole('button', { name: 'Try again' }).count(), 0);
-    assert.equal(await tab.locator('.run-need').count(), 0);
+    assert.equal(await tab.locator('.run-need:not(.run-own)').count(), 0);
   });
 });
 
@@ -705,7 +854,7 @@ test('a step of one item is that item’s row alone, with the step’s icon, set
     const step = tab.getByRole('region', { name: 'Clear old reports' });
     await step.locator('.plan-item .plan-chip').getByText('Stopped').waitFor();
     assert.equal(await step.locator('.plan-doer').count(), 0);
-    assert.match(await step.locator('[data-started]').getAttribute('title'), /On This computer|On Studio/);
+    assert.match(await step.locator('[data-started]').getAttribute('title'), /On This (computer|Mac)|On Studio/);
   });
 });
 
@@ -720,22 +869,24 @@ test('a started item links to what it started by its kind, and a working step op
   // The opened item names all of them.
   await tab.locator('[data-plan-item="item-1"]').click();
   await tab.getByRole('button', { name: 'Verify missed backups, workflow run' }).waitFor();
-  await tab.getByRole('button', { name: 'Fix receipt emails, session' }).waitFor();
+  await tab.getByRole('button', { name: 'Open session: Fix receipt emails' }).waitFor();
   // What stopped is reached from its panel too.
   await tab.getByRole('region', { name: /^Track 4 stopped/ }).getByRole('button', { name: 'Restore volume access, workflow run' }).waitFor();
   await tab.getByRole('region', { name: 'Diagnose export stalls' }).getByRole('button', { name: 'Working. Open its workflow run' }).click();
   await tab.locator('[data-page$="wf-diagnose/runs/diagnose"]').waitFor();
 }));
 
-test('a failed step can be handed to an agent to troubleshoot, from its panel or the step, beside Try again', { skip }, () => withPlan('workflows', async (tab) => {
+test('a failed step can be handed to an agent to troubleshoot, from its panel, which its step leads to, beside Try again', { skip }, () => withPlan('workflows', async (tab) => {
   const step = tab.getByRole('region', { name: 'Clear old reports' });
   const panel = tab.getByRole('region', { name: /^Track 4 stopped/ });
   await panel.getByRole('button', { name: 'Troubleshoot Clear old reports' }).waitFor();
-  await step.getByRole('button', { name: 'Try again' }).waitFor();
+  await panel.getByRole('button', { name: 'Try again' }).waitFor();
+  assert.equal(await step.locator('.plan-note').count(), 0);
+  await step.getByRole('button', { name: 'Stopped. Show why it stopped' }).click();
   const asked = tab.waitForEvent('console', (m: any) => m.text().startsWith('fixture plan|'));
-  await step.getByRole('button', { name: 'Troubleshoot Clear old reports' }).click();
+  await panel.getByRole('button', { name: 'Troubleshoot Clear old reports' }).click();
   assert.equal((await asked).text(), 'fixture plan|{"do":"troubleshoot","box":"box-3-0"}');
   await panel.waitFor({ state: 'detached' });
   // A session does it from here on.
-  await step.getByRole('img', { name: /^Session/ }).waitFor();
+  await step.locator('.plan-chip[data-stand="stopped"]').waitFor({ state: 'detached' });
 }));

@@ -30,14 +30,25 @@ export async function checkItem(where: { sessionId: string | null; turn: string;
   const before = held()?.rows.find((row) => row.id === where.id);
   changeRow(where.id, (row) => ({ ...row, items: row.items.map((entry, i) => i === item ? { ...entry, checked } : entry) }));
   try {
-    await call(followupEndpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]), ...(expectSession ? { expectSession } : {}) }) });
+    await call(followupEndpoint(where.sessionId, where.turn), { method: 'PATCH', body: JSON.stringify({ item, checked, outline: items.map(entry => [entry.text, entry.depth ?? 0]), expectKey: items[item]?.key, ...(expectSession ? { expectSession } : {}) }) });
     return true;
   } catch (error) {
-    if (before) changeRow(where.id, row => ({ ...row, items: row.items.map((entry, i) =>
-      i === item && entry.text === before.items[i]?.text && entry.depth === before.items[i]?.depth && entry.checked === checked
-        ? { ...entry, checked: before.items[i]!.checked } : entry) }));
+    // The list may have been put in another order meanwhile: the item is the one with its key, wherever it is now.
+    const was = before?.items[item];
+    if (was) changeRow(where.id, row => ({ ...row, items: row.items.map((entry, i) =>
+      (was.key ? entry.key === was.key : i === item && entry.text === was.text && entry.depth === was.depth) && entry.checked === checked
+        ? { ...entry, checked: was.checked } : entry) }));
     reportRefusal(messageFor(error));
     return false;
+  }
+}
+
+/** Reads the followups as the server has them now. What changes here while they are read is newer, so they are read again. */
+export async function refreshFollowups(): Promise<void> {
+  for (;;) {
+    const before = held();
+    const latest = await call<FollowupsView>('/api/followups');
+    if (held() === before) return applyFollowups(latest);
   }
 }
 
@@ -135,7 +146,7 @@ export async function registerItemLaunch(row: FollowupRow, item: number, launchK
   const entry = row.items[item];
   if (entry?.key && tellsRun(row)) await askPlan(row.id, { do: 'hold', item: entry.key, attempt });
   await call(followupEndpoint(row.sessionId, row.turn), { method: 'PATCH', body: JSON.stringify({
-    item, launchKey, expectSession: entry?.launchedSessionId ?? null, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
+    item, launchKey, expectKey: entry?.key, expectSession: entry?.launchedSessionId ?? null, outline: row.items.map(entry => [entry.text, entry.depth ?? 0]),
   }) });
 }
 

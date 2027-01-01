@@ -150,7 +150,7 @@ function Group({ group, view, computers, terms, stands, opened, open }: { group:
   const Mark = isStuck ? TriangleAlert : work.stage === 'merged' ? GitMerge : GitPullRequest;
   const head = isCombining && loose ? `Combining ${chosen.length === 1 ? '1 session' : `${chosen.length} sessions`}` : groupHead(group, terms);
 
-  return <section className="plan-panel run-work" aria-label={[project, track && trackName(track), head].filter(Boolean).join(' · ')} data-stand={isStuck ? 'stopped' : undefined} data-run-work={holder ?? undefined} tabIndex={-1}>
+  return <section className="plan-panel run-work" aria-label={[project, track && trackName(track), head].filter(Boolean).join(' · ')} data-stand={isStuck ? 'stopped' : undefined} data-run-work={holder ?? undefined} data-needs={group.need !== null || undefined} tabIndex={-1}>
     <Mark className={isStuck ? 'run-stopped' : undefined} aria-hidden />
     <div className="run-work-text">
       <div className="run-work-head"><strong>{[project, track ? trackName(track) : null, group.part && `Group ${group.part}`].filter(Boolean).join(' · ')}</strong>

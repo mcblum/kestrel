@@ -2,7 +2,7 @@
 // icon of its kind: a session, a workstream, a workflow run, or a request at a factory.
 import { useMemo, type ReactNode } from 'react';
 import { ArrowUpRight, Factory, MessagesSquare, Waypoints, Workflow, type LucideIcon } from 'lucide-react';
-import type { StartedFrom, StartedWork } from '@kestrel/factories';
+import { mainStarted, type StartedFrom, type StartedWork } from '@kestrel/factories';
 import { actionClick, openSession, openView } from '../../route.ts';
 import { useApp } from '../../store.ts';
 
@@ -58,4 +58,21 @@ function StartedLink({ started }: { started: StartedWork }) {
 
 export function StartedLinks({ started }: { started: readonly StartedWork[] }) {
   return <>{started.map((s) => <StartedLink key={keyOf(s)} started={s} />)}</>;
+}
+
+/** The way from an opened item to its work: the one to open first as a button that says so, with its name, then the rest. */
+export function StartedPlace({ started }: { started: readonly StartedWork[] }) {
+  const main = mainStarted(started);
+  const rest = started.filter((s) => s !== main);
+  return <>{main && <StartedMain started={main} />}{rest.length > 0 && <div className="plan-detail-actions"><StartedLinks started={rest} /></div>}</>;
+}
+
+function StartedMain({ started }: { started: StartedWork }) {
+  const name = useStartedName(started);
+  if (name === null) return null;
+  const { words } = KINDS[started.kind];
+  return <div className="run-place">
+    <button type="button" className="secondary-button small" aria-label={started.kind === 'request' ? undefined : `Open ${words}: ${name}`} data-started={started.kind} {...actionClick((newTab) => openStarted(started, newTab))}>Open {words}<ArrowUpRight aria-hidden /></button>
+    {started.kind !== 'request' && <span>{name}</span>}
+  </div>;
 }

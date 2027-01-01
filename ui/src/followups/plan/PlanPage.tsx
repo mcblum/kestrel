@@ -2,7 +2,7 @@
 // run"): the review of the list while an agent makes it, then the plan to rearrange and confirm, then how the work
 // stands. Reached from the followup, and kept with it.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, GitFork, LoaderCircle, MessagesSquare, Plus, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ChevronRight, GitFork, LoaderCircle, MessagesSquare, Plus, Undo2 } from 'lucide-react';
 import type { Machine } from '@kestrel/agent-contract/computers';
 import { ready, type Sourced } from '@kestrel/agent-contract/core';
 import type { DelegationLimitsView } from '@kestrel/settings';
@@ -16,8 +16,9 @@ import { PageHeader, PageHeaderTab } from '../../pages/PageHeader.tsx';
 import { actionClick, openSession, openView } from '../../route.ts';
 import { useOtherComputers } from '../../startComputers.ts';
 import { useApp } from '../../store.ts';
-import { checkItem, pinFollowup } from '../actions.ts';
+import { pinFollowup } from '../actions.ts';
 import { focusDecision } from '../Decision.tsx';
+import { ItemDialog, type ItemAction } from '../ItemDialog.tsx';
 import { useRemembered } from '../../factories/remembered.ts';
 import { toasts } from '../../toasts.ts';
 import { AddWork, draftOf, type Draft } from './AddWork.tsx';
@@ -27,7 +28,7 @@ import { RemoveItem } from './RemoveItem.tsx';
 import { onStepWanted, takeStep } from './run-focus.ts';
 import { useListRun } from '../RunFollowup.tsx';
 import { DefaultInstructions, RunInstructionsPage } from './RunInstructions.tsx';
-import { RunNeeds, SessionLink } from './RunNeeds.tsx';
+import { RunNeeds, SessionLink, shownNeeds } from './RunNeeds.tsx';
 import { StartedLinks, useStartedFrom } from './RunStarted.tsx';
 import { InstructionsPanel, PolicyPanel } from './RunPolicy.tsx';
 import { RunResults } from './RunResults.tsx';
@@ -35,7 +36,7 @@ import { RunWork, useProjectName } from './RunWork.tsx';
 import { planCounts, startLabel } from './run-policy.ts';
 import { useTermsOf, type TermsOf } from './run-terms.ts';
 import { activityOf, workGroups, workLine, type WorkGroup } from './run-work.ts';
-import { progressOf, runLine, runNow, stepStands } from './run-words.ts';
+import { needWords, progressOf, runLine, runNow, stepStands } from './run-words.ts';
 import { useMoving } from './useMoving.ts';
 import { usePlan, type Added, type PlanView } from './usePlan.ts';
 import { usePlanComputers, type PlanComputers } from './usePlanComputers.ts';
@@ -128,7 +129,7 @@ function RunViews({ shown, show, done }: { shown: RunView; show: (view: RunView)
   </nav>;
 }
 
-function Summary({ view, stands, groups, termsOf, opened, open }: { view: PlanView; stands: ReadonlyMap<string, PlanStand>; groups: readonly WorkGroup[]; termsOf: TermsOf; opened: boolean; open: (on: boolean) => void }) {
+function Summary({ view, stands, groups, termsOf, opened, open, isSaid }: { view: PlanView; stands: ReadonlyMap<string, PlanStand>; groups: readonly WorkGroup[]; termsOf: TermsOf; /** What needs the user is right above, all of it, with its count. */ isSaid: boolean; opened: boolean; open: (on: boolean) => void }) {
   const { layout, needs, plan } = view;
   const project = useProjectName();
   const terms = (g: WorkGroup) => termsOf(g.work.project, g.work.combine ?? g.work.sessions[0], g.work.request?.url);
@@ -136,7 +137,7 @@ function Summary({ view, stands, groups, termsOf, opened, open }: { view: PlanVi
   const trackOf = (id: string) => { const track = layout.tracks.find((t) => t.id === id); return track ? trackName(track) : 'A track that is gone'; };
   return <section className="plan-panel run-summary" aria-label="Summary">
     <GitFork aria-hidden />
-    <div role="status"><p><strong>{words.title}</strong></p><p>{words.line}</p></div>
+    <div role="status"><p className={isSaid ? 'visually-hidden' : undefined}><strong>{words.title}</strong></p><p>{words.line}</p></div>
     <button type="button" className="link-button run-reveal" aria-expanded={opened} onClick={() => open(!opened)}>Activity<ChevronRight aria-hidden /></button>
     {opened && <ul className="run-activity" aria-label="Activity">
       {activityOf(layout, needs, groups, plan, { project, terms, track: trackOf }).map((line) => <li key={line.id}><span>{line.text}</span>{line.session !== null && <SessionLink id={line.session} />}</li>)}
@@ -189,6 +190,8 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
   const [adding, setAdding] = useState(false);
   const [starting, setStarting] = useState(false);
   const [toDo, setToDo] = useState<string | null>(null);
+  const [action, setAction] = useState<(ItemAction & { row: FollowupRow }) | null>(null);
+  const [toNeed, setToNeed] = useState(false);
   const anchor = useRef<string | null>(null);
   const moving = useMoving(layout, async (change) => {
     const done = await act(change);
@@ -222,15 +225,49 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     if (done) { setChanging(false); setSettings(null); setAdding(false); }
   };
   const open = (item: string, on: boolean) => saveOpened([...[...opened].filter((x) => x !== item), ...(on ? [item] : [])].join(' '));
-  const focusYours = (item: string) => { if (editing) open(item, true); setToDo(item); };
+  const focusYours = (item: string) => { open(item, true); setToDo(item); };
   useEffect(() => {
     if (!toDo) return;
-    const button = document.querySelector<HTMLElement>(`[data-plan-done="${CSS.escape(toDo)}"]`);
-    button?.scrollIntoView({ block: 'nearest' });
-    button?.focus();
+    const title = document.querySelector<HTMLElement>(`[data-plan-item="${CSS.escape(toDo)}"]`);
+    const row = title?.closest('li');
+    // What it says under its title comes into view with it, and where both do not fit, the title stays.
+    row?.nextElementSibling?.scrollIntoView({ block: 'nearest' });
+    row?.scrollIntoView({ block: 'nearest' });
+    title?.focus({ preventScroll: true });
     setToDo(null);
   }, [toDo]);
-  const markDone = async (item: LaidItem) => { await checkItem(row, item.index, true, row.items); };
+  const markDone = async (item: LaidItem) => {
+    await view.markDone(item.key);
+    // Its button went with it: the keyboard goes on from what needs the user next, else from the item itself.
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      (document.querySelector<HTMLElement>('.run-attention .run-need') ?? document.querySelector<HTMLElement>(`[data-plan-item="${CSS.escape(item.key)}"]`))?.focus({ preventScroll: true });
+    });
+  };
+  const startSession = async (item: LaidItem) => {
+    const at = await view.storedItem(item.key);
+    if (at) setAction({ row: at.row, kind: 'start', item: at.index });
+  };
+  const needsShown = shownNeeds(view, groups);
+  const backToRun = () => { setChanging(false); setSettings(null); setAdding(false); };
+  /** To what needs the user: the one item of theirs where that is all, else the first of them, ready to answer. */
+  const showNeeds = () => {
+    setShown('tracks');
+    // What finished work needs is with that work, which is not drawn while the plan is changed.
+    if (changing && !needsShown.length) backToRun();
+    const [only] = view.needs.needs;
+    const mine = view.needs.needs.length === 1 && only?.kind === 'yours' ? only.items[0] : undefined;
+    if (mine) focusYours(mine);
+    else setToNeed(true);
+  };
+  useEffect(() => {
+    if (!toNeed) return;
+    const panel = document.querySelector<HTMLElement>('.run-attention .run-need') ?? document.querySelector<HTMLElement>('.run-work[data-needs]');
+    panel?.querySelector<HTMLElement>('.run-question > [aria-expanded=false]')?.click();
+    panel?.scrollIntoView({ block: 'center' });
+    panel?.focus({ preventScroll: true });
+    setToNeed(false);
+  }, [toNeed]);
 
   const stands = useMemo(() => stepStands(layout, view.needs, view.facts), [layout, view.needs, view.facts]);
   const draftFor = (track: string | null): Draft => ({ track, name: '', text: '', by: 'session', project: row.projectId, before: '' });
@@ -270,7 +307,7 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
 
   const talk = running && session && <button type="button" className="secondary-button small" {...actionClick((newTab) => openSession(session.id, newTab))}><MessagesSquare aria-hidden />Talk to orchestrator</button>;
   const actions = editing ? <>
-    {running && <button type="button" className="secondary-button small" onClick={() => { setChanging(false); setSettings(null); setAdding(false); }}>Back to run</button>}
+    {running && <button type="button" className="secondary-button small" onClick={backToRun}>Back to run</button>}
     <button type="button" className="secondary-button small" disabled={!undo} onClick={undo?.run}><Undo2 aria-hidden />{undo && !undo.move ? 'Undo selection' : 'Undo move'}</button>
     <button type="button" className="secondary-button small" disabled={adding} onClick={() => setAdding(true)}><Plus aria-hidden />Add track</button>
   </> : <>
@@ -284,9 +321,9 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
     {instructions && <InstructionsPanel instructions={instructions} action={<button type="button" className="secondary-button small" onClick={() => edit(running ? 'defaults' : 'run')}>{running ? 'Edit default instructions' : 'Edit instructions'}</button>} />}
     <PolicyPanel policy={policy} tracks={tracksChosen} terms={terms} set={view.setPolicy} />
   </>;
-  const summary = <Summary view={view} stands={stands} groups={groups} termsOf={termsOf} opened={opened.has('activity')} open={(on) => open('activity', on)} />;
+  const summary = <Summary view={view} stands={stands} groups={groups} termsOf={termsOf} isSaid={needsShown.length > 0 && needsShown.length === view.needs.needs.length && shown === 'tracks'} opened={opened.has('activity')} open={(on) => open('activity', on)} />;
   const runs = <RunsOn view={view} here={runsOn === null} computers={computers} />;
-  const frame = (children: ReactNode) => <Frame title={row.title} line={running ? runLine(layout, stands, view.needs.needs.length) : 'Run plan · No work has started'} actions={actions}
+  const frame = (children: ReactNode) => <Frame title={row.title} line={running ? <span className="run-counts">{runLine(layout, stands)}{view.needs.needs.length > 0 && <button type="button" className="canvas-state plan-chip" data-stand="needs" title="Go to what needs you" onClick={showNeeds}>{needWords(view.needs.needs.length)}<ArrowDown size={12} aria-hidden /></button>}</span> : 'Run plan · No work has started'} actions={actions}
     views={running && !changing && <RunViews shown={shown} show={setShown} done={progressOf(layout).done} />}>{children}</Frame>;
 
   if (shown === 'instructions') return frame(panel ?? <p className="plan-hint">This run was planned before runs had instructions. Its orchestrator does nothing by itself. You can still combine the finished work.</p>);
@@ -294,8 +331,8 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
   return frame(<>
     <div className="visually-hidden" role="status" aria-live="polite">{moving.spoken}</div>
     {running && away && <Panel alert title={away === 'archived' ? 'This run’s session is archived' : 'This run’s session is gone'} actions={<button type="button" className="primary-button small" disabled={view.busy} onClick={() => void act({ do: 'resume' })}>Resume the run</button>}><p>Nothing more of the plan starts until you take the run up again.</p></Panel>}
+    {running && <RunNeeds view={view} groups={groups} stands={stands} own={{ start: (item) => void startSession(item), done: markDone, show: focusYours }} />}
     {running ? summary : panel ?? <Panel title="No tasks started"><p>{startWords(layout)}</p></Panel>}
-    {running && <RunNeeds view={view} groups={groups} />}
     {running && !changing && <RunWork view={view} groups={groups} computers={computers} termsOf={termsOf} stands={stands} opened={opened} open={open} />}
     {!editing && draft && <AddWork draft={draft} set={setDraft} tracks={layout.tracks} computers={computers} talk={talk}
       addStep={(step) => { setDraft(null); void view.addStep(step).then(settle(draft)); }} addTrack={(track) => { setDraft(null); void view.addTrack(track).then(settle(draft)); }} />}
@@ -306,10 +343,11 @@ function Plan({ row, view, edit }: { row: FollowupRow; view: PlanView; edit: (wo
       <ListingActionButton label={starting ? 'Starting…' : startLabel(policy, terms, running)} disabled={starting || !chosen.length || conflicts.length > 0 || nowhere.length > 0} onClick={() => void start()} />
     </ListingControls>}
     <PlanTracks view={view} moving={moving} editing={editing} running={running} computers={computers} toggle={toggle} opened={opened} open={open} settings={settings} setSettings={setSettings}
-      focusYours={focusYours} markDone={markDone} adding={adding} stopAdding={() => setAdding(false)} termsOf={termsOf}
+      focusYours={focusYours} markDone={markDone} startSession={(item) => void startSession(item)} adding={adding} stopAdding={() => setAdding(false)} termsOf={termsOf}
       stands={stands} addTo={(track) => setDraft(draftFor(track))} remove={(item, place) => setRemoving({ item, place })} />
     {!editing && runs}
     <Outside view={view} running={running} choose={choose} addBack={addBack} />
+    {action && <ItemDialog row={action.row} action={action} onClose={() => setAction(null)} />}
     {removing && <RemoveItem item={removing.item} place={removing.place} close={() => setRemoving(null)} remove={(deletes) => view.remove(removing.item, deletes)} />}
   </>);
 }

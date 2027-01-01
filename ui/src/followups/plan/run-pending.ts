@@ -62,6 +62,13 @@ export function answeredStep(pending: PendingChange, change: RunChange, row: Row
   } };
 }
 
+/** Whether a list has what an answer brought. A checkbox changed here alone replaces the items too, and does not bring it. */
+export const hasArrived = ({ answered }: PendingChange, { items }: Pick<Row, 'items'>): boolean => {
+  if (!answered) return true;
+  const keys = new Set(items.map((i) => i.key));
+  return answered.added.every(({ item }) => keys.has(item.key)) && !answered.gone.some((key) => keys.has(key));
+};
+
 /** Whether nothing of it is left to show: every request is answered, and the list has caught up or lacked nothing. */
 export const isSettled = ({ steps, answered }: PendingChange, row: Row): boolean =>
   !steps.length && answered !== undefined && (answered.items !== row.items || (!answered.added.length && !answered.gone.length));
