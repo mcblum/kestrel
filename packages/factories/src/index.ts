@@ -13,6 +13,7 @@ export * from './followup-plan-asks.ts';
 export * from './followup-plan-needs.ts';
 export * from './followup-run-changes.ts';
 export * from './followup-run-policy.ts';
+export * from './followup-run-parts.ts';
 export * from './followup-run-instructions.ts';
 export * from './followup-run-events.ts';
 export * from './followup-run-checks.ts';

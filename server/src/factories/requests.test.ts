@@ -219,6 +219,22 @@ describe('sending a request', () => {
     expect(c.asked).toEqual([]);
   });
 
+  it('goes to the computer that runs the most of the factory\'s workflows, not to one that runs a single one', async () => {
+    const shared = { id: CONFIG, name: 'config', alsoOn: [{ id: 'node-1', projectId: 'p9' }] } as unknown as Project;
+    const others = [{ id: 'node-1', name: 'Worker' }];
+    const ask = (c: ReturnType<typeof computer>) => c.requests.send({ run: c.run(), stage: 'dns', session: 'lead-1', words: 'Inspect.', factory: 'Infrastructure', waits: true });
+    // Two run on the worker and one only here: this computer's foreman could start just that one.
+    const split = computer('mac', { others, projects: [shared], targets: [['Worker'], ['mac'], ['node-1']] });
+    expect((await ask(split)).machine.id).toBe('node-1');
+    expect(split.arrivals.size).toBe(0);
+    // As many on both: here.
+    const even = computer('mac', { others, projects: [shared], targets: [['Worker'], ['mac'], []] });
+    expect((await ask(even)).machine.id).toBe('mac');
+    // The better computer has no project of the factory: here, as the only one that can take it.
+    const only = computer('mac', { others, targets: [['Worker'], ['mac'], ['Worker']] });
+    expect((await ask(only)).machine.id).toBe('mac');
+  });
+
   it('asks another computer that has a project of the factory, expecting its reports first; with none, refuses', async () => {
     const away = { id: 'p9', name: 'config', away: true, alsoOn: [], elsewhere: { repos: [CONFIG], machines: [{ id: 'node-1', projectId: 'p9' }] } } as unknown as Project;
     const c = computer('mac', { keysHere: [APP], others: [{ id: 'node-1', name: 'Worker' }], projects: [away] });

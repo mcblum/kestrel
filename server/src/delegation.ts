@@ -29,7 +29,7 @@ import { defaultFactoryOf, factoryForPart, whoDoes } from '@kestrel/agent-contra
 import { NO_AGENTS } from './agent-book/service.ts';
 import type { AgentsView } from '@kestrel/factories';
 import { BUILT_IN_ROLES, kindOf, kindWrites, partKind, partLabel, partOf, partPresets, roleNamed, unknownRoleRefusal, type PartAgent, type RoleDef, type RolePart, type RoleRun } from '@kestrel/agent-contract/core';
-import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, MOVE_DECLINED, moveApproved, moveAsk, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
+import { HANDOFF_ARCHIVE_DECLINED, handedOffReason, handoffArchiveAsk, handoffIsLeads, MOVE_ASKED_OF_LEAD, MOVE_DECLINED, MOVE_NOT_YOURS, moveApproved, moveAsk, moveAskedOfLead, movedByLead, movedNotice, movedQuietly, movedTold, moveFailed, projectWorkedIn } from './shared/session-move.ts';
 import { ALREADY_ARCHIVED, ARCHIVE_DECLINED, ARCHIVE_REASON_MAX, ARCHIVE_SESSION_KIND, archivedTold, archiveScope, statusScope, archiveSessionAsk, archiveBatchAsk, type ArchiveTarget, NOT_STOPPED, notArchivedSelf, selfArchiveLater } from '@kestrel/navigation';
 import { MOVE_KIND } from './suggestions/move-kind.ts';
 import { inboxText, legacyReport, REPORT_BODY_PREFIX, REPORT_CUT, REPORT_MAX, reportCard, type ReportBody, type ReportCard } from '@kestrel/agent-contract/delegation';
@@ -42,7 +42,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import type { AgentHandle, InputRequest, KestrelToolHost, ToolResult } from '@kestrel/agent-contract';
 import { limitMessage } from './limits.ts';
 import { effortLabel, UNREAD_MODEL } from '@kestrel/agent-contract';
-import { AGENT_LABEL, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/core';
+import { AGENT_LABEL, statusOf, type DelegationRoute, isSelectableAgent, type Agent, type Project, type ProjectFolder, type Link, type Session, type SessionState } from '@kestrel/agent-contract/core';
 import type { Arrival, Receipt, SessionRuntime } from './runtime.ts';
 import type { Live } from './runtime/record.ts';
 import type { MessageFrom } from '@kestrel/agent-contract/sessions';
@@ -714,11 +714,16 @@ export class Delegation {
 
   /**
    * move_to_project: a session with no project asks to move itself into one, keeping its
-   * conversation (Matt, 2026-11-20). The user is always asked. The move is made when this turn
+   * conversation (Matt, 2026-11-20). The user is asked, except for a session of a followup's run: its orchestrator
+   * decides, and makes the move by the same tool with the session's id. The move is made when this turn
    * ends (`finishTurn`), since an agent cannot change folders while it runs.
    */
-  private async moveToProject(callerId: string, a: { project: string; folder?: string; reason?: string }): Promise<ToolResult> {
-    const caller = await this.session(callerId);
+  private async moveToProject(callerId: string, a: { project: string; folder?: string; reason?: string; session?: string }): Promise<ToolResult> {
+    const named = a.session?.trim();
+    const isForPart = named !== undefined && named !== '' && named !== callerId;
+    const part = await this.rt.runPart(isForPart ? named : callerId);
+    if (isForPart && !part?.leads.includes(callerId)) throw new Refused(MOVE_NOT_YOURS);
+    const caller = await this.session(isForPart ? named : callerId);
     const refusal = this.rt.moveRefusal(caller);
     if (refusal) throw new Refused(refusal);
     // A project only another computer has: this session's agent and conversation run here and cannot change computer
@@ -730,11 +735,29 @@ export class Delegation {
     if (!folder) throw new Refused(`${target.project.name} has no folder to work in yet. Tell the user; they can add one on the project's Settings tab.`);
     if (!folder.isGit) this.rt.checkPlainFolderFree(target.project, folder, (await this.ws.state()).sessions);
     const where = targetName({ project: target.project, folder });
+    if (isForPart) {
+      this.scheduleMove(caller.id, target.project, folder);
+      return { text: movedByLead(caller.title, where) };
+    }
     // Asked by the agent: Kestrel does not ask again itself.
     this.moveAsked.add(callerId);
+    const lead = part && (await this.decidingLead(part.leads));
+    if (lead) {
+      const text = moveAskedOfLead(caller.title, callerId, part.row.title, where, target.project.name, target.project.folders.length > 1 ? folder.path : null, a.reason ?? '');
+      if (await this.rt.keepReport(lead, { text, fromId: callerId, receipt: `move-ask-${randomUUID()}`, as: 'wake', archived: 'drop' })) {
+        await this.wakeIfIdle(lead);
+        return { text: MOVE_ASKED_OF_LEAD };
+      }
+    }
     const { title, detail } = moveAsk(where, a.reason ?? '');
     if (!(await this.approve(caller, 'move_to_project', title, [detail], 'Move it', true))) return { text: MOVE_DECLINED };
     return { text: this.scheduleMove(callerId, target.project, folder) };
+  }
+
+  /** The first of a run's orchestrators that can decide now: here, and not stopped or failed. None: the user is asked. */
+  private async decidingLead(leads: readonly string[]): Promise<string | null> {
+    const { sessions } = await this.ws.state();
+    return leads.find((id) => sessions.some((s) => s.id === id && !['failed', 'stopped', 'interrupted'].includes(statusOf(s)))) ?? null;
   }
 
   private scheduleMove(callerId: string, project: Project, folder: ProjectFolder): string {
@@ -891,6 +914,7 @@ export class Delegation {
     const editing = ((await this.rt.permissionOf(callerId)) ?? 'ask') !== 'readonly';
     const callerFolder = (await this.ws.state()).sessions.find((s) => s.id === callerId)?.folderId ?? null;
     if (editing && project.id === caller.startedIn && (folder?.id ?? null) === callerFolder) throw new Refused(`You are already working in ${targetName(target)}. Do this work yourself; hand off only when it belongs in a different project or directory.`);
+    if (await this.rt.runPart(callerId)) return { text: handoffIsLeads(targetName(target)) };
     if (folder) this.rt.checkPlainFolderFree(project, folder, (await this.ws.state()).sessions);
     const assignment = a.agent ? null : await this.rt.assignmentForMove(caller, project, summary);
     const runs = assignment?.runner?.agent ?? agent;
@@ -946,6 +970,7 @@ export class Delegation {
     const [task] = await this.away.resolve(caller, [{ task: { project: a.project, folder: a.folder, brief: summary, agent: a.agent, model: a.model, effort: a.effort }, machine }], undefined, true);
     const plain = { ...task!, plan: { kind: 'base' as const }, wasGuest: false };
     const where = `${plain.project.name} on ${machine.name}`;
+    if (await this.rt.runPart(callerId)) return { text: handoffIsLeads(where) };
     if (a.archive_self) {
       const ask = handoffArchiveAsk(where, caller.title);
       if (!(await this.approve(caller, 'handoff', ask.title, [ask.detail], 'Hand off and archive', true))) return { text: HANDOFF_ARCHIVE_DECLINED };
@@ -1675,7 +1700,9 @@ export class Delegation {
   /** Register a folder the agent found on disk, once the user says yes. */
   private async addProject(callerId: string, a: { path: string; name?: string }): Promise<ToolResult> {
     const caller = await this.session(callerId);
-    const canMove = !this.rt.moveRefusal(caller);
+    const isPart = (await this.rt.runPart(callerId)) !== null;
+    // Where a session of a followup's run works is its orchestrator's decision.
+    const canMove = !isPart && !this.rt.moveRefusal(caller);
     const projects = (await this.ws.state()).projects;
     const found = await inspectFolder(a.path ?? '', { dataDir: this.dataDir, projects });
     if (found.kind === 'registered') return { text: `Already a project: ${found.project.name}` };
@@ -1702,6 +1729,7 @@ export class Delegation {
       const move = this.scheduleMove(callerId, project, defaultFolder(project)!);
       return { text: `${added} ${move}` };
     }
+    if (isPart) return { text: `${added} If this work belongs there, call move_to_project when this session has no project: the orchestrator of the run decides.` };
     return { text: `${added} ${canMove ? 'The user chose to keep this session here. Delegate part of the work to the new project, or offer to hand off the whole task if it belongs there.' : 'If the whole task belongs in that project, offer to hand it off there. For a part of the work, use delegate.'}` };
   }
 

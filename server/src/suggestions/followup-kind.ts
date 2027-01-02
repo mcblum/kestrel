@@ -7,6 +7,7 @@ import type { SuggestionKind } from './registry.ts';
 export function followupKind(save: (session: Session, turn: string, checklist: Followup) => Promise<void>): SuggestionKind {
   return {
     kind: 'followup',
+    optional: true,
     dismiss: 'dismiss',
     async propose(ctx, raw) {
       const title = typeof raw.title === 'string' ? raw.title.trim() : '';

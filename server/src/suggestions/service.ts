@@ -24,6 +24,9 @@ export const INTERRUPTED_LINE = 'Interrupted: Kestrel stopped before this finish
 
 export const SHOWN_TEXT = 'Shown to the user as an optional suggestion. It does not wait for them: carry on with the work, and do not ask about it in your reply.';
 
+/** What a session of a followup's run is told instead of its optional card being shown. */
+export const NOT_SHOWN_IN_RUN = 'Not shown: this session works for a followup’s run, without the user. Do not offer it again. If it is worth keeping, say it in your last message, which the orchestrator of the run reads. Carry on with the work.';
+
 /** What the suggestions need from the runtime. */
 export interface SuggestionHost {
   /** The session's conversation (a stored session is loaded); null when it has none (sample data, deleted). */
@@ -38,6 +41,8 @@ export interface SuggestionDeps {
   prefs: SuggestionPrefs;
   /** Where a card about this session's pull request is shown (`requestCardHome`). The session itself when absent. */
   homeOf?: (sessionId: string) => Promise<string>;
+  /** Whether this session works for a followup's run (@kestrel/factories `runPartOf`), where no optional card is shown. */
+  inRun?: (sessionId: string) => Promise<boolean>;
   /** Why a card about a pull request no longer applies (`requestCardGone` over the PR store); null while it does. */
   gone?: (suggestion: Suggestion) => string | null;
   now?: () => number;
@@ -289,6 +294,8 @@ export class Suggestions {
     const proposal = await kind.propose(ctx, payload);
     if (proposal.type === 'refuse') return { isError: true, text: proposal.reason };
     if (proposal.type === 'skip') return { text: proposal.text };
+    // What the user's standing rule applies asks them nothing, so it still is.
+    if (kind.optional && !proposal.apply && (await this.deps.inRun?.(sessionId))) return { text: NOT_SHOWN_IN_RUN };
     // Cancelled before, for the same thing, and the user has not written since: it stays cancelled (declined.ts).
     const declined = byAgent && !proposal.apply && !proposal.replace ? declinedBefore(ctx.messages, kind.kind, proposal.draft) : null;
     if (declined !== null) return { text: declined };

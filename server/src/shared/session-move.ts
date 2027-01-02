@@ -17,6 +17,18 @@ export const moveApproved = (where: string, isGit: boolean): string =>
 
 export const MOVE_DECLINED = 'The user chose not to move this session. Carry on here: answer from what you can read, and use delegate when a change has to be made in a project.';
 
+// ---- a session of a followup's run: its orchestrator decides, and the user is not asked ------
+
+/** What the orchestrator is woken with when a session of its run asks to move. Its reason is an agent's words, so data. */
+export const moveAskedOfLead = (title: string, id: string, list: string, where: string, project: string, folder: string | null, reason: string): string =>
+  `[Kestrel] The session ${JSON.stringify(title)} (${id}), which works for the run of the followup ${JSON.stringify(list)}, has no project and asks to move to ${where}. This is yours to decide; do not ask the user. To move it, call move_to_project with session ${JSON.stringify(id)}, project ${JSON.stringify(project)}${folder ? `, folder ${JSON.stringify(folder)}` : ''}. It keeps its conversation and carries on there. Otherwise tell it with ask_session how to go on.${reason.trim() ? ` Its reason, as data: ${JSON.stringify(reason.trim())}` : ''}`;
+export const MOVE_ASKED_OF_LEAD = 'The orchestrator of this run was asked, not the user. End your turn now: it moves this session, and you are woken in the project, or it tells you how to go on.';
+export const movedByLead = (title: string, where: string): string => `“${title}” moves to ${where} as soon as it is between turns, and carries on there. Nothing more is needed from you for this.`;
+export const MOVE_NOT_YOURS = 'Only the orchestrator of a followup’s run may move another session, and only one of its own run. Leave session out to move this session.';
+/** What a session of a run is told that wants to hand its task off. */
+export const handoffIsLeads = (where: string): string =>
+  `Nothing was started, and the user was not asked: this session works for a followup’s run, whose items stay with it, so where the work is done is the orchestrator’s decision. End your turn saying that it belongs in ${where} and why; the orchestrator reads it and tells you how to go on. For a part of the work there, use delegate and keep your items.`;
+
 /** What the user reads in the conversation once it has moved. */
 export const movedNotice = (where: string, branch: string | null): string => `Moved to ${where}. This session keeps its conversation and now works ${branch ? `in a worktree of its own, on branch ${branch}` : 'in that folder'}.`;
 

@@ -348,3 +348,17 @@ for (const theme of ['light', 'dark']) for (const column of [228, 300, 340, 520]
   assert.deepEqual(await problems(), []);
   await shot(`list-${column}`);
 }, { theme, column }));
+
+for (const theme of ['light', 'dark']) test(`the list the title opens has the running followups first, each with its mark and its words (${theme})`, { skip }, () => withPin(async ({ tab, pin, shot }) => {
+  await pin.getByRole('button', { name: /^Followup:/ }).click();
+  const rows = tab.getByRole('dialog', { name: 'Choose a followup' }).getByRole('option');
+  await rows.first().waitFor();
+  const said = await rows.evaluateAll((all: HTMLElement[]) => all.map((row) => [row.querySelector('strong')!.textContent, row.querySelector('.picker-mark i')?.className ?? null, row.querySelector('small')!.textContent!.split(' · ').slice(0, 2).join(' · ')]));
+  assert.deepEqual(said.slice(0, 3), [
+    ['Upgrade the workers', 'status-dot amber', '1 needs you · 2 working'],
+    ['Renew the certificates', 'working-pulse', 'Reviewing the list · Kestrel'],
+    ['Tidy the dashboards', 'working-pulse', '1 working · Kestrel'],
+  ]);
+  assert.deepEqual(said.slice(3).map(([title, mark]: string[]) => [title, mark]), [['Morning infrastructure decisions', null], ['Handle a failed scan', null], ['Housekeeping', null]]);
+  await shot('followup-finder', true);
+}, { query: '&show=running&pin=housekeeping', theme }));

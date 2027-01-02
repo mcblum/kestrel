@@ -23,6 +23,8 @@ export interface SuggestionOptions {
   /** Where a card about a session's pull request is shown, and why one no longer applies (shared/request-cards.ts). */
   homeOf?: (sessionId: string) => Promise<string>;
   gone?: (suggestion: Suggestion) => string | null;
+  /** Whether a session works for a followup's run, where no optional card is shown. */
+  inRun?: (sessionId: string) => Promise<boolean>;
 }
 
 /** The kinds a session's agent may suggest. */
@@ -55,7 +57,7 @@ export function createSuggestions(runtime: SuggestionRuntime, workspace: Workspa
         tagSessionsUnder: (id, tag) => tagSessionsUnder(workspace, id, tag),
         untagSessions: (ids, tag) => untagSessions(workspace, ids, tag),
       },
-      prefs: new SuggestionPrefs(opts.settings ?? memorySettings()), ...(opts.homeOf ? { homeOf: opts.homeOf } : {}), ...(opts.gone ? { gone: opts.gone } : {}),
+      prefs: new SuggestionPrefs(opts.settings ?? memorySettings()), ...(opts.homeOf ? { homeOf: opts.homeOf } : {}), ...(opts.gone ? { gone: opts.gone } : {}), ...(opts.inRun ? { inRun: opts.inRun } : {}),
     },
   );
 }

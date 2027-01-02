@@ -6,6 +6,7 @@
 // In a session, a Markdown or PDF file the text names (an inline code span, or a link to a local
 // path) opens in a tab of the session when clicked (shared/viewable-files.ts decides which). A link to
 // one of the app's own pages (`#/settings/git`) opens that page in the app.
+// In an agent's own words (`runs`), a workflow run named by its id is a link with the run's title (RunRef.tsx).
 import { memo, useMemo, type ComponentProps, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -17,8 +18,10 @@ import { fileOpener } from '../sessionView.ts';
 import { isAppPage } from '@kestrel/navigation';
 import { opener } from '../route.ts';
 import { tabActions } from '../tabsStore.ts';
+import { RUN_REF, RunRef, runRefs } from './RunRef.tsx';
 
 const plugins = [remarkGfm];
+const pluginsWithRuns = [remarkGfm, runRefs];
 const REMOTE = /^(https?:|data:|blob:)/i;
 
 /** Keep `file:` picture sources and links (the default transform drops them); everything else as usual. */
@@ -110,12 +113,16 @@ function componentsFor(sessionId: string | undefined, messageId: string | undefi
 /**
  * `messageId`: the conversation message this text is, so its code blocks can be opened in a tab.
  * `picture`: how a local picture is drawn outside a session (a module-level function). `linksBeside`:
- * links to the app's pages open beside this one in a tab of their own (What's new).
+ * links to the app's pages open beside this one in a tab of their own (What's new). `runs`: the text is an agent's own
+ * words to the user, so a run's id in it is drawn as a link; never set for a file, a diff or somebody else's text.
  */
-export const Markdown = memo(function Markdown({ text, sessionId, messageId, picture, linksBeside = false }: { text: string; sessionId?: string; messageId?: string; picture?: PictureOf; linksBeside?: boolean }) {
-  const components = useMemo(() => componentsFor(sessionId, messageId, picture, linksBeside), [sessionId, messageId, picture, linksBeside]);
+export const Markdown = memo(function Markdown({ text, sessionId, messageId, picture, linksBeside = false, runs = false }: { text: string; sessionId?: string; messageId?: string; picture?: PictureOf; linksBeside?: boolean; runs?: boolean }) {
+  const components = useMemo(() => {
+    const drawn = componentsFor(sessionId, messageId, picture, linksBeside);
+    return runs ? { ...drawn, [RUN_REF]: RunRef } as Components : drawn;
+  }, [sessionId, messageId, picture, linksBeside, runs]);
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={runs ? pluginsWithRuns : plugins} components={components} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   );

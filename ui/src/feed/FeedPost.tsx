@@ -12,6 +12,7 @@ import { DESIGN_CANCEL, DISMISS_NEXT_STEP, FINDINGS_CANCEL } from '../cardCancel
 import { PageCards, TranscriptCards, type CardEnd } from '../components/InlineCard.tsx';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { Markdown } from '../components/Markdown.tsx';
+import { RunWords } from '../components/RunRef.tsx';
 import { useSessionMessages } from '../components/MirroredCards.tsx';
 import { KindCard } from '../components/SuggestionCard.tsx';
 import { actions, useApp, useCardSubmission } from '../store.ts';
@@ -182,14 +183,14 @@ function LivePost({ post, session, hidden, away }: { post: Post; session: Sessio
     <article ref={ref} className={`feed-post ${unread ? 'feed-unread' : 'feed-was-read'}`} data-post={post.key} hidden={away} onContextMenu={menu.onContextMenu}>
       {/* Before the card, so a review that closes gives the focus back while the card is still there to keep it. */}
       {reviewing && !away && <PostReview post={post} told={told} content={content} design={design} close={() => setReviewing(false)} />}
-      <InteractionCard title={content.headline} minimizable={false} busy={reading} className="feed-card"
+      <InteractionCard title={content.headline} heading={<RunWords text={content.headline} />} minimizable={false} busy={reading} className="feed-card"
         label={<PostSource post={post} session={session} at={content.at} />}
         headerAction={<><span className="feed-state"><PostMeta at={post.at} kind={content.kind} unread={unread} /><ReadMark unread={unread} /></span>{menu.control}</>}
         footerLead={lead} footer={<>{unread && <MarkReadButton onRead={markRead} />}{answer && <div className="interaction-card-actions">{answer}</div>}</>}>
         <PostBody post={post} content={content} session={session} near={near} quiet={!!requestCard} onReview={() => setReviewing(true)}>
           {plan !== null && <PlanText text={plan} headline={content.headline} sessionId={session.id} open={planShown} />}
           {isQuestion(input) && !box && <Questions content={content} picks={picks} onPick={setPicks} />}
-          <div id={behind} hidden={!expanded || !content.details}>{expanded && content.details && <div className="feed-details prose"><Markdown text={content.details} sessionId={session.id} /></div>}</div>
+          <div id={behind} hidden={!expanded || !content.details}>{expanded && content.details && <div className="feed-details prose"><Markdown text={content.details} sessionId={session.id} runs /></div>}</div>
           {delegation && <PageCards bare end={drawn}><DelegationRequest key={delegation.id} card={delegation} disabled={false} onAnswer={(a) => void (a.cancelled ? feedActions.cancel(post, delegation, 'Delegation cancelled')
             : feedActions.answer(post, told, delegation, a, a.optionId === 'allow' ? 'Started' : delegation.options.find((o) => o.id === a.optionId)?.label ?? 'Answered'))} /></PageCards>}
           {content.next && <NextAbout about={content.next.about} />}

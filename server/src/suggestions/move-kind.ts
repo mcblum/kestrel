@@ -25,6 +25,7 @@ export const MOVE_KIND = 'move';
 export function moveKind(deps: MoveKindDeps): SuggestionKind {
   return {
     kind: MOVE_KIND,
+    optional: true,
     dismiss: 'skip',
     async propose(ctx, payload): Promise<Proposal> {
       const refusal = await deps.refusal(ctx.sessionId);

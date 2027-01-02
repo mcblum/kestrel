@@ -55,6 +55,7 @@ function detailOf(checked: CheckedProposal): string {
 export function knowledgeKind(deps: KnowledgeKindDeps): SuggestionKind {
   return {
     kind: KNOWLEDGE_KIND,
+    optional: true,
     dismiss: 'deny',
     async propose(ctx, payload): Promise<Proposal> {
       const title = str(payload.title), summary = str(payload.summary), body = str(payload.body);

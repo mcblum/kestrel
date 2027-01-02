@@ -233,7 +233,7 @@ function MessageBody({ message, sessionId, onChoice, onReply, onReuse, withoutSt
           <div className={`chat-text prose${message.streaming ? ' streaming' : ''}`}>
             {message.text.includes('```kestrel-roles')
               ? <RoleProposal text={message.text} sessionId={sessionId} messageId={message.id} streaming={message.streaming} />
-              : <Markdown text={scripted ? guideLinks(message.text) : message.text} sessionId={sessionId} messageId={message.id} linksBeside={scripted} />}
+              : <Markdown text={scripted ? guideLinks(message.text) : message.text} sessionId={sessionId} messageId={message.id} linksBeside={scripted} runs />}
           </div>
         ))}
       {!withoutSteps && message.activity && message.activity.length > 0 && <Steps activity={message.activity} sessionId={sessionId} />}

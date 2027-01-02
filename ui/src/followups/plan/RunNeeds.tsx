@@ -16,6 +16,7 @@ import { DesignReview } from '../../components/DesignReview.tsx';
 import { PageCards } from '../../components/InlineCard.tsx';
 import { PageSection } from '../../components/PageSection.tsx';
 import { Markdown } from '../../components/Markdown.tsx';
+import { RunWords } from '../../components/RunRef.tsx';
 import { useSessionMessages } from '../../components/MirroredCards.tsx';
 import { KindCard } from '../../components/SuggestionCard.tsx';
 import { actionClick, openSession, openView } from '../../route.ts';
@@ -100,7 +101,7 @@ function Ask({ need, view, place, id, sent }: { need: Asked; view: PlanView; pla
     <i className="status-dot amber" aria-hidden />
     <div>
       <div className="run-where"><span>{place}</span><SessionLink id={session} /></div>
-      <div className="run-question"><strong>{title}</strong>
+      <div className="run-question"><strong><RunWords text={title} /></strong>
         <button type="button" className="secondary-button small" aria-expanded={!folded} aria-controls={bodyId} onClick={() => setFolded(!folded)}>{folded ? 'Answer' : 'Hide choices'}</button></div>
       {!folded && <div id={bodyId} className="run-card">{message ? <AskedCard session={session} ask={ask} message={message} /> : <p className="plan-hint" role="status">{read ? 'Open the session to answer.' : 'Loading…'}</p>}</div>}
     </div>

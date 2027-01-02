@@ -5,6 +5,7 @@ import type { FeedPost as Post } from '@kestrel/navigation';
 import { InteractionCard } from '../components/InteractionCard.tsx';
 import { TranscriptCards } from '../components/InlineCard.tsx';
 import { Markdown } from '../components/Markdown.tsx';
+import { RunWords } from '../components/RunRef.tsx';
 import { useSessionMessages } from '../components/MirroredCards.tsx';
 import { useApp } from '../store.ts';
 import { addReceipt, type Receipt } from './feedMemory.ts';
@@ -18,7 +19,7 @@ function HandledDetail({ post, session }: { post: Post; session: SessionView }) 
   return (
     <PostBody post={post} content={content} session={session} near>
       {content.input?.markdown && <PlanText text={content.input.detail} headline={content.headline} sessionId={session.id} open />}
-      {content.details && <div className="feed-details prose"><Markdown text={content.details} sessionId={session.id} /></div>}
+      {content.details && <div className="feed-details prose"><Markdown text={content.details} sessionId={session.id} runs /></div>}
     </PostBody>
   );
 }
@@ -36,7 +37,7 @@ function Handled({ receipt, session }: { receipt: Receipt; session: SessionView 
   const [open, setOpen] = useState(false);
   return (
     <article className="feed-post">
-      <InteractionCard title={receipt.headline} minimizable={false} className="feed-card feed-handled"
+      <InteractionCard title={receipt.headline} heading={<RunWords text={receipt.headline} />} minimizable={false} className="feed-card feed-handled"
         label={<PostSource post={post} session={session} />} headerAction={<PostMeta at={post.at} kind={receipt.kind} handled />}
         footerLead={<span className="feed-lead"><Expander open={open} more="Show post" onClick={() => setOpen(!open)} /></span>}>
         <p className="feed-outcome">{receipt.text}</p>

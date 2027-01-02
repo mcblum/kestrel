@@ -11,7 +11,7 @@ test('the row and the rail count failures by the one rule, in red, and both are 
   const link = src('components/FactoriesLink.tsx');
   assert.match(link, /unseenFailures\(s\.workflows\?\.runs \?\? \[\], s\.seen\)/);
   assert.match(link, /className="pr-count pr-tone-red"/);
-  assert.match(link, /status-dot rail-dot red/);
+  assert.match(link, /rail-dot \$\{waiting > 0 \? 'amber' : 'red'\}/);
   assert.match(src('components/Sidebar.tsx'), /factories: factoriesOn && <FactoriesLink /);
   assert.match(src('components/SidebarRail.tsx'), /factories: factoriesOn && <FactoriesRailButton /);
 });

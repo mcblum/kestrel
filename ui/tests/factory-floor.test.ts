@@ -9,7 +9,7 @@ import { newRun, workflowStep, type Run, type RunEvent } from '@kestrel/agent-co
 import { ARRIVALS_PUSHED, type ArrivalSummary } from '@kestrel/agent-contract/sessions';
 import { parseViewPath, viewPath } from '@kestrel/navigation';
 import { definitionOf, formOf, notesProblem } from '../src/factories/agentForm.ts';
-import { ago, arrivalShown, arrivalTitle, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, routeWorkflows, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingItems } from '../src/factories/floorModel.ts';
+import { ago, arrivalShown, arrivalTitle, arrivalStatus, decisionLine, lessonDestination, mayHaveOlder, mergedArrivals, NO_ARRIVAL_FILTER, routeWorkflows, runProject, runShown, runStatus, runTitle, stagePath, waitingByFactory, waitingCount, waitingItems } from '../src/factories/floorModel.ts';
 import { lastTopPage, levelOf, RAIL_MAX, RAIL_MIN, RAIL_WIDTH, railWidth, rememberTopPage, savedScroll, saveScroll } from '../src/factories/floorMemory.ts';
 
 const dir = new URL('../src/factories/', import.meta.url);
@@ -85,6 +85,13 @@ test('a run reads as its request, its status and its stage path, with a tick on 
   assert.equal(runShown(run, 'Running'), false);
   assert.deepEqual(waitingItems([], [run], [{ id: 'w1', factory: 'f1' }], 'f1').map((i) => [i.kind, i.status]), [['run', 'Gate']]);
   assert.deepEqual(waitingItems([], [run], [{ id: 'w1', factory: 'f1' }], 'f2'), []);
+  // The sidebar counts what the overview lists, a paused run in neither.
+  const asked = arrival({ decision: 'asked' });
+  assert.equal(waitingCount([asked, arrival({})], [run, shipRun()]), 2);
+  assert.equal(waitingItems([asked, arrival({})], [run, shipRun()], []).length, 2);
+  const paused = step(run, [{ type: 'pause' }]);
+  assert.equal(paused.state, 'paused');
+  assert.equal(waitingCount([], [paused]), 0);
 });
 
 test("an arrival's decision is one word everywhere, and the filter and older pages find it", () => {

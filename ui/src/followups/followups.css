@@ -232,8 +232,8 @@
 /* The close button in a section's bar: the icon alone, no background at rest or on hover (Matt, 2026-12-06). */
 .kestrel .fu-railhead .fu-close { color: var(--s-muted); }
 .kestrel .fu-railhead .fu-close:hover { background: none; color: var(--s-ink); }
-/* The status dot in place of a row's letter in the workflow finder. */
-.kestrel .picker-mark:has(.pr-wf-mark) { background: none; }
+/* The status dot in place of a row's letter in the workflow and followup finders. */
+.kestrel .picker-mark:has(.pr-wf-mark, .status-dot, .working-pulse) { background: none; }
 
 /* The section bars and the grip a shade darker than the column (Matt, 2026-12-06), in both modes. */
 .kestrel .fu-pinned { --rc-bar: light-dark(color-mix(in srgb, var(--s-bg), black 3%), color-mix(in srgb, var(--s-bg), black 16%)); }

@@ -15,6 +15,7 @@ import type { ToolResult } from '@kestrel/agent-contract';
 import type { WorkflowRunner } from './runner.ts';
 import { BUILT_IN_REFUSAL, type WorkflowsService } from './service.ts';
 import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
+import { runLink, runLinkLine } from './run-link.ts';
 import { NEST_NAME } from '@kestrel/agent-contract/factories';
 
 export { WORKFLOW_PROPOSAL_KIND };
@@ -69,7 +70,7 @@ function runSteps(w: Run): string {
 /** `workflow_read`: the definition as its canonical text, and its newest runs. */
 export function workflowReadText(f: AccountWorkflow, runs: readonly Run[], computers: AccountComputers = NO_ACCOUNT_COMPUTERS): string {
   const mine = runs.filter((w) => w.workflow.id === f.id).slice(0, RUNS_READ);
-  const lines = mine.map((w) => `- ${w.id} (version ${w.workflow.version}): ${w.state}${w.at ? ` at "${w.at}"` : ''}${w.reason ? ` — ${w.reason}` : ''}${runSteps(w)}`);
+  const lines = mine.map((w) => `- ${runLink(w)}, id ${w.id} (version ${w.workflow.version}): ${w.state}${w.at ? ` at "${w.at}"` : ''}${w.reason ? ` — ${w.reason}` : ''}${runSteps(w)}`);
   return [
     `${f.def.name} (id ${f.id}), version ${f.version}, in the factory ${f.factory}${f.versions.length ? `; earlier versions kept: ${f.versions.map((v) => v.version).join(', ')}` : ''}.`,
     'Stages: ' + Object.keys(f.def.stages).map((id) => `${id} (${doesText(f.def, id)})`).join(', ') + '.',
@@ -79,7 +80,7 @@ export function workflowReadText(f: AccountWorkflow, runs: readonly Run[], compu
     'The definition (what you would change with workflow_propose):',
     shownWorkflowText(f.def, computers),
     '',
-    mine.length ? `Its runs, newest first:\n${lines.join('\n')}` : 'It has no runs yet.',
+    mine.length ? `Its runs, newest first (name one to the user by its link, never by its id):\n${lines.join('\n')}` : 'It has no runs yet.',
   ].join('\n');
 }
 
@@ -232,12 +233,12 @@ export function workflowTools(sessionId: string, deps: WorkflowToolDeps): Workfl
       if (!(await deps.approve(sessionId, `Start a run of ${f.def.name}`, lines))) return 'The user did not start it. Do not start it again unless they ask.';
       if (deps.startElsewhere && !deps.runner.canRunHere(f.def.on)) {
         const away = await deps.startElsewhere(sessionId, { id: f.id, factory: f.factory, project: f.def.project, name: f.def.name }, args.text ?? '', args.options);
-        return `Started run ${away.run} of "${f.def.name}" (version ${f.version}) on ${away.computer}, a computer it runs on. You lead it as a run started here: its cards come to this conversation, and you are told when the run finishes or stops. Do not do its stages' work yourself.`;
+        return `Started run ${away.run} of "${f.def.name}" (version ${f.version}) on ${away.computer}, a computer it runs on. You lead it as a run started here: its cards come to this conversation, and you are told when the run finishes or stops. Do not do its stages' work yourself.${runLinkLine({ id: away.run, workflow: { id: f.id, name: f.def.name } })}`;
       }
       const run = await deps.runner.start(f.id, sessionId, args.text ?? '', args.options);
       await deps.started?.(sessionId, run).catch((error: unknown) => console.error('[kestrel] could not record the run as an arrival', run.id, error));
       const waits = run.startWait ? ' It waits for the user to answer its options on a card before its first stage.' : '';
-      return `Started run ${run.id} of "${f.def.name}" (version ${f.version}).${waits} Its stage sessions share your delegation depth. You are told when the run finishes or stops. Do not do its stages' work yourself.`;
+      return `Started run ${run.id} of "${f.def.name}" (version ${f.version}).${waits} Its stage sessions share your delegation depth. You are told when the run finishes or stops. Do not do its stages' work yourself.${runLinkLine(run)}`;
     }),
     stageReport: (args) => answer(() => deps.runner.report(sessionId, args)),
   };

@@ -67,7 +67,7 @@ import { hostTerms, type RunAuthority, type RunPolicy } from '@kestrel/agent-con
 import { reviewRequestKey } from '@kestrel/agent-contract/reviews';
 import { channelSecretOf } from '@kestrel/agent-contract/factories';
 import { ChannelsService } from './notify-channels/service.ts';
-import { policyInForce, runWork, workflowsOf } from '@kestrel/factories';
+import { policyInForce, runPartOf, type RunPart, runWork, workflowsOf } from '@kestrel/factories';
 import { fetchTransport } from './workflows/notify-send.ts';
 import type { RequestHome } from './review-requests/convert.ts';
 import { githubCommands } from './pull-requests/github.ts';
@@ -851,6 +851,7 @@ export class SessionRuntime implements McpSessions {
         const state = await workspace.state();
         return requestCardHome(id, state.links, state.workstreams, (home) => state.sessions.some((s) => s.id === home));
       },
+      inRun: async (id) => (await this.runPart(id)) !== null,
       gone: (suggestion) => requestCardGone(suggestion, this.requestStore?.peek(cardSession(suggestion))),
       kinds: [
         jobCard(() => this.jobsForTools(), (id, line) => {
@@ -2312,6 +2313,13 @@ export class SessionRuntime implements McpSessions {
     const from = messages.findLastIndex((m) => m.author === 'you');
     const calls = messages.slice(from + 1).flatMap((m) => (m.activity ?? []).map((a) => a.text));
     return [...calls, ...this.commands.list(sessionId).map((c) => c.command ?? '')];
+  }
+
+  /** The followup's run a session works for, and who decides for it; null for a session of the user's own. */
+  async runPart(sessionId: string): Promise<RunPart | null> {
+    if (!this.followups) return null;
+    const [{ rows }, { links }] = await Promise.all([this.followups.view(), this.workspace.view()]);
+    return runPartOf(rows, links, sessionId);
   }
 
   /** Why a session cannot move itself into a project, or null (runtime/move-project.ts). */

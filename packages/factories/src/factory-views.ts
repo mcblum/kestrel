@@ -98,7 +98,7 @@ export interface FactoryWhole extends FactorySummary {
   projectRows: FactoryProject[];
   agentList: { id: string; name: string; role: string; scope: string }[];
   workflowList: { id: string; name: string; version: number; project: string; builtIn?: true }[];
-  runList: { id: string; workflow: string; state: Run['state']; at: string | null; waiting: boolean }[];
+  runList: { id: string; workflowId: string; workflow: string; title?: string; state: Run['state']; at: string | null; waiting: boolean }[];
   /** What came in lately, the newest first, at most ARRIVALS_READ: what `factory_read` tells an agent. */
   arrivalList: ArrivalSummary[];
   /** Its card templates, each with what fills it and the workflows that name it: what `factory_read` tells an agent. */

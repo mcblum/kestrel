@@ -27,6 +27,7 @@ const attachedLine = (ref: string) => `Working on ${ref} in this session`;
 export function ticketWorkKind(deps: TicketWorkDeps): SuggestionKind {
   return {
     kind: TICKET_WORK_KIND,
+    optional: true,
     dismiss: 'none',
     kestrelOnly: true,
     async propose(_ctx, raw): Promise<Proposal> {

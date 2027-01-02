@@ -64,6 +64,7 @@ import { PR_WORKFLOW_ID } from '@kestrel/agent-contract/reviews';
 import type { DesignShot } from '@kestrel/agent-contract/reviews';
 import { hasStepCards, textSourceOf } from './step-actions.ts';
 import { leadTitleOf, runNameOf, runTitleOf, titledRun, wantsTitle } from './run-title.ts';
+import { runLinkLine } from './run-link.ts';
 
 function arrivalOf(input: RunInput) {
   const { arrival, arrivalAt, sourceName } = input;
@@ -1143,7 +1144,7 @@ export class WorkflowRunner {
         if (run.quiet) return;
         const last = run.history.at(-1);
         const diagnostic = last?.stage === run.at && last?.outcome === 'exited' ? lastSummary(run) : '';
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason}${diagnostic}${failedStepsText(run)} The user can retry or skip that stage, or leave it stopped.`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) stopped at "${run.at ? run.def.stages[run.at]!.name : 'its start'}": ${act.reason}${diagnostic}${failedStepsText(run)} The user can retry or skip that stage, or leave it stopped.${runLinkLine(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
       }
       case 'end':
@@ -1163,7 +1164,7 @@ export class WorkflowRunner {
           if (kept.has(run.lead)) this.expiredRetryAt.set(run.lead, this.host.now() + EXPIRED_RELEASE_RETRY_MS);
         }
         if (run.quiet || (quietFinish(run) && run.input.kind !== 'session')) return;
-        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}${failedStepsText(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
+        await this.host.tellLead(run, `[Kestrel] The run "${run.def.name}" (${run.id}) ${endedFailed(run) ? 'failed' : 'finished'}. ${act.reason}${lastSummary(run)}${failedStepsText(run)}${runLinkLine(run)}`).catch((error: unknown) => console.error('[kestrel] could not deliver workflow result', run.id, messageOf(error)));
         return;
       case 'run-step':
         // Stopped or skipped in the middle of its work, that work is over before the first step.

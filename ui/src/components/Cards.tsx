@@ -7,6 +7,7 @@ import { ArrowUpRight, Check, FileText, FolderOpen, ListChecks } from 'lucide-re
 import { CardRow, SummaryCard, useInlineCards } from './InlineCard.tsx';
 import type { FileCard, NextStep, TodoItem } from '@kestrel/agent-contract/core';
 import { Markdown } from './Markdown.tsx';
+import { RunWords } from './RunRef.tsx';
 import { Thumb } from './Pictures.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { actions, submitCard, useApp, useCardSubmission, type ReplyResult } from '../store.ts';
@@ -230,7 +231,7 @@ function NextDetails({ text, sessionId }: { text: string; sessionId: string }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'More context'}</button>
-    {open && <div className="next-recap prose"><Markdown text={text} sessionId={sessionId} /></div>}
+    {open && <div className="next-recap prose"><Markdown text={text} sessionId={sessionId} runs /></div>}
   </>;
 }
 
@@ -252,7 +253,7 @@ export function NextStepBox({ next, messageId, sessionId, onReply }: {
   const title = next.done ? undefined : next.ask ?? next.headline;
   const lead = next.headline && next.headline !== title ? next.headline : undefined;
   return (
-    <InteractionCard compact="wrap" icon={<ArrowUpRight />} title={title ?? 'Next step'} label={title ? 'Next step' : undefined} foldKey="next" busy={state.busy}
+    <InteractionCard compact="wrap" icon={<ArrowUpRight />} title={title ?? 'Next step'} heading={title && <RunWords text={title} />} label={title ? 'Next step' : undefined} foldKey="next" busy={state.busy}
       status={live && held ? { text: 'Reply queued' } : inline ? (live ? { text: 'Waiting on you', waiting: true } : { text: next.done ? 'Replied' : 'Done' }) : undefined}
       defaultFolded={next.done}
       cancel={cancelId ? DISMISS_NEXT : undefined}
@@ -261,7 +262,7 @@ export function NextStepBox({ next, messageId, sessionId, onReply }: {
       footer={live && <div className="interaction-card-actions">
         <NextReplies next={next} state={state} onReply={replyToStep} />
       </div>}>
-      <div className="next-recap prose">{lead && <p><strong>{lead}</strong></p>}<Markdown text={next.recap} sessionId={sessionId} /></div>
+      <div className="next-recap prose">{lead && <p><strong><RunWords text={lead} /></strong></p>}<Markdown text={next.recap} sessionId={sessionId} runs /></div>
       {next.details && <NextDetails text={next.details} sessionId={sessionId} />}
       {live && <NextAbout about={next.about} />}
     </InteractionCard>

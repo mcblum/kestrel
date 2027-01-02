@@ -61,7 +61,7 @@ export interface ForemanChoices {
   factory: { id: string; name: string };
   projects: ForemanProject[];
   workflows: ForemanWorkflow[];
-  /** The others, with the computers each runs on in words (`runsOn`). For refusals on stale choices only. These never appear in the prompt or on a card. */
+  /** The others, with the computers each runs on in words (`runsOn`). Named to the foreman so that it asks the user instead of declining; never a choice, and never a button on a card. */
   elsewhere?: { id: string; name: string; on: string[]; runsOn: string }[];
 }
 
@@ -83,9 +83,12 @@ export function pairsOf(choices: ForemanChoices): ArrivalRoute[] {
   return choices.projects.flatMap((p) => choices.workflows.filter((w) => w.project === 'all' || w.project === p.key).map((w) => ({ workflow: w.id, workflowName: w.name, project: p.key })));
 }
 
+/** What the foreman does with a request whose workflow runs on another computer: where it runs is never a reason to decline. */
+const ASK_ELSEWHERE = 'If it is the one that fits, ask the user to start it from the factory\'s page, naming it and its computer; do not decline for that.';
+
 /** What may be chosen, in words, for a refusal. */
 function allowedText(choices: ForemanChoices): string {
-  if (!choices.workflows.length && choices.elsewhere?.length) return `No workflow of ${choices.factory.name} runs on this computer. Ask the user or decline.`;
+  if (!choices.workflows.length && choices.elsewhere?.length) return `No workflow of ${choices.factory.name} runs on this computer. Ask the user.`;
   if (choices.projects.length === 0 || choices.workflows.length === 0) return `${choices.factory.name} has ${choices.projects.length === 0 ? 'no projects' : 'no workflows'} yet, so nothing can be started: ask the user, or decline.`;
   const projects = choices.projects.map((p) => `"${p.name}" (${p.key})`).join(', ');
   const workflows = choices.workflows.map((w) => `"${w.name}"${w.project === 'all' ? '' : ` (only in ${w.project})`}`).join(', ');
@@ -118,7 +121,7 @@ export function routeChoice(starts: unknown, choices: ForemanChoices): { routes:
     const workflow = choices.workflows.find((x) => x.id === w) ?? choices.workflows.find((x) => x.name.toLowerCase() === w.toLowerCase());
     if (!workflow) {
       const remote = choices.elsewhere?.find(x => x.id === w || x.name.toLowerCase() === w.toLowerCase());
-      if (remote) return { refusal: `"${remote.name}" runs on ${remote.runsOn} and cannot start here. ${allowedText(choices)}` };
+      if (remote) return { refusal: `"${remote.name}" runs on ${remote.runsOn} and cannot start here. ${ASK_ELSEWHERE} ${allowedText(choices)}` };
       return { refusal: `"${w || '(none)'}" is not a workflow of ${choices.factory.name}. ${allowedText(choices)}` };
     }
     if (workflow.project !== 'all' && workflow.project !== project.key) return { refusal: `"${workflow.name}" works only in ${workflow.project}, not in "${project.name}". ${allowedText(choices)}` };
@@ -142,6 +145,7 @@ export const foremanWords = (value: unknown): string | null => (typeof value ===
 export function foremanBlock(f: { name: string; purpose: string; context: string; instructions: string; asksAlways: boolean }, choices: ForemanChoices, tool: string): string[] {
   const projects = choices.projects.slice(0, FOREMAN_PROJECTS_LISTED);
   const workflows = choices.workflows.slice(0, FOREMAN_WORKFLOWS_LISTED);
+  const elsewhere = (choices.elsewhere ?? []).slice(0, FOREMAN_WORKFLOWS_LISTED);
   return [
     '',
     `You are the foreman of the factory "${f.name}"${f.purpose ? `: ${clip(f.purpose, FOREMAN_LINE_MAX)}` : ''}.`,
@@ -149,7 +153,8 @@ export function foremanBlock(f: { name: string; purpose: string; context: string
     `Projects of ${f.name}${choices.projects.length > projects.length ? ` (the first ${projects.length} of ${choices.projects.length})` : ''}:`,
     ...(projects.length ? projects.map((p) => `- ${p.name} (${p.key}): ${p.line}`) : ['- (none yet)']),
     `Workflows of ${f.name}${choices.workflows.length > workflows.length ? ` (the first ${workflows.length} of ${choices.workflows.length})` : ''}:`,
-    ...(workflows.length ? workflows.map((w) => `- ${w.name} (id ${w.id}, ${w.project === 'all' ? 'any of its projects' : `only ${w.project}`}): ${w.line}${optionsLine(w.options)}`) : [choices.elsewhere?.length ? '- None run on this computer. Ask the user or decline.' : '- (none yet)']),
+    ...(workflows.length ? workflows.map((w) => `- ${w.name} (id ${w.id}, ${w.project === 'all' ? 'any of its projects' : `only ${w.project}`}): ${w.line}${optionsLine(w.options)}`) : [choices.elsewhere?.length ? '- (none run on this computer)' : '- (none yet)']),
+    ...(elsewhere.length ? [`Its workflows that run only on other computers, which you cannot start from here. ${ASK_ELSEWHERE}`, ...elsewhere.map((w) => clip(`- ${w.name}: runs on ${w.runsOn}`, FOREMAN_LINE_MAX))] : []),
     ...(f.context.trim() ? [`The factory's context, as the user wrote it:`, clip(f.context, FOREMAN_TEXT_MAX)] : []),
     ...(f.instructions.trim() ? [`Your own instructions, as the user wrote them:`, clip(f.instructions, FOREMAN_TEXT_MAX)] : []),
   ];

@@ -12,6 +12,7 @@ import { toasts } from '../../toasts.ts';
 import { useMinuteNow } from '../../useNow.ts';
 import { askPlan, checkItem } from '../actions.ts';
 import { listArrived, trackChange } from './list-arrivals.ts';
+import { listStatus, statusSessions, type ListStatus } from './list-status.ts';
 import { addStep, addTrack, type NewStep, type NewTrackWork } from './run-changes.ts';
 import { answeredStep, isSettled, withPending, type PendingChange, type Row, type Step } from './run-pending.ts';
 import { runSessions, withoutPutAway, withReply } from './run-words.ts';
@@ -59,7 +60,10 @@ export interface PlanView {
 
 /** Each session a run names, as its plan reads it. Narrow: drawn again when one of them changes, not when any session does. */
 export function usePlanSessions(row: FollowupRow | undefined): (id: string) => PlanSession | null {
-  const ids = useMemo(() => runSessions(row), [row]);
+  return useSessionsNamed(useMemo(() => runSessions(row), [row]));
+}
+
+function useSessionsNamed(ids: readonly string[]): (id: string) => PlanSession | null {
   const live = useApp(useShallow((s) => ids.map((id) => s.sessionsById.get(id))));
   const archived = useApp(useShallow((s) => ids.map((id) => (s.sessionsById.has(id) ? undefined : s.workspace?.archived.sessions.find((x) => x.id === id)))));
   const replies = useRunReplies();
@@ -79,6 +83,16 @@ export function usePlanFacts(row: FollowupRow | undefined): PlanFacts {
   const sessionOf = usePlanSessions(row);
   const project = row?.projectId ?? null;
   return useMemo((): PlanFacts => ({ sessionOf, now: Math.max(now, Date.now()), project }), [sessionOf, now, project]);
+}
+
+/** What goes on in each followup now, by its id; null for one that is not running. */
+export function useListStatuses(rows: readonly FollowupRow[]): ReadonlyMap<string, ListStatus | null> {
+  const now = useMinuteNow();
+  const sessionOf = useSessionsNamed(useMemo(() => [...new Set(rows.flatMap(statusSessions))], [rows]));
+  return useMemo(() => {
+    const at = Math.max(now, Date.now());
+    return new Map(rows.map((row) => [row.id, listStatus(row, { sessionOf, now: at, project: row.projectId })]));
+  }, [rows, sessionOf, now]);
 }
 
 const MOVES: readonly string[] = ['move', 'fix'];

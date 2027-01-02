@@ -224,11 +224,18 @@ export interface WaitingItem {
   source: string | null;
 }
 
+const arrivalWaits = (a: Pick<ArrivalSummary, 'decision'>): boolean => a.decision === 'asked';
+const runWaits = (r: Pick<Run, 'state'> & Partial<Pick<Run, 'wait'>>): boolean => runGroup(r) === 'waiting';
+
+/** How many things wait on the user: the length of `waitingItems` over every factory, for the sidebar's count. */
+export const waitingCount = (arrivals: readonly Pick<ArrivalSummary, 'decision'>[], runs: readonly Run[]): number =>
+  arrivals.filter(arrivalWaits).length + runs.filter(runWaits).length;
+
 /** Everything waiting on the user, arrivals first (nothing can start until they are answered), then runs, each oldest first. */
 export function waitingItems(arrivals: readonly ArrivalSummary[], runs: readonly Run[], workflows: readonly { id: string; factory: string }[], factory?: string, titleOf: (run: Run) => string = runTitle): WaitingItem[] {
-  const asked = arrivals.filter((a) => a.decision === 'asked' && (!factory || a.factory === factory)).sort((a, b) => a.at - b.at)
+  const asked = arrivals.filter((a) => arrivalWaits(a) && (!factory || a.factory === factory)).sort((a, b) => a.at - b.at)
     .map((a): WaitingItem => ({ key: `a:${a.id}`, kind: 'arrival', id: a.id, factory: a.factory, title: arrivalTitle(a), status: arrivalStatus(a.decision), at: a.updatedAt, project: null, workflow: null, stage: null, source: sourceLine(a) }));
-  const waiting = runs.filter((r) => runGroup(r) === 'waiting' && r.state !== 'paused' && (!factory || runFactoryOf(r, workflows) === factory)).sort((a, b) => a.updatedAt - b.updatedAt)
+  const waiting = runs.filter((r) => runWaits(r) && (!factory || runFactoryOf(r, workflows) === factory)).sort((a, b) => a.updatedAt - b.updatedAt)
     .map((r): WaitingItem => ({ key: `r:${r.id}`, kind: 'run', id: r.id, factory: runFactoryOf(r, workflows) ?? '', title: titleOf(r), status: runStatus(r), at: r.updatedAt, project: r.project, workflow: r.workflow.name, stage: runStage(r), source: null }));
   return [...asked, ...waiting];
 }

@@ -4,7 +4,7 @@ import type { SessionRuntime } from '../runtime.ts';
 import type { Agent } from '@kestrel/agent-contract/core';
 import type { Workspace } from '../workspace.ts';
 import type { Persistence } from '../persistence/types.ts';
-import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, orchestrates, runInstructions, type FollowupRow, choiceMark, needsDecision, actionText } from '@kestrel/factories';
+import { hasSubsteps, hasUnassignedWork, isRunning, itemPrompt, orchestrates, runInstructions, type FollowupRow, choiceMark, needsDecision, actionText, WORKS_WITHOUT_USER } from '@kestrel/factories';
 import { Refused } from '@kestrel/agent-contract/core';
 import { CHOOSE_FIRST } from './edit.ts';
 import type { FollowupsService } from './service.ts';
@@ -245,7 +245,7 @@ export class FollowupRuns {
         throw new Refused(`This item already has an assigned session (${id}).`);
       }
       const brief = itemPrompt('start', row, index,
-        `Carry out this checklist item. When the work is complete, call send_note with session ${run.id} and note exactly "${COMPLETE_ITEM}" to check off your item. Ask for input if blocked.`);
+        `Carry out this checklist item. When the work is complete, call send_note with session ${run.id} and note exactly "${COMPLETE_ITEM}" to check off your item. Ask for input if blocked. ${WORKS_WITHOUT_USER}`);
       const validate = async () => {
         const latest = (await this.lists.view()).rows.find(entry => entry.id === row.id);
         const index = latest?.items.findIndex(entry => entry.launchKey === key) ?? -1;

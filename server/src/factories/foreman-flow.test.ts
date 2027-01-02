@@ -78,7 +78,7 @@ describe("a factory's foreman", () => {
     expect(run.history.find((h) => h.stage === 'check')!.summary).toContain(lead.branch!);
   });
 
-  it('offers only workflows that run here to the foreman and the user, and rechecks manual answers', async () => {
+  it('offers only workflows that run here to the foreman and the user, names the others to the foreman, and rechecks manual answers', async () => {
     const w = await world();
     w.runtime.workflows.machine = () => 'desktop-id';
     w.runtime.workflowRunner.computerNames = () => ['Studio'];
@@ -93,7 +93,10 @@ describe("a factory's foreman", () => {
     await quiet(async () => (await w.arrival(id)).decision === 'asked', 'asked');
     const [foreman] = await w.foremen();
     const [card] = await w.cards(foreman!.id);
-    expect(w.claude.starts[0]!.options.instruction).not.toContain('Worker build');
+    // Named, so that the foreman asks the user instead of declining, but without the id it would be started by.
+    const { instruction } = w.claude.starts[0]!.options;
+    expect(instruction).toContain('- Worker build: runs on Worker');
+    expect(instruction).not.toContain(remote.id);
     expect(w.said.tool[0]).toMatchObject({ isError: true, text: expect.stringContaining('runs on Worker') });
     const choices = card!.payload.choices as { workflow: string }[];
     expect(new Set(choices.map(c => c.workflow))).toEqual(new Set([w.feature.id, w.release.id, local.id]));

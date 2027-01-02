@@ -3,9 +3,9 @@ import { ProjectChoicePicker } from '../components/ProjectPicker.tsx';
 import { Editor } from './EditFollowup.tsx';
 // The followup column follows the active session unless its pin is pressed. The editor temporarily
 // occupies the same column. Closing the column also clears the pin.
-import { Children, useRef, useState } from 'react';
+import { Children, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Ellipsis, Pin, Plus, X } from 'lucide-react';
-import type { FollowupRow } from '@kestrel/factories';
+import { doneCount, type FollowupRow } from '@kestrel/factories';
 import { appStore, NEW_FOLLOWUP, openNewFollowup, toggleFollowupLock, useApp } from '../store.ts';
 import { FOLLOWUP_WIDTH } from '@kestrel/agent-contract/sidebar';
 import { ResizeEdge } from '../components/ResizeEdge.tsx';
@@ -15,6 +15,8 @@ import { menuOpenFrom, openFrom } from '../components/controls/anchor.ts';
 import { openSession, wantsNewTab } from '../route.ts';
 import { openSource, pinFollowup } from './actions.ts';
 import { FollowupActions, FollowupProgress, ProjectName, type ItemMenuOf } from './FollowupCard.tsx';
+import { runningFirst, type ListStatus } from './plan/list-status.ts';
+import { useListStatuses } from './plan/usePlan.ts';
 import { AddItem } from './AddItem.tsx';
 import { PinnedItems } from './DecisionPages.tsx';
 import { ItemDialog, type ItemAction } from './ItemDialog.tsx';
@@ -70,14 +72,19 @@ export function PinnedFollowup({ row, width, children }: { row: FollowupRow; wid
   </aside>;
 }
 
-/** The followup's name at the top of the column: a finder, like the project picker, to show another (Matt, 2026-12-06). */
+/** In place of a running followup's letter: amber when it needs the user, pulsing while something works. Its words are beside it. */
+const ListMark = ({ mark }: Pick<ListStatus, 'mark'>) => <i className={mark === 'working' ? 'working-pulse' : `status-dot ${mark === 'needs' ? 'amber' : 'idle'}`} />;
+
+/** The followup's name at the top of the column: a finder, like the project picker, to show another (Matt, 2026-12-06). Those running come first. */
 function FollowupPicker({ current }: { current: FollowupRow }) {
   const rows = useApp(s => s.followups?.rows);
   const projects = useApp(s => s.workspace?.projects);
-  const choices = (rows ?? []).filter(row => !row.followupArchived || row.id === current.id).map(row => {
+  const listed = useMemo(() => (rows ?? []).filter(row => !row.followupArchived || row.id === current.id), [rows, current.id]);
+  const statuses = useListStatuses(listed);
+  const choices = runningFirst(listed.map(row => ({ row, status: statuses.get(row.id) ?? null }))).map(({ row, status }) => {
     const project = projects?.find(p => p.id === row.projectId)?.name;
-    const done = row.items.filter(item => item.checked).length;
-    return { value: row.id, label: row.title || 'Untitled followup', detail: <small>{[project, `${done} of ${row.items.length} done`].filter(Boolean).join(' · ')}</small> };
+    return { value: row.id, label: row.title || 'Untitled followup', mark: status ? <ListMark mark={status.mark} /> : undefined,
+      detail: <small>{[status?.words, project, `${doneCount(row)} of ${row.items.length} done`].filter(Boolean).join(' · ')}</small> };
   });
   return <div className="rc-select"><ProjectChoicePicker label="Followup" dialogLabel="Choose a followup" noun="followup" value={current.id} choices={choices} onSelect={id => void pinFollowup(id)}
     create={{ label: 'New followup', run: openNewFollowup }} /></div>;

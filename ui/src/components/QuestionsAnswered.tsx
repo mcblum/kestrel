@@ -24,8 +24,8 @@ function QuestionPrompt({ text, foldKey, sessionId }: { text: string; foldKey: s
       <CircleHelp aria-hidden />
       <div className="qa-question">
         <span className="visually-hidden">Question. </span>
-        <div className="prose"><Markdown text={lead} sessionId={sessionId} /></div>
-        {rest && <div className="prose qa-more" id={more} hidden={short}><Markdown text={rest} sessionId={sessionId} /></div>}
+        <div className="prose"><Markdown text={lead} sessionId={sessionId} runs /></div>
+        {rest && <div className="prose qa-more" id={more} hidden={short}><Markdown text={rest} sessionId={sessionId} runs /></div>}
         {rest && <button type="button" className="qa-read" aria-expanded={!short} aria-controls={more} onClick={() => setShort(!short)}>{short ? 'Read full question' : 'Show less'}</button>}
       </div>
     </dt>

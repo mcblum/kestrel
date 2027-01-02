@@ -42,7 +42,7 @@ export function PostBody({ post, content, session, near, quiet = false, onReview
   const { input } = content;
   const command = input && !input.markdown && !isDelegationRequest(input) && !(input.questions?.length) ? input.detail : '';
   return <>
-    {content.context && !quiet && <div className="feed-context prose"><Markdown text={content.context} sessionId={session.id} /></div>}
+    {content.context && !quiet && <div className="feed-context prose"><Markdown text={content.context} sessionId={session.id} runs /></div>}
     {design ? <DesignPictures suggestion={design} {...(onReview ? { onOpen: onReview } : {})} /> : <PostPictures pictures={pictures} />}
     {command && command.trim() !== content.headline && command !== content.context && <CommandDetail text={command} />}
     {input?.sandboxOffer && <SandboxOfferNote />}

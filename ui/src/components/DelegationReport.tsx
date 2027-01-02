@@ -28,7 +28,7 @@ function ReportMarkdown({ sessionId, text }: { sessionId: string; text: string }
   const machine = useMachineName(runsOn);
   return (
     <FilesElsewhere.Provider value={machine}>
-      <div className="chat-text prose"><Markdown text={text} sessionId={sessionId} /></div>
+      <div className="chat-text prose"><Markdown text={text} sessionId={sessionId} runs /></div>
     </FilesElsewhere.Provider>
   );
 }

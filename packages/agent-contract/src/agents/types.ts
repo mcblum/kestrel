@@ -402,8 +402,11 @@ export interface KestrelToolHost {
   addProject(args: { path: string; name?: string }): Promise<ToolResult>;
   /** The caller is finished with this work and all of it belongs in another project: start a linked session there and stop here. It does not report back. */
   handoff(args: { project: string; folder?: string; summary: string; agent?: string; model?: string; effort?: string; archive_self?: boolean; title?: string; machine?: string }): Promise<ToolResult>;
-  /** A session with no project moves itself into one, keeping its conversation, after the user approves. */
-  moveToProject(args: { project: string; folder?: string; reason?: string }): Promise<ToolResult>;
+  /**
+   * A session with no project moves itself into one, keeping its conversation, after the user approves. One that works
+   * for a followup's run is moved by the run's orchestrator instead, which names it in `session`.
+   */
+  moveToProject(args: { project: string; folder?: string; reason?: string; session?: string }): Promise<ToolResult>;
   /** `start`: the user asked in a message they typed since the card was offered to start the waiting workflow. */
   offerPRWorkflow(args: { title?: string | undefined; body?: string | undefined; base?: string | undefined; start?: boolean | undefined }): Promise<ToolResult>;
   /** `start_review`: the user's first message asked for a review of a pull request; offer to make this a review session. */

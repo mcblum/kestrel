@@ -5,9 +5,9 @@
 //
 // - Sending (the computer the sending run runs on): checked (Factories on, a factory of the account that is neither The
 //   Nest nor the run's own, the chain's depth across factories, the run's request bound, a kept-off project never named,
-//   no key shape), counted on the run (`data.sent`), and taken by one computer: this one when it takes factory work and
-//   has a project of that factory, else the first other computer of the account that publishes both (its offers record
-//   and the account's projects), asked with the desk-only `factory.request`. A request that crosses leaves an
+//   no key shape), counted on the run (`data.sent`), and taken by one computer: of those that take factory work and have
+//   a project of that factory (the others by their offers record and the account's projects), the one that can run the
+//   most of its workflows, this one first when as many run here. Another computer is asked with the desk-only `factory.request`. A request that crosses leaves an
 //   expectation here, so only that computer's reports about that arrival are accepted.
 // - Taking (that computer): recorded as an arrival of the target factory, of source `factory`, under the key the sender
 //   chose (so one id on both sides), and given to its foreman as anything unpinned is (factories/foreman.ts). Nothing in
@@ -442,23 +442,31 @@ export class FactoryRequests {
     return this.withSessionRecord(sessionId, async (sent) => sent);
   }
 
-  /** Route only to a computer that can run a candidate workflow. The foreman
-   * still chooses the workflow, whose own computer list is checked again at start. */
+  /**
+   * The computer that takes a request: of those with a project of the factory, the one that can run the most of its
+   * workflows, since its foreman can start only what runs there. One workflow pinned to another computer must not draw
+   * every request to it. With as many on several, this computer first, then the account's order. The workflow's own
+   * computer list is checked again at start.
+   */
   private async taker(f: AccountFactory, project: string | null): Promise<'here' | Taker> {
     const [scopes, targets] = await Promise.all([this.deps.scopesHere(), this.deps.workflowTargets(f.id, project)]);
     const keys = project ? [project] : f.projects;
     const local = new Set(scopes.filter(s => s.keys.some(k => keys.includes(k))).map(s => s.projectId));
-    const allowed = (id: string, name?: string) => !targets.length || targets.some(on => workflowRunsOn(on, id, name ? [name] : []));
-    const here = this.deps.machine();
-    if (local.size && allowed(here, this.deps.here()?.name) && await this.deps.takesWork()) return 'here';
+    const runnable = (id: string, name?: string): number => targets.filter(on => workflowRunsOn(on, id, name ? [name] : [])).length;
+    let best: { taker: 'here' | Taker; runs: number } | null = null;
+    const offer = (taker: 'here' | Taker, runs: number): void => {
+      if ((runs > 0 || !targets.length) && (!best || runs > best.runs)) best = { taker, runs };
+    };
+    if (local.size && await this.deps.takesWork()) offer('here', runnable(this.deps.machine(), this.deps.here()?.name));
     const [offers, projects] = await Promise.all([this.deps.offers(), this.deps.projects()]);
     const ofFactory = projects.filter(p => p.away ? p.elsewhere?.repos.some(k => keys.includes(k)) : local.has(p.id));
     for (const m of this.deps.others()) {
-      if (!allowed(m.id, m.name)) continue;
       const held = offers[m.id]?.offers ?? null;
       if (factoryWorkOf(held) === false) continue;
-      if (ofFactory.some((p) => projectOn(p, m.id) !== undefined || cloneOn(p, held) !== undefined)) return { machine: m };
+      if (ofFactory.some((p) => projectOn(p, m.id) !== undefined || cloneOn(p, held) !== undefined)) offer({ machine: m }, runnable(m.id, m.name));
     }
+    const chosen = best as { taker: 'here' | Taker; runs: number } | null;
+    if (chosen) return chosen.taker;
     const named = targets.length && targets.every(on => on.length) ? this.deps.computerWords([...new Set(targets.flat())]) : '';
     throw new Refused(noComputerRefusal(f.name) + (named ? ` Eligible computers: ${named}.` : ''));
   }

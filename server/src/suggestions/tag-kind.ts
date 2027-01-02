@@ -135,4 +135,4 @@ async function undo(ctx: KindContext, s: Suggestion): Promise<string> {
   return parts.join(' · ') || `Tag suggestion for ${p.tag} undone`;
 }
 
-export const tagKind: SuggestionKind = { kind: 'tag', dismiss: TAG_BUTTONS.notNow, propose, press, undo };
+export const tagKind: SuggestionKind = { kind: 'tag', optional: true, dismiss: TAG_BUTTONS.notNow, propose, press, undo };

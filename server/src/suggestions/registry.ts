@@ -127,6 +127,8 @@ export interface SuggestionKind {
   readonly dismiss: string;
   /** Raised by Kestrel only: the `suggest` tool refuses it. */
   readonly kestrelOnly?: boolean;
+  /** Nothing waits on it: never shown in a session that works for a followup's run, which works without the user. */
+  readonly optional?: boolean;
   propose(ctx: KindContext, payload: Record<string, unknown>): Promise<Proposal>;
   /**
    * The line of a card whose work (`Pressed.after`) was cut off because Kestrel stopped: what became of it, read from

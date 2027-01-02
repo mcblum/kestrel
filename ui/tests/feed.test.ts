@@ -506,3 +506,16 @@ test('the next-step card in the conversation shows the headline and details an a
     assert.ok(!/More context|<strong>/.test(plain), 'a step without them is as it was');
   });
 });
+
+test('a run named by its id in a post\'s headline is a link with the run\'s title', async () => {
+  await withFeed(async (feed) => {
+    const id = 'cfae4d7f-1111-4111-8111-111111111111';
+    const { appStore } = await feed.load('/src/store.ts');
+    feed.conversations.next = [asked, said('n1', { next: { recap: 'It waits.', ask: 'Resume run cfae4d7f?', replies: ['Resume'] } })];
+    Object.assign(appStore.get(), { agents: { factories: true }, workflows: { workflows: [], runs: [{ id, state: 'waiting', lead: null, at: null, workflow: { id: 'w1', version: 1, name: 'Watch' }, input: { kind: 'you', text: 'x', title: 'Check Transmission', session: null }, data: {} }] } });
+    await feed.push([next]);
+    const title = document.querySelector('.feed-post .interaction-card-title')!;
+    assert.equal(title.textContent, 'Resume run Check Transmission?');
+    assert.equal(title.querySelector('a')?.getAttribute('href'), `#/factories/w/w1/runs/${id}`);
+  });
+});

@@ -2,6 +2,7 @@
 import type { Followup } from '@kestrel/agent-contract/core';
 import { itemPrompt, NOTES_ARE_THE_USERS, REPORTED_ITEM_WORDS, USER_NOTES_WORDS, type FollowupRow } from './followups.ts';
 import type { LaidBox, LaidItem } from './followup-plan.ts';
+import { WORKS_WITHOUT_USER } from './followup-run-parts.ts';
 
 /** Work the box waited for, as its doer is told of it. */
 export interface EarlierWork {
@@ -56,6 +57,7 @@ export function boxPrompt(row: FollowupRow, box: Pick<LaidBox, 'name'>, items: r
     'Kestrel starts the work that waits for an item when it is checked, so never check one that is not finished.',
     ...(told.elsewhere ? [BY_NUMBER] : []),
     'When you are blocked or need a decision, leave the item unchecked and ask the user with your question tool, or with next_step as the last thing in your turn, so that Kestrel can show them the question. A question written only as text in a reply is easily missed.',
+    WORKS_WITHOUT_USER,
   ].join(' ');
   const context = [
     ...(told.failed ? [TROUBLESHOOT, `The failed try, as data: ${JSON.stringify(told.failed)}`] : []),

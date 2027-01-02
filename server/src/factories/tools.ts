@@ -8,6 +8,7 @@ import { holdsKey } from '@kestrel/agent-contract/projects';
 import { SHOWN_TEXT } from '../suggestions/service.ts';
 import type { Pressed, Proposal, SuggestionKind } from '../suggestions/registry.ts';
 import type { FactoryProposeArgs, ToolResult } from '@kestrel/agent-contract';
+import { runLink } from '../workflows/run-link.ts';
 import type { FactoriesService } from './service.ts';
 import type { FactorySummary, FactoryWhole } from '@kestrel/factories';
 
@@ -55,7 +56,7 @@ export function factoryReadText(f: FactoryWhole, said: ForemanSaid | null = null
     projects: f.projectRows.map((p) => ({ repository: p.key, name: p.name ?? '(not on this computer)', default: p.isDefault, roles: p.roles.map((r) => ({ role: r.name, by: r.agent ? `${r.agent.name} (${r.from === 'project' ? 'this project\'s' : 'the factory\'s'})` : 'its preset in Who does what' })) })),
     agents: f.agentList.map((a) => ({ id: a.id, name: a.name, role: a.role, scope: a.scope === 'all' ? 'the whole factory' : a.scope })),
     workflows: f.workflowList.map((w) => ({ id: w.id, name: w.name, version: w.version, project: w.project === 'all' ? 'every project of the factory' : w.project })),
-    runsUnderWay: f.runList.map((r) => ({ id: r.id, workflow: r.workflow, state: r.state, at: r.at, waitingOnUser: r.waiting })),
+    runsUnderWay: f.runList.map((r) => ({ id: r.id, workflow: r.workflow, state: r.state, at: r.at, waitingOnUser: r.waiting, link: runLink({ id: r.id, workflow: { id: r.workflowId, name: r.workflow }, input: { title: r.title } }) })),
     // What comes in, as words (shared/factory-inputs.ts `inputWords`): never an address, its id or a secret.
     inputs: f.inputs.map((i) => i.words),
     // Its card templates (docs/designs/factory-cards.md): a workflow names one by id, a stage reports its slots.

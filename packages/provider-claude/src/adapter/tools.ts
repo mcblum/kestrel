@@ -151,8 +151,8 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       ),
       tool(
         'move_to_project',
-        'You have no project, and what the user asked about belongs in one of the registered projects (list_projects): ask the user to move THIS session there. It keeps this conversation and gets a worktree in that project, so you can then make the changes yourself. Name the folder when the project has several and the work is in one of them. The user is always asked first; on a yes, end your turn, and Kestrel wakes you in the project. Refused for a session that already has a project: there, use handoff.',
-        { project, folder, reason: z.string().optional().describe('One sentence the user reads on the card: why the work belongs there.') },
+        'You have no project, and what the user asked about belongs in one of the registered projects (list_projects): ask the user to move THIS session there. It keeps this conversation and gets a worktree in that project, so you can then make the changes yourself. Name the folder when the project has several and the work is in one of them. The user is always asked first; on a yes, end your turn, and Kestrel wakes you in the project. Refused for a session that already has a project: there, use handoff. In a session of a followup’s run the run’s orchestrator is asked, not the user. As that orchestrator, name the session to move in session: it is moved without asking anyone.',
+        { project, folder, reason: z.string().optional().describe('One sentence the user reads on the card: why the work belongs there.'), session: z.string().optional().describe('Only for the orchestrator of a followup’s run: the id of the session of the run to move. Leave it out to move this session.') },
         (args) => guarded(() => host.moveToProject(args)),
       ),
       tool(
@@ -732,7 +732,7 @@ export function kestrelMcpServer(host: KestrelToolHost, omit: readonly string[] 
       tool('factory_list', `The account's factories, one line each: what each is for, its projects (by repository), which projects it is the default factory of, and how many agents, workflows and runs under way it has. ${NEST_NAME} is built in and holds the built-in workflows. Read only.`, {}, () => guarded(() => host.factoryList())),
       tool(
         'factory_read',
-        'One factory whole, by its id or name: its purpose, context, foreman and settings, each project with who does each role there (an agent of the project, the factory\'s, or the role\'s preset), its agents, its workflows, its runs under way, what comes into it (each input in words: its name, what it takes and the workflow it always goes to, or the foreman; never an address) and what came in lately with what was decided. Read only.',
+        'One factory whole, by its id or name: its purpose, context, foreman and settings, each project with who does each role there (an agent of the project, the factory\'s, or the role\'s preset), its agents, its workflows, its runs under way (name one to the user by its `link`, never by its id), what comes into it (each input in words: its name, what it takes and the workflow it always goes to, or the foreman; never an address) and what came in lately with what was decided. Read only.',
         { factory: z.string().describe('The factory, by id or name.') },
         (args) => guarded(() => host.factoryRead(args)),
       ),

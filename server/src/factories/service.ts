@@ -210,7 +210,7 @@ export class FactoriesService {
       projectRows,
       agentList: agents.agents.filter((a) => a.def.factory === f.id).map((a) => ({ id: a.id, name: a.def.name, role: a.def.role, scope: a.def.scope })),
       workflowList: workflows.workflows.filter((w) => w.factory === f.id).map((w) => ({ id: w.id, name: w.def.name, version: w.version, project: w.def.project, ...(w.builtIn ? { builtIn: true as const } : {}) })),
-      runList: mine.map((r) => ({ id: r.id, workflow: r.workflow.name, state: r.state, at: r.at, waiting: runGroup(r) === 'waiting' })),
+      runList: mine.map((r) => ({ id: r.id, workflowId: r.workflow.id, workflow: r.workflow.name, ...(r.input.title ? { title: r.input.title } : {}), state: r.state, at: r.at, waiting: runGroup(r) === 'waiting' })),
       arrivalList: view.arrivals.filter((a) => a.factory === f.id).slice(0, ARRIVALS_READ),
       cardList: id === NEST_ID ? [] : cardListing(factoryCardsOf(book, f.id), workflows.workflows.filter((w) => w.factory === f.id).map((w) => ({ id: w.id, name: w.def.name, ...(w.def.cards ? { cards: w.def.cards } : {}) }))),
     };
