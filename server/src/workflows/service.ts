@@ -139,11 +139,11 @@ export class WorkflowsService {
   /**
    * A definition read and checked against the account's roles, agents and computers: the workflow, or `Refused` with the
    * place and the reason. `replaces`: the workflow it is a new version of, whose computers (its earlier versions' too, so
-   * one can be restored) stay allowed when one of them is gone from the account.
+   * one can be restored) stay allowed when one of them is gone from the account. `proposed`: an agent wrote it.
    */
-  async parse(raw: unknown, chain?: { factory: string; self: string | null }, replaces: string | null = chain?.self ?? null): Promise<Workflow> {
+  async parse(raw: unknown, chain?: { factory: string; self: string | null }, replaces: string | null = chain?.self ?? null, proposed = false): Promise<Workflow> {
     const before = replaces && isWorkflowId(replaces) ? workflowOf(await this.book.book(), replaces) : null;
-    const known: WorkflowKnown = { ...(await this.known()), computers: this.computers(), ...(before ? { keptComputers: [before.def, ...before.versions.map((v) => v.workflow)].flatMap((f) => f.on) } : {}) };
+    const known: WorkflowKnown = { ...(await this.known()), ...(proposed ? { proposed } : {}), computers: this.computers(), ...(before ? { keptComputers: [before.def, ...before.versions.map((v) => v.workflow)].flatMap((f) => f.on) } : {}) };
     const factories = await this.knownFactories();
     const home = chain ? factories.find((f) => f.id === chain.factory) : undefined;
     const cards = await this.cardLibrary(chain?.factory ?? null);

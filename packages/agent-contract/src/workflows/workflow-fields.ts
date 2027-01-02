@@ -113,7 +113,7 @@ function readField(raw: unknown, where: string): Field {
     if (raw.multiline === true) field.multiline = true;
     const ceiling = field.multiline ? FIELD_TEXT_MAX : FIELD_LINE_MAX;
     const max = numberIn(raw.max, `${where}.max`);
-    if (max !== undefined && (!Number.isInteger(max) || max < 1 || max > ceiling)) fail(`${where}.max`, `a whole number from 1 to ${ceiling}.`);
+    if (max !== undefined && (!Number.isInteger(max) || max < 1 || max > ceiling)) fail(`${where}.max`, `a whole number from 1 to ${ceiling}.${field.multiline ? '' : ` For up to ${FIELD_TEXT_MAX} characters, set "multiline": true.`}`);
     field.max = max ?? ceiling;
   }
   if (kind === 'number') {

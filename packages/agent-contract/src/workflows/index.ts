@@ -5,6 +5,7 @@ export * from './workflow-closing.ts';
 export * from './workflow-told.ts';
 export * from './workflow-steps.ts';
 export * from './workflow-fields.ts';
+export * from './workflow-message-fields.ts';
 export * from './workflow-input.ts';
 export * from './workflow-conditions.ts';
 export * from './workflow-stranded.ts';

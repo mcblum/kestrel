@@ -11,7 +11,7 @@ import { Refused } from '@kestrel/agent-contract/core';
 import { attemptOf, fieldScopeOf, flatAnswers, givenFor, landedOf, visitOf, type ActionResult, type Run, type RunData, type RunEvent } from '@kestrel/agent-contract/workflows';
 import { afterTexts, closingAnswers, stepDoes, stepKeyOf, stepUnderWay, thisScope, type AfterResult } from '@kestrel/agent-contract/workflows';
 import { stageKind } from '@kestrel/agent-contract/workflows';
-import { artifactUrlStages, cutsWhole, DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, STEP_LABEL, stepOf, stepTexts, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
+import { artifactUrlStages, cutsWhole, DEDUP_KEY_MAX, emptyRefsIn, filledParts, filledText, filledTextProblem, NOTIFY_TEXT_MAX, pagerFieldsOf, REQUEST_COMMENT_MAX, REQUEST_NOTES_PER_RUN, severalLineRefs, STEP_LABEL, stepOf, stepTexts, TICKET_TEXT_MAX, waitLine, waitUntil, writtenParts, type CreateSource, type StepAction, type StepParams, type TextSource, type TicketMoveTo, type WriteValue } from '@kestrel/agent-contract/workflows';
 import { localMinute, zonedMinute } from '@kestrel/agent-contract/workflows';
 import { storeValueText, type StoreValue } from '@kestrel/agent-contract/factories';
 import { asStoredTickets, type Ticket } from '@kestrel/agent-contract/tickets';
@@ -135,7 +135,8 @@ interface Doing {
 export function textSourceOf(run: Run): TextSource {
   const summaries: Record<string, string> = {};
   for (const [id, rec] of Object.entries(run.stages)) if (rec.report?.summary) summaries[id] = rec.report.summary;
-  return { id: run.id, workflowName: run.def.name, answers: flatAnswers(run), declared: new Set(fieldScopeOf(run.def).keys()), summaries };
+  const scope = fieldScopeOf(run.def);
+  return { id: run.id, workflowName: run.def.name, answers: flatAnswers(run), declared: new Set(scope.keys()), severalLines: severalLineRefs(scope), summaries };
 }
 
 /** The ticket a step acts on: its own `ticket`, else the run's (what came in from a ticket input), else the one it created last. */
@@ -273,7 +274,7 @@ export class StepActions implements WorkflowActions {
     return {
       name: at.name, text: at.step.text ?? '', step: stepDoes(at.step), mark: key, again: STEP_NOT_AGAIN,
       writer: `Run ${run.id} stage ${at.stage} step ${at.id}`,
-      source: { ...base, answers: closingAnswers(run), summaries: { ...base.summaries, [at.stage]: run.closing!.summary }, declared: new Set([...base.declared, ...scope.keys()]) },
+      source: { ...base, answers: closingAnswers(run), summaries: { ...base.summaries, [at.stage]: run.closing!.summary }, declared: new Set([...base.declared, ...scope.keys()]), severalLines: severalLineRefs(scope) },
       texts: afterTexts(at.step, '').map((t) => t.text),
       after: { id: at.id, key: `${run.id}/${key}` },
       still: async () => {
@@ -338,8 +339,8 @@ export class StepActions implements WorkflowActions {
     const already = landedOf(run)[at.mark];
     // What already went out is not written again, so nothing is looked up for it.
     const source = already === undefined ? await this.sourceOf(run, at) : at.source;
-    const fill = (text: string, max: number, what: string): string => {
-      const parts = filledParts(text, source);
+    const fill = (text: string, max: number, what: string, body = false): string => {
+      const parts = filledParts(text, source, body);
       if (cutsWhole(parts, max)) throw new Refused(`"${at.name}" was not sent: its ${what} came out longer than ${max} characters, which would cut off a link in it. Put the link first, or shorten the text.`);
       const filled = parts.map((p) => p.text).join('').trim();
       if (!filled) throw new Refused(`"${at.name}" has nothing to send: its ${what} came out empty.`);
@@ -351,8 +352,8 @@ export class StepActions implements WorkflowActions {
     switch (step.action) {
       case 'notify': {
         if (already !== undefined) return { outcome: 'done', summary: `${already} ${at.again}` };
-        const text = fill(at.text, NOTIFY_TEXT_MAX, 'text');
-        const written = (as: WriteValue) => writtenParts(filledParts(at.text, source), NOTIFY_TEXT_MAX, as);
+        const text = fill(at.text, NOTIFY_TEXT_MAX, 'text', true);
+        const written = (as: WriteValue) => writtenParts(filledParts(at.text, source, true), NOTIFY_TEXT_MAX, as);
         const pager = pagerParamsOf(at.name, step, source, fill);
         const message = { text, written };
         const sent = await this.deps.notify(run, step.channel!, message, pager ?? undefined, { still: at.still, ...(at.after ? { step: at.after } : {}) });
@@ -366,7 +367,7 @@ export class StepActions implements WorkflowActions {
         const used = typeof run.data.requestNotes === 'number' ? run.data.requestNotes : 0;
         if (used >= REQUEST_NOTES_PER_RUN) throw new Refused(`A run puts at most ${REQUEST_NOTES_PER_RUN} comments and labels on its pull request, and this one has.`);
         const line = step.action === 'request-comment'
-          ? await this.deps.requests.comment(run, fill(at.text, REQUEST_COMMENT_MAX, 'comment'), at.still)
+          ? await this.deps.requests.comment(run, fill(at.text, REQUEST_COMMENT_MAX, 'comment', true), at.still)
           : await this.deps.requests.label(run, fill(step.label!, 50, 'label'), at.still);
         // Counted as an addition, not `used + 1`: a late write of a try the user replaced still counts (onAction's `added`).
         return { outcome: 'done', summary: line, added: { requestNotes: 1 } };
@@ -540,8 +541,8 @@ export class StepActions implements WorkflowActions {
   }
 
   private proposalOf(run: Run, at: NonNullable<ReturnType<typeof stepAt>>, source: TextSource): TicketProposal {
-    const text = (t: string, max: number): string => {
-      const parts = filledParts(t, source);
+    const text = (t: string, max: number, body = false): string => {
+      const parts = filledParts(t, source, body);
       if (cutsWhole(parts, max)) throw new Refused(`"${at.name}" came out longer than ${max} characters, which would cut off a link in it. Put the link first, or shorten the text.`);
       const filled = parts.map((p) => p.text).join('').trim();
       const problem = filledTextProblem(filled);
@@ -552,12 +553,12 @@ export class StepActions implements WorkflowActions {
     if (step.action === 'create-ticket') {
       const title = text(step.title!, 256);
       if (!title) throw new Refused(`"${at.name}" would create a ticket with no title: its title came out empty.`);
-      return { change: 'create', source: step.source!, in: step.in!, title, body: text(at.prompt, TICKET_TEXT_MAX) };
+      return { change: 'create', source: step.source!, in: step.in!, title, body: text(at.prompt, TICKET_TEXT_MAX, true) };
     }
     const ticket = ticketOfRun(run, step.ticket);
     if (!ticket) throw new Refused(NO_TICKET);
     if (step.action === 'ticket-comment') {
-      const body = text(at.prompt, TICKET_TEXT_MAX);
+      const body = text(at.prompt, TICKET_TEXT_MAX, true);
       if (!body) throw new Refused(`"${at.name}" has no comment to add: its text came out empty.`);
       return { change: 'comment', ticket, body };
     }

@@ -206,7 +206,7 @@ function workflowsPart(draft: FactoryDraft, target: AccountFactory | null, world
   const out: DraftPlan['workflows'] = [];
   for (const w of draft.workflows) {
     const at = `Workflow "${w.name}"`;
-    const parsed = parseWorkflow(w.text, { ...known, keptComputers: mine.find((m) => same(m.name, w.name))?.on ?? [] });
+    const parsed = parseWorkflow(w.text, { ...known, proposed: true, keptComputers: mine.find((m) => same(m.name, w.name))?.on ?? [] });
     if (!parsed.ok) return refuse(`${at}: ${parsed.problem}`);
     const def = parsed.workflow;
     if (def.project !== 'all' && !home.projects.includes(def.project)) refuse(`${at}: ${def.project} is not a project of the factory. Leave "project" out to work in every project of it, or name one of ${listed(home.projects)}.`);

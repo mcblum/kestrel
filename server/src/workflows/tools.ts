@@ -208,7 +208,7 @@ export function workflowTools(sessionId: string, deps: WorkflowToolDeps): Workfl
       const current = args.workflow?.trim() ? await deps.service.named(args.workflow) : null;
       if (current?.id === PR_WORKFLOW_ID) throw new Refused(BUILT_IN_REFUSAL);
       // Checked before any card: a definition that does not parse is refused with the place and the reason.
-      const def = await deps.service.parse(args.definition, undefined, current?.id ?? null);
+      const def = await deps.service.parse(args.definition, undefined, current?.id ?? null, true);
       const text = shownWorkflowText(def, deps.service.computers());
       if (current && deps.service.unchanged(current.def, def)) throw new Refused(`That is version ${current.version} of ${current.def.name} as it is: nothing changed.`);
       const taken = (await deps.service.view()).workflows.find((f) => f.id !== current?.id && f.def.name.toLowerCase() === def.name.toLowerCase());
@@ -226,7 +226,7 @@ export function workflowTools(sessionId: string, deps: WorkflowToolDeps): Workfl
       const sessions = Object.values(f.def.stages).filter(isSessionStage).length;
       // The answers are checked before the user is asked: a wrong one is refused naming the option.
       const given = checkAnswers(f.def.options ?? [], args.options ?? {}, 'The options', true);
-      if (!given.ok) throw new Refused(given.problem);
+      if (!given.ok) throw new Refused(`${given.problem} No run was started and nothing was sent: correct it and call workflow_start again.`);
       const answered = (f.def.options ?? []).filter((o) => o.id in (args.options ?? {})).map((o) => `  ${o.label}: ${answerWords(o, given.answers[o.id])}`);
       const lines = [`• ${f.def.name}, version ${f.version}: ${Object.keys(f.def.stages).length} stages, ${sessions} of them sessions at this session's delegation depth`, ...(args.text ? [`  ${args.text.slice(0, 500)}`] : []), ...answered];
       if (!(await deps.approve(sessionId, `Start a run of ${f.def.name}`, lines))) return 'The user did not start it. Do not start it again unless they ask.';

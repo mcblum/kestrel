@@ -77,6 +77,28 @@ describe('the workflow tools', () => {
     expect(String(suggested[1]!.diff)).toContain('Fix it properly.');
   });
 
+  it('gives a message field room when its author set no size, and says a refused start can be corrected', async () => {
+    const text = JSON.stringify({
+      name: 'Tell the team', start: 'post', options: [{ id: 'changes', label: 'Changes', kind: 'text', required: true }],
+      stages: { post: { does: { action: 'notify', channel: 'Kestrel' }, prompt: '{{changes}}', to: [{ stage: 'end' }] } },
+    });
+    await tools.workflowPropose({ definition: text });
+    const proposal = suggested[0]!.proposal as WorkflowProposal;
+    expect(JSON.parse(proposal.text).options[0]).toMatchObject({ multiline: true, max: 2000 });
+    await service.save(null, proposal.text);
+    const refused = await tools.workflowStart({ workflow: 'Tell the team', options: { changes: 'x'.repeat(2001) } });
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.text).toContain('No run was started and nothing was sent: correct it');
+    expect((await tools.workflowStart({ workflow: 'Tell the team', options: { changes: `One 1 → 2\n${'x'.repeat(300)}` } })).text).toContain('Started run');
+  });
+
+  it('refuses a proposal over the size limit before any card, though it is valid JSON', async () => {
+    const big = await tools.workflowPropose({ definition: definition() + ' '.repeat(200_000) });
+    expect(big).toMatchObject({ isError: true });
+    expect(big.text).toContain('at most 200000 characters');
+    expect(suggested).toEqual([]);
+  });
+
   it('shows what a stage hands over, env and a conditioned failure way in full, in a text that can be proposed back as it was read', async () => {
     const stages = {
       check: { does: { role: 'build' }, prompt: 'Check it.', outputs: [{ id: 'version', label: 'Version', kind: 'text' }], to: [{ stage: 'ship' }] },

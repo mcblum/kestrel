@@ -9,6 +9,7 @@ import { endingOf } from '@kestrel/factories';
 import { phoneWaitOf } from '../shared/phone-workflows.ts';
 import { unseenFailures } from '@kestrel/factories';
 import { REQUEST_NOTES_PER_RUN } from '@kestrel/agent-contract/workflows';
+import { sendNotify } from './notify-send.ts';
 import { stepDeps } from './step-host.ts';
 import { attemptOf, hasStepCards, NOT_AGAIN, StepActions, StepDenied, ticketCardStand, type StepDeps, type TicketCardState } from './step-actions.ts';
 
@@ -82,6 +83,47 @@ describe('notify', () => {
     await h.pass();
     expect(notify).not.toHaveBeenCalled();
     expect(h.run().reason).toMatch(/holds a secret/);
+  });
+});
+
+describe('a field of several lines in a message', () => {
+  const LAST = '\nLast: restart pending';
+  const long = `${'x'.repeat(2_000 - LAST.length)}${LAST}`;
+  const withAnswer = (stages: Stages, start: string): Run => {
+    const parsed = parseWorkflow({ name: 'Steps', start, options: [{ id: 'changes', label: 'Changes', kind: 'text', multiline: true }], stages }, known);
+    if (!parsed.ok) throw new Error(parsed.problem);
+    const run = newRun({ id: 'r1', workflow: { id: 'w1', version: 1, name: 'Steps' }, def: parsed.workflow, machine: 'm1', lead: 'lead', project: 'p1', input: { kind: 'session', text: 'Go.', session: 'lead' }, inFactory: { id: 'f1', name: 'Mine' } }, NOW);
+    return workflowStep(run, { type: 'started', options: { changes: long } }, NOW).run;
+  };
+
+  it('reaches the channel whole, to its last line at 2,000 characters, as read and as written for it', async () => {
+    const post = vi.fn(async () => {});
+    const notify: StepDeps['notify'] = async (run, channel, message) =>
+      sendNotify({ channels: () => [{ name: 'Team', kind: 'slack', secret: 'hook' }], secret: async () => 'https://hooks.example.com/a', transport: { post } }, channel, message, { workflow: 'Steps', run: run.id, stage: 'tell' }, null);
+    const h = harness({ notify }, withAnswer({ tell: { does: { action: 'notify', channel: 'Team' }, prompt: 'Upgrades\n{{changes}}', to: toEnd } }, 'tell'));
+    await h.pass();
+    expect(post).toHaveBeenCalledWith('https://hooks.example.com/a', { text: `Upgrades\n${long}` });
+  });
+
+  it('is whole when a step after a stage sends what the stage handed over', async () => {
+    const notify = vi.fn<StepDeps['notify']>(async () => ({ kestrel: false, line: 'Sent to Team' }));
+    const stages = { work: { does: { role: 'build' }, prompt: 'x', outputs: [{ id: 'notes', label: 'Notes', kind: 'text', multiline: true }], after: [{ action: 'notify', channel: 'Team', text: '{{this.notes}}' }], to: toEnd } };
+    const working = workflowStep(begin(stages, 'work'), { type: 'session', stage: 'work', session: 's1' }, NOW).run;
+    const h = harness({ notify }, workflowStep(working, { type: 'report', stage: 'work', report: { outcome: 'done', to: 'end', summary: 'Done.', evidence: [], values: { notes: long } } }, NOW).run);
+    await h.pass();
+    expect(notify.mock.calls[0]?.[2]).toMatchObject({ text: long });
+  });
+
+  it('is whole in a comment on the request too, and cut as before where it is no message', async () => {
+    const comment = vi.fn(async () => 'Commented.');
+    const h = harness({ requests: { comment, label: vi.fn(async () => '') } }, withAnswer({ note: { does: { action: 'request-comment' }, prompt: '{{changes}}', to: toEnd } }, 'note'));
+    await h.pass();
+    expect(comment).toHaveBeenCalledWith(expect.anything(), long, expect.anything());
+
+    const write = vi.fn(async () => {});
+    const s = harness({ store: { write, read: vi.fn(async () => null) } }, withAnswer({ keep: { does: { action: 'store', collection: 'notes', id: 'one', write: { text: '{{changes}}' } }, to: toEnd } }, 'keep'));
+    await s.pass();
+    expect(write).toHaveBeenCalledWith('f1', 'notes', 'one', { text: `${'x'.repeat(999)}…` }, expect.anything());
   });
 });
 

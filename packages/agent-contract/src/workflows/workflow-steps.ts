@@ -13,11 +13,11 @@
 // TEXT_VALUE_MAX characters when the text is made, and what it brings is data, never an instruction. Pure and
 // browser-safe.
 import { holdsKey } from '../projects/project-material-record.ts';
-import { givenFor, type AnswerValue, type Answers, type Field } from './workflow-fields.ts';
+import { FIELD_TEXT_MAX, givenFor, type AnswerValue, type Answers, type Field } from './workflow-fields.ts';
 
 // ---- bounds (Factories design, section 15; changed only with the doc) ----------------------------------------------------
 
-/** The longest value one `{{ref}}` brings into a text. */
+/** The longest value one `{{ref}}` brings into a text; a field of several lines brings all of its FIELD_TEXT_MAX into a message's body. */
 export const TEXT_VALUE_MAX = 1_000;
 /** References in one text. */
 export const TEXT_REFS_MAX = 20;
@@ -371,6 +371,8 @@ export interface TextSource {
   answers: Readonly<Record<string, AnswerValue | undefined>>;
   /** Every field the definition declares, answered or not (`fieldScopeOf`): one named `artifactUrl` is that field, never a link. */
   declared: ReadonlySet<string>;
+  /** The fields of several lines among them (`severalLineRefs`), which a message's body takes whole. */
+  severalLines?: ReadonlySet<string>;
   /** Each stage's last summary. */
   summaries: Readonly<Record<string, string>>;
   /** The link to what each stage saved, for the stages a text asks it of (`artifactUrlStages`). */
@@ -378,7 +380,10 @@ export interface TextSource {
 }
 
 const valueWords = (v: AnswerValue | undefined): string => (v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v));
-const clipped = (s: string): string => (s.length > TEXT_VALUE_MAX ? `${s.slice(0, TEXT_VALUE_MAX - 1)}…` : s);
+const clipped = (s: string, max = TEXT_VALUE_MAX): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/** The references in a scope to text fields of several lines. */
+export const severalLineRefs = (scope: ReadonlyMap<string, Field>): Set<string> => new Set([...scope].filter(([, f]) => f.kind === 'text' && f.multiline).map(([ref]) => ref));
 
 /** A piece of a filled text: the author's own words, or what a reference brought in. */
 export interface FilledPart {
@@ -395,21 +400,24 @@ const isArtifactUrl = (ref: string, { declared }: Pick<TextSource, 'declared'>):
 export const artifactUrlStages = (texts: readonly string[], from: Pick<TextSource, 'declared'>): string[] =>
   [...new Set(texts.flatMap(refsIn).filter((ref) => isArtifactUrl(ref, from)).map((ref) => ref.split('.')[0]!))];
 
-function valueOf(ref: string, from: TextSource): string {
+function valueOf(ref: string, from: TextSource, body: boolean): string {
   if (ref === 'run.id') return from.id;
   if (ref === 'run.workflow') return clipped(from.workflowName);
   const [stage, part] = ref.split('.');
   if (stage && isArtifactUrl(ref, from)) return givenFor(from.artifactUrls, stage) ?? '';
   if (part === 'summary' && stage && !(ref in from.answers)) return clipped(givenFor(from.summaries, stage) ?? '');
-  return clipped(valueWords(givenFor(from.answers, ref)));
+  return clipped(valueWords(givenFor(from.answers, ref)), body && from.severalLines?.has(ref) ? FIELD_TEXT_MAX : TEXT_VALUE_MAX);
 }
 
-/** A text with its references filled in, as its pieces in order, for a destination that writes the two differently. */
-export function filledParts(text: string, from: TextSource): FilledPart[] {
+/**
+ * A text with its references filled in, as its pieces in order, for a destination that writes the two differently.
+ * `body`: it is what a message, a comment or a description says, so a field of several lines comes in whole.
+ */
+export function filledParts(text: string, from: TextSource, body = false): FilledPart[] {
   const parts: FilledPart[] = [];
   let at = 0;
   for (const m of text.matchAll(REF)) {
-    parts.push({ text: text.slice(at, m.index), filled: false }, { text: valueOf(m[1]!, from), filled: true, ...(isArtifactUrl(m[1]!, from) ? { whole: true as const } : {}) });
+    parts.push({ text: text.slice(at, m.index), filled: false }, { text: valueOf(m[1]!, from, body), filled: true, ...(isArtifactUrl(m[1]!, from) ? { whole: true as const } : {}) });
     at = m.index + m[0].length;
   }
   return [...parts, { text: text.slice(at), filled: false }];
